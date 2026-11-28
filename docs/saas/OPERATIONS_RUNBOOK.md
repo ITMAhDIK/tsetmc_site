@@ -51,7 +51,7 @@ Build the API image from `Dockerfile.saas` in a controlled CI/release pipeline, 
 - includes only the SaaS backend and migration runner;
 - exposes the API on port 8000 and has a `/ready` health check.
 
-The production Compose template is `docker-compose.saas.production.yml`. It requires `SAAS_API_IMAGE` and uses the exact same image reference for the migration and API services. Prefer an immutable registry reference such as `registry.example.com/tloomberg/saas-api@sha256:...`; do not use floating tags such as `latest` or `release-candidate` in production. Configure all required variables through a protected environment or secret manager, not a committed env file. Required values include:
+The production Compose template is `docker-compose.saas.production.yml`. It requires immutable images for each independently deployed API/worker, including Identity, Commerce, CRM, Analytics, Notification, SaaS API and Edge, and uses the same service image digest for that service's migration and runtime jobs. Prefer an immutable registry reference such as `registry.example.com/tloomberg/saas-api@sha256:...`; do not use floating tags such as `latest` or `release-candidate` in production. Configure all required variables through a protected environment or secret manager, not a committed env file. Required values include:
 
 - `SAAS_API_IMAGE`: approved API image reference, ideally pinned by digest.
 - `SAAS_MIGRATION_DATABASE_URL`: privileged migration-owner connection to the dedicated SaaS DB.
@@ -80,6 +80,16 @@ Caddy terminates TLS on host ports 80/443 and reverse-proxies to the independent
 Caddy is assigned static bridge IP `172.31.240.10`; the API is `172.31.240.20`. Uvicorn trusts forwarded headers only from the exact Caddy address, so do not change that IP without updating both the network and Uvicorn allow-list. Confirm that `172.31.240.0/24` does not overlap any host, VPN, cloud VPC or container network. The host firewall should expose only 80/443 (and administrative access from trusted networks), never PostgreSQL or the API container port. The Caddy admin API remains container-local.
 
 The template does not provision your host, DNS records, public TLS validation, managed databases, production secret manager, WAF, provider accounts, independent penetration test, real off-site backup retention, Staging load/DR, or legal review. The edge reverse proxy and application rate controls are not a substitute for a managed WAF or a cross-instance distributed limiter. These items remain explicit release gates until verified in the target environment.
+
+### Mandatory Production release evidence and monitoring
+
+The saas-release-gate container runs before every service migration. It refuses startup unless the release register includes all 13 current evidence records: DNS/TLS, host/network, each PostgreSQL database and role, secrets, SMS, payments, bank payouts, WAF/distributed rate limits, independent penetration test, monitoring/on-call, off-site backup/restore, staging load/DR, and privacy/legal review. The repository template has every status set to blocked; never mark an item verified without its actual external report, change record or signed approval.
+
+The production evidence file must be owned by UID/GID 10001 and mode 0440 so the unprivileged gate container can read it. Evidence timestamps must be explicit UTC ISO-8601 and have a future expiry. Keep secrets and raw personal data out of evidence references. Do not create an empty evidence file to bypass the check.
+
+Monitoring bootstrap requires a real HTTPS Alertmanager-compatible receiver, separate webhook and Prometheus token files (each owned by UID/GID 10001 and mode 0440), a named accountable on-call owner, and a pre-created alerting config directory owned by UID/GID 10001 with mode 0750. Host provisioning should create the directory with install -d -o 10001 -g 10001 -m 0750. Secret material must be delivered by the secret manager, never printed in command history. Prometheus and Alertmanager remain private to the Compose network. CI uses synthetic credentials and validates generated configuration only; it does not prove delivery to a production receiver. Before release, send a controlled alert to the actual endpoint, verify acknowledgement and rehearse on-call escalation.
+
+The WAF and global/distributed limiter are not provisioned by this Compose stack. The production operator must configure the selected edge WAF, origin lockdown and shared rate-limiting policy across all replicas, then attach policy and bypass-test evidence. Actual provider onboarding, live SMS/payment/bank callbacks, independent penetration testing, host/database exporters, multi-database off-site backups, real staging load/soak/DR and legal/privacy review remain external release gates.
 
 ### Deployment and rollback procedure
 
