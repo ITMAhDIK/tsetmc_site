@@ -285,3 +285,21 @@ def test_private_user_authorization_returns_minimal_active_role_projection(clien
     )
     assert suspended.status_code==200
     assert suspended.json()=={"active":False,"roles":["support"]}
+
+
+def test_private_commerce_projection_exposes_only_required_user_fields(client,db):
+    user_id,token=create_user(db,"identity_commerce_projection")
+    service="identity-test-service-token-"+"x"*24
+    response=client.get(
+        f"/internal/users/{user_id}/commerce-projection",
+        headers={"X-Identity-Service-Token":service},
+    )
+    assert response.status_code==200,response.text
+    user=response.json()["user"]
+    assert user["id"]==str(user_id)
+    assert user["status"]=="active"
+    assert "phone_verified_at" in user
+    assert "password_hash" not in user
+    assert "email" not in user
+    assert "roles" not in response.json()
+    assert client.get(f"/internal/users/{user_id}/commerce-projection").status_code==401
