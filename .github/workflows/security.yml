@@ -184,6 +184,13 @@ jobs:
           SAAS_DATABASE_URL: postgresql://runtime:placeholder@db.internal:5432/tloomberg_saas
           SAAS_EXPECTED_DATABASE_NAME: tloomberg_saas
           SAAS_APP_DATABASE_ROLE: saas_runtime
+          SAAS_BACKUP_DATABASE_URL: postgresql://saas_backup@db.internal:5432/tloomberg_saas?sslmode=verify-full
+          SAAS_EXPECTED_DB_NAME: tloomberg_saas
+          SAAS_BACKUP_AGE_RECIPIENT: age1ci-placeholder-public-recipient
+          SAAS_BACKUP_REMOTE: ci-backup:tloomberg-saas
+          SAAS_BACKUP_HOST_DIR: /tmp/tloomberg-saas-backups
+          SAAS_BACKUP_PGPASS_FILE: /tmp/saas-backup.pgpass
+          SAAS_RCLONE_CONFIG_FILE: /tmp/rclone.conf
           SAAS_DOMAIN: saas.example.com
           SAAS_SUPERADMIN_PHONE_E164: "+989121234567"
           SMS_PROVIDER: kavenegar
