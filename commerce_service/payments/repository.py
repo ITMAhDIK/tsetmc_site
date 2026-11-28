@@ -77,11 +77,18 @@ def create_payment_attempt(conn, *, order_id: UUID, provider: str):
                 raise ValueError("order has expired")
             cur.execute(
                 """SELECT id FROM payment_attempts
-                   WHERE order_id=%s AND status IN ('initiated','pending')
+                   WHERE order_id=%s
+                     AND (
+                         status IN ('initiated','pending','verified')
+                         OR (
+                             status='failed'
+                             AND COALESCE(failure_code,'') <> 'PaymentNotConfigured'
+                         )
+                     )
                    LIMIT 1 FOR UPDATE""", (order_id,)
             )
             if cur.fetchone():
-                raise ValueError("an active checkout already exists for this order")
+                raise ValueError("a prior payment attempt has an unresolved provider outcome")
             cur.execute(
                 """INSERT INTO payment_attempts(order_id,provider,amount_toman,currency,status)
                    VALUES (%s,%s,%s,'toman','initiated')
