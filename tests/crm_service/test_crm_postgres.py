@@ -21,8 +21,12 @@ def test_crm_postgres_schema_constraints_audit_and_immutable_interactions():
         with pytest.raises(psycopg.errors.RaiseException):
             with conn.transaction():
                 conn.execute("UPDATE crm_interactions SET summary='tampered' WHERE id=%s",(interaction,))
-        conn.execute("""INSERT INTO crm_audit_log(actor_user_id,action,target_type,target_id,metadata)
-            VALUES(%s,'crm.test','customer',%s,'{"source":"integration"}'::jsonb)""",(actor,str(customer)))
+        audit_id=conn.execute("""INSERT INTO crm_audit_log(actor_user_id,action,target_type,target_id,metadata)
+            VALUES(%s,'crm.test','customer',%s,'{"source":"integration"}'::jsonb)
+            RETURNING id""",(actor,str(customer))).fetchone()["id"]
+        with pytest.raises(psycopg.errors.RaiseException):
+            with conn.transaction():
+                conn.execute("UPDATE crm_audit_log SET action='tampered' WHERE id=%s",(audit_id,))
         followup=conn.execute("""INSERT INTO crm_followups(customer_id,assigned_to,created_by,title,due_at)
             VALUES(%s,%s,%s,'Integration follow-up',%s) RETURNING id""",(customer,actor,actor,datetime.now(timezone.utc)+timedelta(days=1))).fetchone()[0]
         assert conn.execute("SELECT status FROM crm_followups WHERE id=%s",(followup,)).fetchone()[0]=="open"
