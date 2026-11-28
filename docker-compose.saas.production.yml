@@ -365,6 +365,7 @@ services:
       SAAS_BACKUP_REMOTE: ${SAAS_BACKUP_REMOTE:?Set the separate off-host rclone destination}
       PGPASSFILE: /run/secrets/saas_backup_pgpass
       RCLONE_CONFIG: /run/secrets/rclone.conf
+      SAAS_BACKUP_LOCK_PATH: /var/backups/tloomberg-saas/.backup.lock
     depends_on:
       commerce-api:
         condition: service_healthy
