@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - refactor/architecture-stabilization-phase0
+      - fix/superadmin-backup-ci
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
