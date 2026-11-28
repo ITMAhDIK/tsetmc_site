@@ -341,3 +341,148 @@ def test_wallet_payment_rejects_order_with_inflight_gateway_attempt(client, db):
         headers={**auth_headers(), "Idempotency-Key": "wallet-race-pay-001"},
     )
     assert response.status_code == 409
+
+
+def test_gateway_checkout_settlement_and_exact_callback_replay_are_idempotent(
+    client, db, monkeypatch,
+):
+    from commerce_service.payments import api as payment_api
+    from commerce_service.payments.domain import PaymentStart, VerifiedPayment
+
+    class FakeGateway:
+        def __init__(self):
+            self.request = None
+
+        def initiate(self, request):
+            self.request = request
+            return PaymentStart(
+                provider_order_id="fake-provider-order-001",
+                redirect_url="https://checkout.example.test/session/001",
+                request_ref="fake-request-001",
+            )
+
+        def verify(self, *, provider_order_id, callback_data):
+            return VerifiedPayment(
+                provider_event_id=callback_data["event_id"],
+                provider_order_id=provider_order_id,
+                amount_toman=callback_data["amount_toman"],
+                success=True,
+                reference="fake-provider-reference",
+            )
+
+    gateway = FakeGateway()
+    monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: gateway)
+    monkeypatch.setenv(
+        "COMMERCE_PAYMENT_CALLBACK_URL",
+        "https://saas.example.test/api/v1/payments/providers/snappay/return",
+    )
+
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "commerce-gateway-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = created.json()["order"]["id"]
+
+    checkout = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "snappay"},
+    )
+    assert checkout.status_code == 200, checkout.text
+    assert checkout.json()["checkout_url"] == "https://checkout.example.test/session/001"
+    assert gateway.request is not None
+    assert gateway.request.amount_toman == 899000
+
+    payload = {
+        "provider_order_id": "fake-provider-order-001",
+        "event_id": "fake-provider-event-001",
+        "amount_toman": 899000,
+    }
+    callback = client.post("/payments/providers/snappay/return", json=payload)
+    assert callback.status_code == 200, callback.text
+    assert callback.json()["received"] is True
+    assert callback.json()["already_processed"] is False
+
+    order = db.execute(
+        "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+    ).fetchone()
+    attempt = db.execute(
+        "SELECT status FROM payment_attempts WHERE order_id=%s", (order_id,)
+    ).fetchone()
+    subscription_count = db.execute(
+        "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id=%s",
+        (order_id,),
+    ).fetchone()["n"]
+    assert order["status"] == "paid"
+    assert attempt["status"] == "verified"
+    assert subscription_count == 1
+
+    replay = client.post("/payments/providers/snappay/return", json=payload)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["already_processed"] is True
+    assert db.execute(
+        "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id=%s",
+        (order_id,),
+    ).fetchone()["n"] == 1
+
+    tampered_replay = {**payload, "extra": "changed after settlement"}
+    rejected = client.post(
+        "/payments/providers/snappay/return", json=tampered_replay
+    )
+    assert rejected.status_code == 400
+    assert db.execute(
+        "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id=%s",
+        (order_id,),
+    ).fetchone()["n"] == 1
+
+
+def test_wallet_fallback_is_allowed_after_adapter_is_known_unconfigured(
+    client, db, monkeypatch,
+):
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+
+    monkeypatch.setenv(
+        "COMMERCE_PAYMENT_CALLBACK_URL",
+        "https://saas.example.test/api/v1/payments/providers/snappay/return",
+    )
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "commerce-unconfigured-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = created.json()["order"]["id"]
+
+    checkout = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "snappay"},
+    )
+    assert checkout.status_code == 503
+    attempt = db.execute(
+        """SELECT status,failure_code FROM payment_attempts
+           WHERE order_id=%s""",
+        (order_id,),
+    ).fetchone()
+    assert attempt == {"status": "failed", "failure_code": "PaymentNotConfigured"}
+
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="gift", entry_type="referral_reward",
+        amount_toman=100000, idempotency_key="commerce-unconfigured-gift-001",
+    )
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=799000, idempotency_key="commerce-unconfigured-cash-001",
+    )
+    db.commit()
+
+    wallet_payment = client.post(
+        f"/payments/orders/{order_id}/wallet-pay",
+        headers={**auth_headers(), "Idempotency-Key": "commerce-unconfigured-wallet-001"},
+    )
+    assert wallet_payment.status_code == 200, wallet_payment.text
+    assert wallet_payment.json()["payment"]["status"] == "paid"
+    assert wallet_payment.json()["payment"]["gift_debit_toman"] == 100000
+    assert wallet_payment.json()["payment"]["cash_debit_toman"] == 799000
