@@ -9,7 +9,13 @@ ROOT=Path(__file__).resolve().parents[2]
 def test_crm_is_an_independent_fastapi_service():
     from crm_service.api import app
     paths=set(app.openapi()["paths"])
-    assert {"/health","/ready","/crm/customers","/crm/customers/{customer_id}","/crm/customers/{customer_id}/interactions","/crm/followups"} <= paths
+    assert {
+        "/health","/ready","/crm/customers","/crm/customers/{customer_id}",
+        "/crm/customers/{customer_id}/interactions","/crm/followups",
+        "/support/faq","/support/tickets","/support/tickets/{ticket_id}",
+        "/support/manage/tickets","/support/manage/tickets/{ticket_id}/internal-notes",
+        "/support/manage/faq",
+    } <= paths
 
 def test_crm_schema_is_independent_and_interactions_are_immutable():
     sql=(ROOT/"crm_service/schema/001_crm_core.sql").read_text()
@@ -28,6 +34,8 @@ def test_identity_adapter_does_not_query_identity_database():
     assert "/internal/introspect" in source
     assert "/internal/users/" in source and "/authorization" in source
     assert "IDENTITY_SERVICE_TOKEN" in source
+    assert "INSERT INTO crm_customers" in source
+    assert "Depends(get_conn)" in source
     assert "SELECT " not in source
 
 def test_crm_projection_requires_service_token(monkeypatch):
