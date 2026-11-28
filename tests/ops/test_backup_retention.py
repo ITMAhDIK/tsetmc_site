@@ -32,7 +32,7 @@ def test_backup_retention_is_class_scoped_and_never_prunes_migrations(tmp_path, 
     migration_b = [_archive(root, "migration", "20261128T060000Z", 3, "migration-002")]
 
     result = prune_backup_catalog()
-    assert len(result["removed"]) == 1 + 1 + 1
+    assert len(result["removed"]) == 2 + 1 + 1
 
     assert [p.exists() for p in daily] == [False, False, True]
     assert [p.exists() for p in weekly] == [False, True, True, True, True]
@@ -57,5 +57,6 @@ def test_backup_catalog_verifies_age_header_and_sha_and_keeps_migration_metadata
     assert catalog["migration"][0]["integrity"] == "verified"
     assert daily.name == catalog["daily"][0]["id"]
     assert migration.name == catalog["migration"][0]["id"]
+    assert catalog["migration"][0]["migration_id"] == "migration-before-release-7"
     assert len(catalog["weekly"]) == 1
     assert catalog["weekly"][0]["integrity"] == "invalid"
