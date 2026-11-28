@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from commerce_service.db import get_conn
 from commerce_service.identity import current_user
+from commerce_service import identity as identity_client
 from commerce_service.wallet.wallet_repository import (
     _lock_wallet, get_wallet_balances, list_wallet_ledger, post_ledger_entry,
 )
@@ -270,6 +271,34 @@ def list_reconciliation_notes(
     return {"notes": rows}
 
 
+def _ensure_wallet_customer(conn, user_id: UUID) -> None:
+    """Synchronize one minimal Identity projection before reading or adjusting Wallet."""
+    try:
+        user = identity_client.get_identity_user_projection(user_id)
+    except identity_client.IdentityUnavailable:
+        raise HTTPException(503, detail="Identity service is temporarily unavailable") from None
+    if user is None:
+        raise HTTPException(404, detail="user not found in Identity")
+    with conn.transaction():
+        conn.execute(
+            """INSERT INTO users(id,status,phone_e164,phone_verified_at,created_at,updated_at)
+               VALUES(%s,%s,%s,%s,%s,%s)
+               ON CONFLICT(id) DO UPDATE SET
+                 status=EXCLUDED.status,
+                 phone_e164=EXCLUDED.phone_e164,
+                 phone_verified_at=EXCLUDED.phone_verified_at,
+                 updated_at=EXCLUDED.updated_at""",
+            (
+                user["id"],user["status"],user["phone_e164"],
+                user["phone_verified_at"],user["created_at"],user["updated_at"],
+            ),
+        )
+        conn.execute(
+            "INSERT INTO wallet_accounts(user_id) VALUES(%s) ON CONFLICT DO NOTHING",
+            (user_id,),
+        )
+
+
 def _wallet_payload(conn, user_id: UUID):
     balances = get_wallet_balances(conn, user_id)
     ledger = list_wallet_ledger(conn, user_id, limit=100)
@@ -294,8 +323,7 @@ def _wallet_payload(conn, user_id: UUID):
 @router.get("/users/{user_id}/wallet")
 def admin_user_wallet(user_id: UUID, user=Depends(current_user), conn=Depends(get_conn)):
     _require(user, "wallet.read")
-    if not conn.execute("SELECT 1 FROM users WHERE id=%s", (user_id,)).fetchone():
-        raise HTTPException(404, detail="user not found")
+    _ensure_wallet_customer(conn, user_id)
     return _wallet_payload(conn, user_id)
 
 
@@ -306,6 +334,7 @@ def admin_wallet_adjustment(
     user=Depends(current_user), conn=Depends(get_conn),
 ):
     _require(user, "wallet.adjust")
+    _ensure_wallet_customer(conn, user_id)
     if body.amount_toman == 0:
         raise HTTPException(422, detail="amount_toman must be non-zero")
     reason = body.reason.strip()
