@@ -1,0 +1,88 @@
+"""Production release-gate invariants for the Phase 9 microservice deployment."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.saas_production_preflight import REQUIRED_GATES
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATION_SERVICES = (
+    "identity-migrate",
+    "commerce-migrate",
+    "analytics-migrate",
+    "saas-migrate",
+    "crm-migrate",
+    "notification-migrate",
+)
+
+
+def _service_block(compose: str, service: str) -> str:
+    lines = compose.splitlines()
+    marker = f"  {service}:"
+    assert marker in lines, f"production Compose is missing {service}"
+    start = lines.index(marker)
+    end = next(
+        (
+            index for index in range(start + 1, len(lines))
+            if lines[index].startswith("  ")
+            and not lines[index].startswith("    ")
+            and lines[index].endswith(":")
+        ),
+        len(lines),
+    )
+    return "\n".join(lines[start:end])
+
+
+def test_every_service_migration_is_blocked_until_release_evidence_gate_succeeds():
+    compose = (ROOT / "docker-compose.saas.production.yml").read_text(encoding="utf-8")
+    gate = _service_block(compose, "saas-release-gate")
+    assert "scripts/saas_production_preflight.py" in gate
+    assert "SAAS_RELEASE_EVIDENCE_FILE" in gate
+
+    for service in MIGRATION_SERVICES:
+        block = _service_block(compose, service)
+        assert "saas-release-gate:" in block, (
+            f"{service} must depend on the release evidence gate"
+        )
+        assert "condition: service_completed_successfully" in block, (
+            f"{service} must wait for a successful release gate"
+        )
+
+
+def test_checked_in_release_evidence_template_is_blocked_and_covers_every_gate():
+    template = json.loads(
+        (ROOT / "docs/saas/PRODUCTION_RELEASE_EVIDENCE_TEMPLATE.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert template["version"] == 1
+    gates = template["gates"]
+    assert set(gates) == set(REQUIRED_GATES)
+
+    for name, item in gates.items():
+        assert item["status"] == "blocked", name
+        assert item["owner"] is None, name
+        assert item["evidence_ref"] is None, name
+        assert item["verified_at"] is None, name
+        assert item["expires_at"] is None, name
+
+
+def test_waf_and_distributed_rate_limiting_are_separate_release_gates():
+    assert "web_application_firewall_and_origin_lockdown" in REQUIRED_GATES
+    assert "distributed_rate_limit_redis_acl_and_replica_tests" in REQUIRED_GATES
+    assert (
+        "web_application_firewall_and_origin_lockdown"
+        != "distributed_rate_limit_redis_acl_and_replica_tests"
+    )
+
+
+def test_phase9_docs_do_not_equate_ci_or_application_rate_limits_with_production_waf():
+    docs = (ROOT / "docs/saas/PHASE_9_PRODUCTION_READINESS.md").read_text(
+        encoding="utf-8"
+    ).lower()
+    assert "not a waf" in docs or "not a web application firewall" in docs
+    assert "ci" in docs and "production" in docs
+    assert "independent penetration test" in docs
+    assert "on-call owner" in docs
+    assert "jurisdiction-specific" in docs
