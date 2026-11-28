@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -114,12 +115,12 @@ def _read_evidence_file(path: Path) -> Any:
         metadata = path.lstat()
     except OSError as exc:
         raise ReleaseGateError("release evidence file cannot be read") from exc
-    if not path.is_file() or path.is_symlink():
+    if not stat.S_ISREG(metadata.st_mode):
         raise ReleaseGateError("release evidence must be a regular, non-symlink file")
     permissions = metadata.st_mode & 0o777
-    if metadata.st_uid != os.geteuid() or not permissions & 0o400 or permissions & 0o027:
+    if metadata.st_uid != os.geteuid() or not permissions & 0o400 or permissions & 0o037:
         raise ReleaseGateError(
-            "release evidence must be owned by the container user, owner-readable, and not group-writable or world-accessible"
+            "release evidence must be owned by the container user, owner-readable, not group-writable/executable, and not world-accessible"
         )
     try:
         return json.loads(path.read_text(encoding="utf-8"))

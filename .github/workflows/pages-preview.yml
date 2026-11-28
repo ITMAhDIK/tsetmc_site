@@ -6,6 +6,7 @@ on:
       - feat/membership-security-analytics
     paths:
       - "docs/**"
+      - "tools/validate_pages_preview.py"
       - ".github/workflows/pages-preview.yml"
   workflow_dispatch:
 

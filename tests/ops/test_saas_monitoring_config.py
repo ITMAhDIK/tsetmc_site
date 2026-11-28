@@ -26,7 +26,9 @@ def configure(tmp_path, monkeypatch):
 
 def test_monitoring_renderer_wires_prometheus_to_alertmanager_and_owned_receiver(tmp_path, monkeypatch):
     configure(tmp_path, monkeypatch)
-    prom, alert = render_config(tmp_path / "output")
+    output = tmp_path / "output"
+    output.mkdir(mode=0o750)
+    prom, alert = render_config(output)
     prom_data = json.loads(prom.read_text(encoding="utf-8"))
     alert_data = json.loads(alert.read_text(encoding="utf-8"))
 
@@ -52,25 +54,36 @@ def test_monitoring_renderer_accepts_group_read_only_secrets(tmp_path, monkeypat
     metrics, webhook = configure(tmp_path, monkeypatch)
     metrics.chmod(0o440)
     webhook.chmod(0o440)
-    prom, alert = render_config(tmp_path / "output")
+    output = tmp_path / "output"
+    output.mkdir(mode=0o750)
+    prom, alert = render_config(output)
     assert prom.is_file() and alert.is_file()
 
 
 def test_monitoring_renderer_rejects_world_readable_or_symlinked_secrets(tmp_path, monkeypatch):
     metrics, webhook = configure(tmp_path, monkeypatch)
+    output = tmp_path / "output"
+    output.mkdir(mode=0o750)
     metrics.chmod(0o644)
     with pytest.raises(MonitoringConfigError, match="other users"):
-        render_config(tmp_path / "output")
+        render_config(output)
     metrics.chmod(0o600)
     alias = tmp_path / "metrics-link"
     alias.symlink_to(metrics)
     monkeypatch.setenv("SAAS_METRICS_TOKEN_FILE", str(alias))
     with pytest.raises(MonitoringConfigError, match="non-symlink"):
-        render_config(tmp_path / "output")
+        render_config(output)
 
 
-def test_monitoring_renderer_requires_oncall_owner(tmp_path, monkeypatch):
+def test_monitoring_renderer_requires_oncall_owner_and_private_directory(tmp_path, monkeypatch):
     configure(tmp_path, monkeypatch)
+    output = tmp_path / "output"
+    output.mkdir(mode=0o750)
     monkeypatch.delenv("SAAS_ONCALL_OWNER")
     with pytest.raises(MonitoringConfigError, match="SAAS_ONCALL_OWNER"):
-        render_config(tmp_path / "output")
+        render_config(output)
+
+    monkeypatch.setenv("SAAS_ONCALL_OWNER", "platform-oncall")
+    output.chmod(0o777)
+    with pytest.raises(MonitoringConfigError, match="directory"):
+        render_config(output)
