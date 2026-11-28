@@ -5,6 +5,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError,URLError
 from uuid import UUID
 from fastapi import Depends,HTTPException,Request as FastAPIRequest
+from crm_service.db import get_conn
 from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 COOKIE_NAME="tloomberg_session"
 bearer=HTTPBearer(auto_error=False)
@@ -24,14 +25,60 @@ def _introspect(token):
         if user.get("status")!="active": raise ValueError()
         roles=principal["roles"]; permissions=principal["permissions"]
         if not isinstance(roles,list) or not isinstance(permissions,list): raise ValueError()
-        return {"id":UUID(str(user["id"])),"roles":roles,"permissions":permissions,"mfa_enabled":principal["mfa_enabled"],"mfa_verified_at":principal.get("mfa_verified_at")}
+        user_id=UUID(str(user["id"]))
+        created_at=user.get("created_at")
+        if not created_at:
+            raise ValueError()
+        return {
+            "id":user_id,
+            "roles":roles,
+            "permissions":permissions,
+            "mfa_enabled":principal["mfa_enabled"],
+            "mfa_verified_at":principal.get("mfa_verified_at"),
+            "username":str(user.get("username") or f"user_{user_id.hex[:12]}"),
+            "display_name":str(user.get("display_name") or ""),
+            "account_status":user["status"],
+            "phone_verified":bool(user.get("phone_verified_at")),
+            "email_verified":bool(user.get("email_verified_at")),
+            "created_at":created_at,
+        }
     except (KeyError,TypeError,ValueError): raise RuntimeError("Invalid Identity response") from None
-def current_user(request:FastAPIRequest,credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
+def current_user(
+    request:FastAPIRequest,
+    credentials:HTTPAuthorizationCredentials|None=Depends(bearer),
+    conn=Depends(get_conn),
+):
     token=credentials.credentials if credentials else request.cookies.get(COOKIE_NAME)
     if not token: raise HTTPException(401,detail="authentication required")
-    try: return _introspect(token)
-    except PermissionError: raise HTTPException(401,detail="invalid session") from None
-    except RuntimeError: raise HTTPException(503,detail="Identity service unavailable") from None
+    try:
+        principal=_introspect(token)
+    except PermissionError:
+        raise HTTPException(401,detail="invalid session") from None
+    except RuntimeError:
+        raise HTTPException(503,detail="Identity service unavailable") from None
+
+    # Project only non-secret Identity-owned attributes into CRM. No shared
+    # foreign keys, passwords, tokens or direct Identity database reads.
+    with conn.transaction():
+        conn.execute(
+            """INSERT INTO crm_customers
+               (user_id,username,display_name,account_status,phone_verified,
+                email_verified,created_at,projected_at)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,now())
+               ON CONFLICT(user_id) DO UPDATE SET
+                 username=EXCLUDED.username,
+                 display_name=EXCLUDED.display_name,
+                 account_status=EXCLUDED.account_status,
+                 phone_verified=EXCLUDED.phone_verified,
+                 email_verified=EXCLUDED.email_verified,
+                 projected_at=now()""",
+            (
+                principal["id"],principal["username"],principal["display_name"],
+                principal["account_status"],principal["phone_verified"],
+                principal["email_verified"],principal["created_at"],
+            ),
+        )
+    return principal
 
 
 def user_has_staff_role(user_id: UUID) -> bool:
