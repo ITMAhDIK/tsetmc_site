@@ -6,6 +6,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/phases-2-3-4-integration
     paths:
       - "crm_service/**"
       - "scripts/manage_crm_migrations.py"
