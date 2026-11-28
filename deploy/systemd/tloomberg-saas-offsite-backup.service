@@ -5,6 +5,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+Environment=SAAS_BACKUP_KIND=daily
+Environment=SAAS_BACKUP_LOCK_PATH=/var/backups/tloomberg-saas/.backup.lock
 User=saas-backup
 Group=saas-backup
 EnvironmentFile=/etc/tloomberg-saas/backup.env
