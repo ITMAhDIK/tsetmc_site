@@ -7,7 +7,6 @@ without changing gateway verification state.
 from __future__ import annotations
 import json
 import subprocess
-import subprocess
 from uuid import UUID
 from saas_core.wallet.wallet_repository import _lock_wallet, get_wallet_balances, post_ledger_entry
 
@@ -816,7 +815,6 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
 def delete_migration_backup(conn, *, actor_id: UUID, migration_id: str, confirmed: bool):
     """Explicitly delete one migration snapshot after the operator confirms Migration approval."""
     import re
-    import subprocess
     from pathlib import Path
 
     migration_id = (migration_id or "").strip()
