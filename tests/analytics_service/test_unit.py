@@ -263,6 +263,11 @@ def test_production_saas_composition_does_not_mount_legacy_analytics_router():
     )
     env = os.environ.copy()
     env["APP_ENV"] = "production"
+    # Importing the production BFF must still validate that its distributed
+    # Redis limiter is configured. Redis clients connect lazily, so a reserved
+    # test hostname is sufficient for this route-registration-only subprocess.
+    env["SAAS_RATE_LIMIT_REDIS_URL"] = "rediss://saas_test:placeholder@redis.example.invalid:6380/0"
+    env["SAAS_RATE_LIMIT_HMAC_SECRET"] = "test-only-saas-rate-limit-secret-long-enough"
     env.pop("SAAS_DATABASE_URL", None)
     result = subprocess.run(
         [sys.executable, "-c", script],
