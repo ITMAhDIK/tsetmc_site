@@ -116,28 +116,39 @@ case "$backup_kind" in
 esac
 
 if [[ "$backup_kind" != "migration" ]]; then
-  # Local archive pruning is confined to this class directory.
+  # Pin the just-verified backup at index 0, independent of clock/PID ordering.
   local_dir="$(cd -- "$(dirname -- "$backup_file")" && pwd -P)"
-  mapfile -t local_archives < <(
-    find "$local_dir" -maxdepth 1 -type f -name "tloomberg-saas-$backup_kind-*.dump.age" -printf '%f\n' | sort -r
+  mapfile -t local_listed < <(
+    find "$local_dir" -maxdepth 1 -type f -name "tloomberg-saas-$backup_kind-*.dump.age" -printf '%f\\n' | sort -r
   )
+  local_archives=("$backup_name")
+  for old in "${local_listed[@]}"; do
+    [[ "$old" == "$backup_name" ]] || local_archives+=("$old")
+  done
   for ((i=keep; i<${#local_archives[@]}; i++)); do
     old="${local_archives[$i]}"
-    [[ "$old" == "$backup_name" && "$local_dir/$old" -ef "$backup_file" ]] && continue
-    rm -f -- "$local_dir/$old" "$local_dir/$old.sha256"
+    [[ -f "$local_dir/$old" && ! -L "$local_dir/$old" ]] && rm -f -- "$local_dir/$old"
+    [[ -f "$local_dir/$old.sha256" && ! -L "$local_dir/$old.sha256" ]] && rm -f -- "$local_dir/$old.sha256"
   done
 
-  # Remote deletion may be deferred by provider object-lock. A failed delete
-  # keeps an extra safe copy; it must never invalidate the newly verified backup.
-  mapfile -t remote_archives < <(
-    rclone lsf "$remote_dir" 2>/dev/null | grep -E "^tloomberg-saas-$backup_kind-[0-9]{8}T[0-9]{6}Z-[0-9]+\.dump\.age$" | sort -r || true
+  # Remote deletion may be deferred by provider object-lock. In that case an
+  # extra old archive is safer than a failed/new backup being lost.
+  mapfile -t remote_listed < <(
+    rclone lsf "$remote_dir" 2>/dev/null | grep -E "^tloomberg-saas-$backup_kind-[0-9]{8}T[0-9]{6}Z-[0-9]+\\.dump\\.age$" | sort -r || true
   )
+  remote_archives=("$backup_name")
+  for old in "${remote_listed[@]}"; do
+    [[ "$old" == "$backup_name" ]] || remote_archives+=("$old")
+  done
   for ((i=keep; i<${#remote_archives[@]}; i++)); do
     old="${remote_archives[$i]}"
-    [[ "$old" == "$backup_name" ]] && continue
-    rclone deletefile "$remote_dir/$old" >/dev/null 2>&1 || true
+    if ! rclone deletefile "$remote_dir/$old" >/dev/null 2>&1; then
+      printf 'Retention deferred for remote archive: %s\\n' "$old" >&2
+      continue
+    fi
     rclone deletefile "$remote_dir/$old.sha256" >/dev/null 2>&1 || true
   done
+
 fi
 
 printf 'Off-host encrypted backup uploaded and verified: %s\n' "$remote_archive"
