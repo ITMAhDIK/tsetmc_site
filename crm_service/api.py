@@ -1,8 +1,8 @@
 """Independent CRM API: customer projections, interactions and follow-ups."""
 from __future__ import annotations
-import hmac,os,json
+import hmac,os
 from contextlib import asynccontextmanager
-from datetime import datetime,timedelta,timezone
+from datetime import datetime,timezone
 from typing import Literal
 from uuid import UUID
 from fastapi import FastAPI,Depends,HTTPException,Header,Query
@@ -11,20 +11,9 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel,Field
 from crm_service.db import get_conn,lifespan_pool
 from crm_service.identity import current_user
+from crm_service.security import _permission, _audit
 
 APP_ENV=os.getenv("APP_ENV","development").lower()
-def _mfa(principal):
-    verified=principal.get("mfa_verified_at")
-    if not principal.get("mfa_enabled") or not verified: raise HTTPException(403,detail="recent MFA verification required")
-    try:
-        stamp=datetime.fromisoformat(verified.replace("Z","+00:00")) if isinstance(verified,str) else verified
-        if stamp.tzinfo is None or datetime.now(timezone.utc)-stamp.astimezone(timezone.utc)>timedelta(minutes=15) or stamp>datetime.now(timezone.utc)+timedelta(seconds=120): raise ValueError()
-    except (TypeError,ValueError): raise HTTPException(403,detail="recent MFA verification required") from None
-def _permission(principal,code):
-    if code not in principal.get("permissions",[]): raise HTTPException(403,detail="CRM permission required")
-    _mfa(principal)
-def _audit(conn,actor,action,kind,target,metadata=None):
-    conn.execute("INSERT INTO crm_audit_log(actor_user_id,action,target_type,target_id,metadata) VALUES(%s,%s,%s,%s,%s::jsonb)",(actor,action,kind,str(target),json.dumps(metadata or {},separators=(",",":"))))
 class Projection(BaseModel):
     user_id:UUID; username:str=Field(min_length=1,max_length=80); display_name:str=Field(default="",max_length=160)
     account_status:Literal["active","suspended","pending","deleted"]; phone_verified:bool=False; email_verified:bool=False; created_at:datetime
@@ -52,7 +41,13 @@ def ready(conn=Depends(get_conn)):
     expected=os.getenv("CRM_EXPECTED_DATABASE_NAME","").strip()
     actual=conn.execute("SELECT current_database() AS name").fetchone()["name"]
     if expected and actual!=expected: raise HTTPException(503,detail="unexpected CRM database")
-    row=conn.execute("SELECT to_regclass('public.crm_customers') IS NOT NULL AS customers,to_regclass('public.crm_interactions') IS NOT NULL AS interactions,to_regclass('public.crm_followups') IS NOT NULL AS followups").fetchone()
+    row=conn.execute("""SELECT
+      to_regclass('public.crm_customers') IS NOT NULL AS customers,
+      to_regclass('public.crm_interactions') IS NOT NULL AS interactions,
+      to_regclass('public.crm_followups') IS NOT NULL AS followups,
+      to_regclass('public.crm_support_tickets') IS NOT NULL AS support_tickets,
+      to_regclass('public.crm_support_messages') IS NOT NULL AS support_messages,
+      to_regclass('public.crm_support_faq_articles') IS NOT NULL AS support_faq""").fetchone()
     if not all(row.values()): raise HTTPException(503,detail="CRM schema is not ready")
     return {"status":"ready","service":"crm"}
 def _projection_auth(token:str|None):
@@ -137,3 +132,7 @@ def update_followup(followup_id:UUID,body:FollowupStatus,principal=Depends(curre
     if not row: raise HTTPException(404,detail="follow-up not found")
     _audit(conn,principal["id"],"crm.followup.status","followup",followup_id,{"status":body.status})
     return {"followup":row}
+
+
+from crm_service.support_api import router as support_router
+app.include_router(support_router)
