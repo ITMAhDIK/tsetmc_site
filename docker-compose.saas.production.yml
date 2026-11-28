@@ -505,7 +505,11 @@ services:
       saas-release-gate:
         condition: service_completed_successfully
     volumes:
-      - alerting_config:/etc/saas-alerting
+      - type: bind
+        source: ${SAAS_ALERTING_CONFIG_HOST_DIR:?Provision a private alerting config directory owned by uid 10001}
+        target: /etc/saas-alerting
+        bind:
+          create_host_path: false
       - type: bind
         source: ${SAAS_ALERT_WEBHOOK_TOKEN_FILE:?Provision a mode-0600 on-call webhook token file}
         target: /run/secrets/saas_alert_webhook_token
@@ -531,6 +535,8 @@ services:
 
   saas-alertmanager:
     image: prom/alertmanager:v0.28.1
+    group_add:
+      - "10001"
     command:
       - --config.file=/etc/alertmanager/config/alertmanager.json
       - --storage.path=/alertmanager
@@ -539,7 +545,12 @@ services:
       saas-alerting-config:
         condition: service_completed_successfully
     volumes:
-      - alerting_config:/etc/alertmanager/config:ro
+      - type: bind
+        source: ${SAAS_ALERTING_CONFIG_HOST_DIR:?Provision a private alerting config directory owned by uid 10001}
+        target: /etc/alertmanager/config
+        read_only: true
+        bind:
+          create_host_path: false
       - alertmanager_data:/alertmanager
       - type: bind
         source: ${SAAS_ALERT_WEBHOOK_TOKEN_FILE:?Provision a mode-0600 on-call webhook token file}
@@ -563,13 +574,20 @@ services:
 
   saas-prometheus:
     image: prom/prometheus:v3.2.1
+    group_add:
+      - "10001"
     command:
       - --config.file=/etc/prometheus/generated/prometheus.json
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d
       - --web.listen-address=0.0.0.0:9090
     volumes:
-      - alerting_config:/etc/prometheus/generated:ro
+      - type: bind
+        source: ${SAAS_ALERTING_CONFIG_HOST_DIR:?Provision a private alerting config directory owned by uid 10001}
+        target: /etc/prometheus/generated
+        read_only: true
+        bind:
+          create_host_path: false
       - ./deploy/monitoring/alerts.saas.yml:/etc/prometheus/alerts.yml:ro
       - ${SAAS_METRICS_TOKEN_FILE:-/etc/tloomberg-saas/secrets/prometheus_token}:/run/secrets/saas_metrics_token:ro
       - prometheus_data:/prometheus
@@ -865,7 +883,6 @@ volumes:
   caddy_data:
   caddy_config:
   prometheus_data:
-  alerting_config:
   alertmanager_data:
 
 networks:
