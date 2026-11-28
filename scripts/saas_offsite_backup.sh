@@ -119,7 +119,7 @@ if [[ "$backup_kind" != "migration" ]]; then
   # Pin the just-verified backup at index 0, independent of clock/PID ordering.
   local_dir="$(cd -- "$(dirname -- "$backup_file")" && pwd -P)"
   mapfile -t local_listed < <(
-    find "$local_dir" -maxdepth 1 -type f -name "tloomberg-saas-$backup_kind-*.dump.age" -printf '%f\\n' | sort -r
+    find "$local_dir" -maxdepth 1 -type f -name "tloomberg-saas-$backup_kind-*.dump.age" -printf '%f\n' | sort -r
   )
   local_archives=("$backup_name")
   for old in "${local_listed[@]}"; do
@@ -143,7 +143,7 @@ if [[ "$backup_kind" != "migration" ]]; then
   for ((i=keep; i<${#remote_archives[@]}; i++)); do
     old="${remote_archives[$i]}"
     if ! rclone deletefile "$remote_dir/$old" >/dev/null 2>&1; then
-      printf 'Retention deferred for remote archive: %s\\n' "$old" >&2
+      printf 'Retention deferred for remote archive: %s\n' "$old" >&2
       continue
     fi
     rclone deletefile "$remote_dir/$old.sha256" >/dev/null 2>&1 || true

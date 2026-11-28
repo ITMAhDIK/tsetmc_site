@@ -83,11 +83,95 @@ def test_offsite_backup_prunes_old_daily_only_after_remote_readback(tmp_path):
     assert calls[6] == "lsf s3:private-bucket/tloomberg/daily"
     assert calls[7].startswith("deletefile s3:private-bucket/tloomberg/daily/tloomberg-saas-daily-20261127")
     assert calls[8].endswith("tloomberg-saas-daily-20261127T020000Z-122.dump.age.sha256")
+    # The newly verified archive is retained locally; the prior daily pair is pruned.
     assert archive.exists()
     assert not old_archive.exists()
     assert not Path(str(old_archive) + ".sha256").exists()
     assert "Off-host encrypted backup uploaded and verified:" in result.stdout
 
+
+
+def test_weekly_retention_keeps_newest_four_local_and_remote_archives(tmp_path):
+    backup_dir = tmp_path / "backups" / "weekly"
+    backup_dir.mkdir(parents=True)
+    current = backup_dir / "tloomberg-saas-weekly-20261128T030000Z-999.dump.age"
+    _write_archive(current, b"age-encryption.org/v1\ncurrent-weekly-payload")
+
+    old_names = [
+        f"tloomberg-saas-weekly-202611{day:02d}T030000Z-{day}.dump.age"
+        for day in (23, 24, 25, 26, 27)
+    ]
+    old_archives = []
+    for name in old_names:
+        archive = backup_dir / name
+        _write_archive(archive, b"age-encryption.org/v1\n" + name.encode("ascii"))
+        old_archives.append(archive)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    capture = tmp_path / "rclone-calls.txt"
+    remote_names = "\n".join(old_names)
+    fake = bin_dir / "rclone"
+    script = "\n".join([
+        "#!/usr/bin/env bash",
+        "set -e",
+        "printf '%s\\n' \"$*\" >> \"$RCLONE_CAPTURE\"",
+        "case \"$1\" in",
+        "  copyto) exit 0 ;;",
+        "  lsf)",
+        "    if [[ \"$2\" == */weekly ]]; then printf '%s\\n' \"$RCLONE_REMOTE_LIST\";",
+        "    else printf 'object\\n'; fi",
+        "    exit 0 ;;",
+        "  cat)",
+        "    if [[ \"$2\" == *.sha256 ]]; then cat \"$RCLONE_LOCAL_CHECKSUM\";",
+        "    elif [[ \"$2\" == *.dump.age ]]; then cat \"$RCLONE_LOCAL_ARCHIVE\";",
+        "    else exit 3; fi; exit 0 ;;",
+        "  deletefile) exit 0 ;;",
+        "esac",
+        "exit 2",
+    ])
+    fake.write_text(script + "\n", encoding="utf-8")
+    fake.chmod(0o700)
+
+    env = os.environ.copy()
+    env.update({
+        "SAAS_BACKUP_REMOTE": "s3:private-bucket/tloomberg",
+        "SAAS_BACKUP_DIR": str(backup_dir.parent),
+        "SAAS_BACKUP_KIND": "weekly",
+        "SAAS_BACKUP_LOCK_HELD": "true",
+        "RCLONE_CAPTURE": str(capture),
+        "RCLONE_REMOTE_LIST": remote_names,
+        "RCLONE_LOCAL_ARCHIVE": str(current),
+        "RCLONE_LOCAL_CHECKSUM": str(Path(str(current) + ".sha256")),
+        "PATH": str(bin_dir) + os.pathsep + env["PATH"],
+    })
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), str(current)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    # Current plus the three newest previous weekly archives must remain local.
+    assert current.exists()
+    assert [archive.exists() for archive in old_archives] == [False, False, True, True, True]
+    assert [
+        Path(str(archive) + ".sha256").exists() for archive in old_archives
+    ] == [False, False, True, True, True]
+
+    # Remote retention must delete exactly the two oldest archive/checksum pairs.
+    calls = capture.read_text(encoding="utf-8").splitlines()
+    deletions = [line for line in calls if line.startswith("deletefile ")]
+    expected_remote_deletions = {
+        f"deletefile s3:private-bucket/tloomberg/weekly/{old_names[0]}",
+        f"deletefile s3:private-bucket/tloomberg/weekly/{old_names[0]}.sha256",
+        f"deletefile s3:private-bucket/tloomberg/weekly/{old_names[1]}",
+        f"deletefile s3:private-bucket/tloomberg/weekly/{old_names[1]}.sha256",
+    }
+    assert set(deletions) == expected_remote_deletions
 
 def test_offsite_backup_does_not_prune_old_daily_if_remote_readback_fails(tmp_path):
     archive, old_archive, capture, env = _prepare(tmp_path)
