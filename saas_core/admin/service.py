@@ -610,13 +610,14 @@ def list_backup_catalog():
 
     dirs = _backup_dirs()
     pattern = re.compile(
-        r"^tloomberg-saas-(daily|weekly|monthly|migration)-(\\d{8}T\\d{6}Z)-\\d+\\.dump\\.age$"
+        r"^tloomberg-saas-(daily|weekly|monthly|migration)-(\d{8}T\d{6}Z)-\d+\.dump\.age$"
     )
     catalog = {key: [] for key in dirs}
     for kind, root in dirs.items():
         if not root.is_dir():
             continue
-        for archive in root.glob("*.dump.age"):
+        archives = root.rglob("*.dump.age") if kind == "migration" else root.glob("*.dump.age")
+        for archive in archives:
             match = pattern.match(archive.name)
             if not match or match.group(1) != kind or archive.is_symlink() or not archive.is_file():
                 continue
@@ -674,6 +675,8 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
 
     dirs = _backup_dirs()
     target_dir = dirs[kind]
+    if kind == "migration":
+        target_dir = target_dir / migration_id
     target_dir.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["SAAS_BACKUP_DIR"] = str(target_dir)
@@ -759,12 +762,13 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
             action="superadmin.backup.create",
             target_type="backup",
             target_id=f"{kind}:{archive.name}",
-            after={"kind": kind, "result": "archive_and_checksum_verified"},
+            after={"kind": kind, "migration_id": migration_id, "result": "archive_and_offsite_checksum_verified"},
         )
     return {
         "kind": kind,
         "status": "created_and_verified",
         "created_at": archive.name,
+        "migration_id": migration_id,
         "size_bytes": archive.stat().st_size,
     }
 
@@ -778,7 +782,7 @@ def prune_backup_catalog():
     limits = {"daily": 1, "weekly": 4, "monthly": 12}
     removed = []
     pattern = re.compile(
-        r"^tloomberg-saas-(daily|weekly|monthly|migration)-\\d{8}T\\d{6}Z-\\d+\\.dump\\.age$"
+        r"^tloomberg-saas-(daily|weekly|monthly|migration)-\d{8}T\d{6}Z-\d+\.dump\.age$"
     )
     for kind, keep_count in limits.items():
         root = dirs[kind]
