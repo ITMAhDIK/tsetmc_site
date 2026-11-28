@@ -119,3 +119,7 @@ jobs:
             tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
+
+  security-checks:
+    name: Security checks (reusable workflow)
+    uses: ./.github/workflows/security.yml
