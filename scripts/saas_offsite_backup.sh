@@ -5,6 +5,16 @@ set -Eeuo pipefail
 
 : "${SAAS_BACKUP_REMOTE:?Set SAAS_BACKUP_REMOTE to an approved off-host rclone destination}"
 : "${SAAS_BACKUP_DIR:?Set SAAS_BACKUP_DIR to the private local backup directory}"
+
+# systemd invokes this entry point directly; the API holds the same lock around
+# both subprocesses and sets SAAS_BACKUP_LOCK_HELD=true to avoid re-locking.
+if [[ "${SAAS_BACKUP_LOCK_HELD:-false}" != "true" ]]; then
+  command -v flock >/dev/null 2>&1 || { printf 'Required command not found: flock\\n' >&2; exit 127; }
+  lock_path="${SAAS_BACKUP_LOCK_PATH:-${SAAS_BACKUP_DIR%/}/.backup.lock}"
+  mkdir -p -- "$(dirname -- "$lock_path")"
+  export SAAS_BACKUP_LOCK_HELD=true
+  exec flock --nonblock "$lock_path" bash "$0" "$@"
+fi
 command -v rclone >/dev/null 2>&1 || { printf 'Required command not found: rclone\\n' >&2; exit 127; }
 command -v sha256sum >/dev/null 2>&1 || { printf 'Required command not found: sha256sum\\n' >&2; exit 127; }
 
