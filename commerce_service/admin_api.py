@@ -1,0 +1,434 @@
+"""Superadmin operations for Commerce-owned plans, subscriptions, orders and wallet.
+
+The service verifies the user's Identity claims on every request. All writes and
+audit records commit in the Commerce database; SaaS never writes Commerce facts.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone, timedelta
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from commerce_service.db import get_conn
+from commerce_service.identity import current_user
+from commerce_service.wallet.wallet_repository import (
+    _lock_wallet, get_wallet_balances, list_wallet_ledger, post_ledger_entry,
+)
+
+router = APIRouter(prefix="/admin", tags=["commerce-admin"])
+
+
+def _require(principal: dict, permission: str) -> None:
+    permissions = principal.get("permissions")
+    if not isinstance(permissions, list) or "superadmin.console.access" not in permissions or permission not in permissions:
+        raise HTTPException(403, detail="superadmin permission required")
+    verified = principal.get("mfa_verified_at")
+    if not principal.get("mfa_enabled") or not verified:
+        raise HTTPException(403, detail="recent privileged MFA verification required")
+    try:
+        stamp = datetime.fromisoformat(verified.replace("Z", "+00:00")) if isinstance(verified, str) else verified
+        now = datetime.now(timezone.utc)
+        if stamp.tzinfo is None:
+            raise ValueError()
+        age = now - stamp.astimezone(timezone.utc)
+        if age > timedelta(minutes=15) or age < timedelta(seconds=-120):
+            raise ValueError()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(403, detail="recent privileged MFA verification required") from None
+
+
+def _audit(conn, actor_id: UUID, action: str, target_type: str, target_id: object, metadata=None):
+    conn.execute(
+        """INSERT INTO commerce_admin_audit_logs
+           (actor_user_id,action,target_type,target_id,metadata)
+           VALUES(%s,%s,%s,%s,%s::jsonb)""",
+        (actor_id, action, target_type, str(target_id),
+         __import__("json").dumps(metadata or {}, separators=(",", ":"), default=str)),
+    )
+
+
+class StrictBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PlanUpdateBody(StrictBody):
+    title: str | None = Field(default=None, min_length=2, max_length=100)
+    duration_days: int | None = Field(default=None, ge=1, le=3650, strict=True)
+    price_toman: int | None = Field(default=None, ge=0, le=10**12, strict=True)
+    active: bool | None = None
+
+
+class SubscriptionCancelBody(StrictBody):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ReconciliationNoteBody(StrictBody):
+    note: str = Field(min_length=3, max_length=2000)
+
+
+class WalletAdjustmentBody(StrictBody):
+    bucket: str = Field(pattern="^(cash|gift)$")
+    amount_toman: int = Field(strict=True, ge=-(2**63)+1, le=2**63-1)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class WithdrawalReviewBody(StrictBody):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    note: str = Field(min_length=3, max_length=500)
+
+
+@router.get("/dashboard")
+def dashboard(user=Depends(current_user), conn=Depends(get_conn)):
+    _require(user, "users.read")
+    row = conn.execute(
+        """SELECT
+             (SELECT count(*)::bigint FROM subscriptions
+               WHERE status='active' AND starts_at<=now() AND ends_at>now()) AS active_subscriptions,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status IN ('created','pending')) AS pending_payment_orders,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS paid_orders_30d,
+             (SELECT COALESCE(sum(amount_toman),0)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS gross_paid_toman_30d,
+             (SELECT count(*)::bigint FROM withdrawal_requests WHERE status='requested') AS pending_withdrawals,
+             (SELECT count(*)::bigint FROM referrals WHERE status='pending') AS pending_referrals"""
+    ).fetchone()
+    return {"summary": row}
+
+
+@router.get("/plans")
+def list_plans(user=Depends(current_user), conn=Depends(get_conn)):
+    _require(user, "subscriptions.manage")
+    rows = conn.execute(
+        """SELECT id,code,title,duration_days,price_toman,currency,active,created_at
+           FROM plans ORDER BY price_toman,code"""
+    ).fetchall()
+    return {"plans": rows}
+
+
+@router.patch("/plans/{plan_id}")
+def update_plan(plan_id: UUID, body: PlanUpdateBody, user=Depends(current_user), conn=Depends(get_conn)):
+    _require(user, "subscriptions.manage")
+    changes = body.model_dump(exclude_unset=True, exclude_none=True)
+    if not changes:
+        raise HTTPException(422, detail="provide at least one plan field")
+    if "title" in changes:
+        changes["title"] = changes["title"].strip()
+    with conn.transaction():
+        before = conn.execute(
+            "SELECT title,duration_days,price_toman,active FROM plans WHERE id=%s FOR UPDATE",
+            (plan_id,),
+        ).fetchone()
+        if not before:
+            raise HTTPException(404, detail="plan not found")
+        columns = sorted(changes)
+        assignments = ", ".join(f"{name}=%s" for name in columns)
+        row = conn.execute(
+            f"""UPDATE plans SET {assignments}
+                WHERE id=%s
+                RETURNING id,code,title,duration_days,price_toman,currency,active""",
+            (*[changes[name] for name in columns], plan_id),
+        ).fetchone()
+        _audit(conn, user["id"], "commerce.plan.update", "plan", plan_id,
+               {"before": before, "after": row})
+        return {"plan": row, "note": "Price changes affect new orders only."}
+
+
+@router.get("/subscriptions")
+def list_subscriptions(
+    status: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "subscriptions.manage")
+    allowed = {"pending", "active", "expired", "cancelled", "refunded"}
+    if status is not None and status not in allowed:
+        raise HTTPException(422, detail="invalid subscription status")
+    where = "WHERE s.status=%s" if status else ""
+    params = [status] if status else []
+    rows = conn.execute(
+        f"""SELECT s.id,s.user_id,s.status,s.starts_at,s.ends_at,s.created_at,
+                   p.code AS plan_code,p.title AS plan_title,p.price_toman,s.payment_order_id
+            FROM subscriptions s JOIN plans p ON p.id=s.plan_id
+            {where} ORDER BY s.created_at DESC,s.id DESC LIMIT %s OFFSET %s""",
+        (*params, limit, offset),
+    ).fetchall()
+    return {"subscriptions": rows}
+
+
+@router.post("/subscriptions/{subscription_id}/cancel")
+def cancel_subscription(
+    subscription_id: UUID, body: SubscriptionCancelBody,
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "subscriptions.manage")
+    reason = body.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(422, detail="reason must contain at least 3 characters")
+    with conn.transaction():
+        before = conn.execute(
+            "SELECT user_id,status,ends_at FROM subscriptions WHERE id=%s FOR UPDATE",
+            (subscription_id,),
+        ).fetchone()
+        if not before:
+            raise HTTPException(404, detail="subscription not found")
+        if before["status"] not in {"active", "pending"}:
+            raise HTTPException(409, detail="only active or pending subscriptions can be cancelled")
+        row = conn.execute(
+            """UPDATE subscriptions SET status='cancelled'
+               WHERE id=%s RETURNING id,user_id,status,ends_at""",
+            (subscription_id,),
+        ).fetchone()
+        _audit(conn, user["id"], "commerce.subscription.cancel", "subscription", subscription_id,
+               {"before_status": before["status"], "reason": reason})
+        return {"subscription": row}
+
+
+@router.get("/payments/orders")
+def list_payment_orders(
+    status: str | None = None, limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "payments.read")
+    allowed = {"created", "pending", "paid", "failed", "cancelled", "refunded"}
+    if status is not None and status not in allowed:
+        raise HTTPException(422, detail="invalid payment status")
+    where = "WHERE o.status=%s" if status else ""
+    params = [status] if status else []
+    rows = conn.execute(
+        f"""SELECT o.id,o.user_id,o.status,o.amount_toman,o.currency,o.created_at,o.paid_at,
+                   o.expires_at,p.code AS plan_code,p.title AS plan_title,
+                   latest.provider,latest.attempt_status,latest.provider_order_id
+            FROM payment_orders o LEFT JOIN plans p ON p.id=o.plan_id
+            LEFT JOIN LATERAL (
+              SELECT a.provider,a.status AS attempt_status,a.provider_order_id
+              FROM payment_attempts a WHERE a.order_id=o.id
+              ORDER BY a.created_at DESC LIMIT 1
+            ) latest ON TRUE
+            {where} ORDER BY o.created_at DESC,o.id DESC LIMIT %s OFFSET %s""",
+        (*params, limit, offset),
+    ).fetchall()
+    return {"orders": rows}
+
+
+@router.post("/payments/orders/{order_id}/reconciliation-notes", status_code=201)
+def add_reconciliation_note(
+    order_id: UUID, body: ReconciliationNoteBody,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=120),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "payments.read")
+    note = body.note.strip()
+    if len(note) < 3:
+        raise HTTPException(422, detail="note must contain at least 3 characters")
+    with conn.transaction():
+        order = conn.execute(
+            "SELECT status FROM payment_orders WHERE id=%s FOR UPDATE",
+            (order_id,),
+        ).fetchone()
+        if not order:
+            raise HTTPException(404, detail="payment order not found")
+        row = conn.execute(
+            """INSERT INTO payment_reconciliation_notes
+               (order_id,actor_user_id,observed_status,note,idempotency_key)
+               VALUES(%s,%s,%s,%s,%s)
+               ON CONFLICT(idempotency_key) DO NOTHING
+               RETURNING id,order_id,actor_user_id,observed_status,note,created_at""",
+            (order_id, user["id"], order["status"], note, idempotency_key),
+        ).fetchone()
+        if row is None:
+            row = conn.execute(
+                """SELECT id,order_id,actor_user_id,observed_status,note,created_at
+                   FROM payment_reconciliation_notes WHERE idempotency_key=%s""",
+                (idempotency_key,),
+            ).fetchone()
+            if (row["order_id"] != order_id or row["actor_user_id"] != user["id"]
+                    or row["note"] != note):
+                raise HTTPException(409, detail="idempotency key was reused with different reconciliation data")
+            return {"note": row, "already_processed": True}
+        _audit(conn, user["id"], "commerce.payment.reconciliation_note", "payment_order", order_id,
+               {"note_id": row["id"], "observed_status": order["status"]})
+        return {"note": row, "already_processed": False}
+
+
+@router.get("/payments/orders/{order_id}/reconciliation-notes")
+def list_reconciliation_notes(
+    order_id: UUID, limit: int = Query(default=50, ge=1, le=100),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "payments.read")
+    rows = conn.execute(
+        """SELECT id,order_id,actor_user_id,observed_status,note,created_at
+           FROM payment_reconciliation_notes
+           WHERE order_id=%s ORDER BY created_at DESC,id DESC LIMIT %s""",
+        (order_id, limit),
+    ).fetchall()
+    return {"notes": rows}
+
+
+def _wallet_payload(conn, user_id: UUID):
+    balances = get_wallet_balances(conn, user_id)
+    ledger = list_wallet_ledger(conn, user_id, limit=100)
+    withdrawals = conn.execute(
+        """SELECT status,count(*)::bigint AS total FROM withdrawal_requests
+           WHERE user_id=%s GROUP BY status""",
+        (user_id,),
+    ).fetchall()
+    return {
+        "balances": {
+            "cash_toman": balances.cash_toman,
+            "gift_toman": balances.gift_toman,
+            "total_toman": balances.total_toman,
+            "reserved_cash_toman": balances.reserved_cash_toman,
+            "withdrawable_toman": balances.withdrawable_toman,
+        },
+        "ledger": ledger,
+        "withdrawals_by_status": withdrawals,
+    }
+
+
+@router.get("/users/{user_id}/wallet")
+def admin_user_wallet(user_id: UUID, user=Depends(current_user), conn=Depends(get_conn)):
+    _require(user, "wallet.read")
+    if not conn.execute("SELECT 1 FROM users WHERE id=%s", (user_id,)).fetchone():
+        raise HTTPException(404, detail="user not found")
+    return _wallet_payload(conn, user_id)
+
+
+@router.post("/users/{user_id}/wallet/adjustments", status_code=201)
+def admin_wallet_adjustment(
+    user_id: UUID, body: WalletAdjustmentBody,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=120),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "wallet.adjust")
+    if body.amount_toman == 0:
+        raise HTTPException(422, detail="amount_toman must be non-zero")
+    reason = body.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(422, detail="reason must contain at least 3 characters")
+    with conn.transaction():
+        target = conn.execute(
+            "SELECT status FROM users WHERE id=%s FOR UPDATE",
+            (user_id,),
+        ).fetchone()
+        if not target:
+            raise HTTPException(404, detail="user not found")
+        _lock_wallet(conn, user_id)
+        entry_type = "admin_credit" if body.amount_toman > 0 else "admin_debit"
+        existing = conn.execute(
+            """SELECT id,user_id,bucket,entry_type,amount_toman,reference_type,
+                      reference_id,description FROM wallet_ledger_entries
+               WHERE idempotency_key=%s FOR UPDATE""",
+            (idempotency_key,),
+        ).fetchone()
+        if existing:
+            expected = (user_id, body.bucket, entry_type, body.amount_toman,
+                        "admin_adjustment", None, reason)
+            actual = tuple(existing[key] for key in (
+                "user_id","bucket","entry_type","amount_toman",
+                "reference_type","reference_id","description"))
+            if actual != expected:
+                raise HTTPException(409, detail="idempotency key was reused with different adjustment data")
+            return {"entry": existing, "already_processed": True}
+
+        current = conn.execute(
+            """SELECT COALESCE(sum(amount_toman),0)::bigint AS balance
+               FROM wallet_ledger_entries WHERE user_id=%s AND bucket=%s""",
+            (user_id, body.bucket),
+        ).fetchone()["balance"]
+        amount = body.amount_toman
+        if current + amount < 0:
+            raise HTTPException(409, detail="adjustment cannot make wallet bucket negative")
+        if body.bucket == "cash" and amount < 0:
+            balances = get_wallet_balances(conn, user_id)
+            if -amount > balances.withdrawable_toman:
+                raise HTTPException(409, detail="adjustment cannot consume cash reserved for withdrawal")
+        entry = post_ledger_entry(
+            conn, user_id=user_id, bucket=body.bucket, entry_type=entry_type,
+            amount_toman=amount, idempotency_key=idempotency_key,
+            reference_type="admin_adjustment", description=reason,
+        )
+        _audit(conn, user["id"], "commerce.wallet.adjust", "user", user_id,
+               {"ledger_entry_id": entry["id"], "bucket": body.bucket,
+                "amount_toman": amount, "reason": reason})
+        return {"entry": entry, "already_processed": False}
+
+
+@router.get("/withdrawals")
+def admin_withdrawals(
+    status: str | None = None, limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "withdrawals.review")
+    allowed = {"requested", "approved", "rejected", "paid", "cancelled"}
+    if status is not None and status not in allowed:
+        raise HTTPException(422, detail="invalid withdrawal status")
+    where = "WHERE w.status=%s" if status else ""
+    params = [status] if status else []
+    rows = conn.execute(
+        f"""SELECT w.id,w.user_id,w.amount_toman,w.status,w.requested_at,w.reviewed_at,
+                   w.reviewed_by,w.paid_at,w.review_note,w.bank_account_id
+            FROM withdrawal_requests w {where}
+            ORDER BY w.requested_at DESC,w.id DESC LIMIT %s OFFSET %s""",
+        (*params, limit, offset),
+    ).fetchall()
+    return {"withdrawals": rows}
+
+
+@router.post("/withdrawals/{withdrawal_id}/review")
+def review_withdrawal(
+    withdrawal_id: UUID, body: WithdrawalReviewBody,
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "withdrawals.review")
+    note = body.note.strip()
+    if len(note) < 3:
+        raise HTTPException(422, detail="review note must contain at least 3 characters")
+    with conn.transaction():
+        before = conn.execute(
+            "SELECT user_id,status,amount_toman FROM withdrawal_requests WHERE id=%s FOR UPDATE",
+            (withdrawal_id,),
+        ).fetchone()
+        if not before:
+            raise HTTPException(404, detail="withdrawal not found")
+        if before["status"] != "requested":
+            raise HTTPException(409, detail="only requested withdrawals can be reviewed")
+        row = conn.execute(
+            """UPDATE withdrawal_requests SET status=%s,reviewed_at=now(),
+               reviewed_by=%s,review_note=%s WHERE id=%s
+               RETURNING id,user_id,amount_toman,status,reviewed_at,reviewed_by,review_note""",
+            (body.decision, user["id"], note, withdrawal_id),
+        ).fetchone()
+        _audit(conn, user["id"], "commerce.withdrawal.review", "withdrawal", withdrawal_id,
+               {"before_status": before["status"], "decision": body.decision,
+                "amount_toman": before["amount_toman"], "note": note})
+        return {"withdrawal": row}
+
+
+@router.get("/referrals")
+def admin_referrals(
+    status: str | None = None, limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(user, "users.read")
+    allowed = {"pending", "qualified", "rewarded", "rejected"}
+    if status is not None and status not in allowed:
+        raise HTTPException(422, detail="invalid referral status")
+    where = "WHERE r.status=%s" if status else ""
+    params = [status] if status else []
+    rows = conn.execute(
+        f"""SELECT r.id,r.status,r.created_at,r.qualified_at,
+                   r.inviter_user_id,r.referred_user_id,
+                   reward.amount_toman AS reward_toman,reward.ledger_entry_id,reward.sms_status
+            FROM referrals r LEFT JOIN referral_rewards reward ON reward.referral_id=r.id
+            {where} ORDER BY r.created_at DESC,r.id DESC LIMIT %s OFFSET %s""",
+        (*params, limit, offset),
+    ).fetchall()
+    return {"referrals": rows}
