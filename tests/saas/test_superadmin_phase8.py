@@ -47,17 +47,17 @@ def test_saas_admin_console_only_mounts_saas_owned_operations():
     } <= commerce_paths
 
 
-def test_saas_admin_dashboard_aggregates_commerce_metrics_without_database_sharing(monkeypatch):
+def test_saas_admin_dashboard_aggregates_identity_and_commerce_metrics_without_database_sharing(monkeypatch):
     from saas_core.admin import api as admin_api
-    from saas_core.auth import commerce_client
+    from saas_core.auth import commerce_client, identity_client
 
     monkeypatch.setattr(admin_api, "_require", lambda *_args: None)
-    monkeypatch.setattr(
-        admin_api,
-        "dashboard_summary",
-        lambda _conn: {"total_users": 25, "active_users": 20, "new_users_30d": 4},
-    )
-    expected = {
+    identity_metrics = {
+        "total_users": 25,
+        "active_users": 20,
+        "new_users_30d": 4,
+    }
+    commerce_metrics = {
         "active_subscriptions": 12,
         "pending_payment_orders": 3,
         "paid_orders_30d": 18,
@@ -65,16 +65,30 @@ def test_saas_admin_dashboard_aggregates_commerce_metrics_without_database_shari
         "pending_withdrawals": 2,
         "pending_referrals": 6,
     }
+    monkeypatch.setattr(identity_client, "identity_enabled", lambda: True)
+    monkeypatch.setattr(identity_client, "user_summary", lambda: identity_metrics)
     monkeypatch.setattr(commerce_client, "commerce_enabled", lambda: True)
-    monkeypatch.setattr(commerce_client, "admin_financial_summary", lambda: expected)
+    monkeypatch.setattr(commerce_client, "admin_financial_summary", lambda: commerce_metrics)
 
     result = admin_api.dashboard(user={"id": uuid4()}, conn=object())
-    assert result["summary"] == {
-        "total_users": 25,
-        "active_users": 20,
-        "new_users_30d": 4,
-        **expected,
-    }
+    assert result["summary"] == {**identity_metrics, **commerce_metrics}
+
+
+def test_saas_dashboard_fails_closed_when_identity_summary_is_unavailable(monkeypatch):
+    from fastapi import HTTPException
+    from saas_core.admin import api as admin_api
+    from saas_core.auth import identity_client
+
+    monkeypatch.setattr(admin_api, "_require", lambda *_args: None)
+    monkeypatch.setattr(identity_client, "identity_enabled", lambda: True)
+
+    def unavailable():
+        raise identity_client.IdentityUnavailable("service offline")
+
+    monkeypatch.setattr(identity_client, "user_summary", unavailable)
+    with pytest.raises(HTTPException) as error:
+        admin_api.dashboard(user={"id": uuid4()}, conn=object())
+    assert error.value.status_code == 503
 
 
 def test_commerce_admin_summary_client_rejects_untrusted_financial_values(monkeypatch):
