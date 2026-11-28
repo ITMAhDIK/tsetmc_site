@@ -915,7 +915,7 @@ def internal_admin_users(
                        u.phone_e164,u.created_at,u.last_login_at,
                        COALESCE((SELECT array_agg(r.code ORDER BY r.code)
                                  FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-                                 WHERE ur.user_id=u.id),'{}') AS roles
+                                 WHERE ur.user_id=u.id),'{{}}') AS roles
                 FROM users u {where}
                 ORDER BY u.created_at DESC,u.id DESC LIMIT %s OFFSET %s""",
             (*params, limit, offset),

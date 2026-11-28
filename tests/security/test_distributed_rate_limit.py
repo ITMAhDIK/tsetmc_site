@@ -162,7 +162,7 @@ def test_rediss_client_requires_certificate_and_hostname_validation(monkeypatch)
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("LIMITER_REDIS_URL", "rediss://service_acl:strong-password@redis.internal:6380/0")
     monkeypatch.setenv("LIMITER_HMAC_SECRET", "service-hmac-secret-with-more-than-32-characters")
-    monkeypatch.setattr("shared_security.rate_limit.redis", "Redis", FakeRedis)
+    monkeypatch.setattr("shared_security.rate_limit.redis.Redis", FakeRedis)
 
     limiter = DistributedRateLimiter.from_environment(
         service="identity", url_env="LIMITER_REDIS_URL", secret_env="LIMITER_HMAC_SECRET",
@@ -210,7 +210,9 @@ def test_redis_acl_user_is_confined_to_its_own_service_key_prefix():
     restricted = redis.Redis(
         host=admin.connection_pool.connection_kwargs.get("host", "127.0.0.1"),
         port=admin.connection_pool.connection_kwargs.get("port", 6379),
-        db=admin.connection_pool.connection_kwargs.get("db", 0),
+        # The restricted ACL deliberately has no SELECT permission; connect
+        # to Redis' default DB 0 so redis-py does not issue SELECT at startup.
+        db=0,
         username=username,
         password=password,
         decode_responses=True,
