@@ -28,6 +28,8 @@ def test_crm_schema_is_independent_and_interactions_are_immutable():
     assert "crm_support_messages" in support_sql
     assert "BEFORE UPDATE OR DELETE ON crm_support_messages" in support_sql
     assert "REFERENCES users" not in support_sql
+    audit_sql=(ROOT/"crm_service/schema/003_crm_audit_immutable.sql").read_text()
+    assert "BEFORE UPDATE OR DELETE ON crm_audit_log" in audit_sql
 
 def test_identity_adapter_does_not_query_identity_database():
     source=(ROOT/"crm_service/identity.py").read_text()
