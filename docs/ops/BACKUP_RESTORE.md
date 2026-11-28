@@ -162,9 +162,23 @@ The Super Admin catalog does not imply that one SaaS dump contains the other ser
 - `scripts/service_db_restore_verify.sh identity|crm|notification <archive.dump.age>` verifies checksum and encryption, decrypts with a protected private identity, checks target database identity and emptiness, restores in a single transaction and verifies service-specific required tables.
 - `scripts/service_offsite_backup.sh identity|crm|notification <archive.dump.age>` uploads the immutable archive and checksum to that service's rclone remote, reads both back and verifies their content.
 
-Provision distinct read-only DB logins, protected PGPASSFILE credentials, private directories, age recipients and off-host remotes for each service. Do not share service backup passwords or age keys. Private restore identities belong in a separate recovery vault. Schedules, object-lock retention and failure alerts must be configured on the actual host/provider.
+Provision distinct read-only DB logins, protected PGPASSFILE credentials, private directories, age recipients and off-host remotes for each service. Do not share service backup passwords or age keys. Private restore identities belong in a separate recovery vault. Use service-scoped `PGPASSFILE` and `RCLONE_CONFIG` files; never put passwords in database DSNs.
 
-The Phase 9 CI job creates disposable PostgreSQL databases for Identity, CRM and Notification, applies each service's migrations, seeds owned records, verifies read-only backup roles, creates encrypted archives, restores into isolated databases and checks the restored data. This validates tooling against ephemeral PostgreSQL only; it does not prove production off-site retention, key custody or measured RPO/RTO.
+The daily timer template runs Commerce, Analytics, Identity, CRM and Notification separately at 02:30 UTC with a 20-minute randomized delay. SaaS retains its existing daily/weekly/monthly timers. Install the template units and create one protected environment file per service:
+
+```bash
+sudo install -d -o root -g tloomberg-backup -m 0750 /etc/tloomberg
+sudo systemctl daemon-reload
+sudo systemctl enable --now tloomberg-service-offsite-backup@commerce.timer
+sudo systemctl enable --now tloomberg-service-offsite-backup@analytics.timer
+sudo systemctl enable --now tloomberg-service-offsite-backup@identity.timer
+sudo systemctl enable --now tloomberg-service-offsite-backup@crm.timer
+sudo systemctl enable --now tloomberg-service-offsite-backup@notification.timer
+```
+
+The host must install this checkout at `/opt/tloomberg`, create the `tloomberg-backup` service account, provision `/var/backups/tloomberg`, and create `/etc/tloomberg/<service>-backup.env` files with that service's DSN, expected database name, directory, age recipient, rclone remote, `PGPASSFILE` and `RCLONE_CONFIG`. Restrict each file and credential config to mode 0600 and grant the backup user access only to its own service secrets and storage destination. Use provider-side lifecycle/retention policies and independent backup freshness alerts; the non-SaaS upload scripts intentionally never prune remote objects.
+
+The Phase 9 CI job creates disposable PostgreSQL databases for all five owner services plus the SaaS DB, applies each service's migrations, seeds owned records, verifies read-only backup roles, creates encrypted archives, restores into isolated databases and checks restored data. This validates tooling against ephemeral PostgreSQL only; it does not prove production host provisioning, real remote retention, key custody or measured RPO/RTO.
 
 ## Isolated restore drill
 

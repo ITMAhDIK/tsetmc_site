@@ -127,7 +127,9 @@ The repository integration tests use synthetic phone numbers and a fake SMS send
 
 ## Backup and restore
 
-The repository includes encrypted backup/restore helpers for the SaaS database. These scripts do not automatically back up the Identity, Commerce, CRM, Analytics or Notification databases. Each owner database needs its own scheduled, encrypted, off-host backup and separately verified restore; do not declare the whole platform recoverable from a SaaS-only dump. Every SaaS archive produced by `scripts/saas_db_backup.sh` is age-encrypted by default.
+The platform includes encrypted backup/restore tooling for all six independent SaaS databases. The Super Admin catalog manages only the SaaS database; Commerce, Analytics, Identity, CRM and Notification are handled by service-scoped scripts and the daily systemd template. A SaaS dump is never treated as a backup of another service-owned database. Every service uses its own read-only backup role, age recipient, local directory and off-host remote; private restore identities remain in a separate recovery vault.
+
+For Commerce, Analytics, Identity, CRM and Notification, install `deploy/systemd/tloomberg-service-offsite-backup@.service` and `deploy/systemd/tloomberg-service-offsite-backup@.timer`. Create one `/etc/tloomberg/<service>-backup.env` file per owner with its dedicated DSN, expected database, backup directory, age public recipient, rclone remote, `PGPASSFILE` and service-specific `RCLONE_CONFIG`. The unit runs as `tloomberg-backup`, is sandboxed, and writes only below `/var/backups/tloomberg`. Enable one timer per service after installing the repository at `/opt/tloomberg`. Non-SaaS remote pruning is intentionally delegated to a verified provider-side lifecycle/Object Lock policy; upload tools do not delete remote objects.
 
 The backup script requires:
 - `SAAS_BACKUP_DATABASE_URL`: a dedicated read-only backup-role connection to the SaaS database.

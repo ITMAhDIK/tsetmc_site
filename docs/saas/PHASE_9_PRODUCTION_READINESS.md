@@ -111,7 +111,7 @@ The managed WAF, bot rules, origin lockdown and bypass protection remain externa
 
 ### Backups and recovery
 
-Encrypted backup/restore scripts now cover all six independent SaaS databases: SaaS, Identity, Commerce, CRM, Analytics and Notification. CI exercises ephemeral PostgreSQL backup/restore for all six stores, but its local/fake remote is not a production object store. It does not establish real off-site storage, object-lock retention, production key custody, cross-region recovery or an achieved RPO/RTO. Execute and record real remote read-back and isolated restore drills for every owner database, including payment/wallet reconciliation, before release.
+Encrypted backup/restore scripts now cover all six independent SaaS databases: SaaS, Identity, Commerce, CRM, Analytics and Notification. SaaS retains its daily/weekly/monthly systemd timers; Commerce, Analytics, Identity, CRM and Notification have a daily service-scoped systemd template that runs backup plus remote read-back with separate credentials. Configure provider-side immutable retention/lifecycle rules and freshness/failure alerts for each remote. CI exercises ephemeral PostgreSQL backup/restore for all six stores, but its local/fake remote is not a production object store. It does not establish real off-site storage, object-lock retention, production key custody, cross-region recovery or an achieved RPO/RTO. Execute and record real remote read-back and isolated restore drills for every owner database, including payment/wallet reconciliation, before release.
 
 ### Staging, security and legal
 
