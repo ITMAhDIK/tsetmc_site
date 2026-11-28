@@ -162,9 +162,9 @@ jobs:
           bash scripts/service_db_backup.sh notification
       - name: Create empty isolated restore databases
         run: |
-          createdb tloomberg_identity_restore_verify
-          createdb tloomberg_crm_restore_verify
-          createdb tloomberg_notification_restore_verify
+          createdb --host=127.0.0.1 --username=postgres tloomberg_identity_restore_verify
+          createdb --host=127.0.0.1 --username=postgres tloomberg_crm_restore_verify
+          createdb --host=127.0.0.1 --username=postgres tloomberg_notification_restore_verify
       - name: Restore and verify all three service backups
         run: |
           identity_dump="$(find "$IDENTITY_BACKUP_DIR" -maxdepth 1 -type f -name '*.dump.age' -print -quit)"
