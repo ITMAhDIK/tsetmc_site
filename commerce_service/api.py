@@ -109,7 +109,9 @@ def ready(conn=Depends(get_conn)):
             """SELECT to_regclass('public.payment_orders') IS NOT NULL AS orders,
                       to_regclass('public.wallet_ledger_entries') IS NOT NULL AS ledger,
                       to_regclass('public.wallet_order_payments') IS NOT NULL AS wallet_payments,
-                      to_regclass('public.subscriptions') IS NOT NULL AS subscriptions"""
+                      to_regclass('public.subscriptions') IS NOT NULL AS subscriptions,
+                      to_regclass('public.payment_reconciliation_notes') IS NOT NULL AS reconciliation,
+                      to_regclass('public.commerce_admin_audit_logs') IS NOT NULL AS admin_audit"""
         ).fetchone()
         if not all(row.values()):
             raise HTTPException(status_code=503, detail="Commerce schema is not ready")
