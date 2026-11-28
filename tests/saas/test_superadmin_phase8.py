@@ -115,3 +115,28 @@ def test_commerce_admin_summary_client_rejects_untrusted_financial_values(monkey
     )
     with pytest.raises(commerce_client.CommerceUnavailable):
         commerce_client.admin_financial_summary()
+
+
+def test_identity_user_summary_client_validates_aggregate_values(monkeypatch):
+    from saas_core.auth import identity_client
+
+    valid = {"total_users": 100, "active_users": 82, "new_users_30d": 9}
+    calls = []
+
+    def request(path, *, payload=None, user_token=None, method="POST", timeout=3.0):
+        calls.append((path, method))
+        return valid
+
+    monkeypatch.setattr(identity_client, "_request", request)
+    assert identity_client.user_summary() == valid
+    assert calls == [("/internal/users/summary", "GET")]
+
+    monkeypatch.setattr(
+        identity_client,
+        "_request",
+        lambda *_args, **_kwargs: {
+            "total_users": True, "active_users": 82, "new_users_30d": 9,
+        },
+    )
+    with pytest.raises(identity_client.IdentityUnavailable):
+        identity_client.user_summary()
