@@ -6,6 +6,7 @@ Identity and session identifiers are verified upstream; no Identity tables are r
 from __future__ import annotations
 import os
 import re
+from decimal import Decimal
 
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -181,12 +182,40 @@ def update_consent(conn, *, user_id: UUID, product_analytics: bool, consent_vers
             return consent
 
 
+def _event_payload_signature(event: dict) -> tuple:
+    """Stable representation for comparing retries with persisted client payloads."""
+    numeric_fields = {"scroll_depth_pct", "x_pct", "y_pct"}
+    fields = (
+        "event_name", "page_path", "component_id", "element_role",
+        "viewport_width", "viewport_height", "scroll_depth_pct",
+        "active_duration_ms", "x_pct", "y_pct",
+    )
+    values = []
+    for field in fields:
+        value = event.get(field)
+        if field in numeric_fields and value is not None:
+            value = Decimal(str(value))
+        values.append(value)
+    return tuple(values)
+
+
 def record_events(
     conn, *, user_id: UUID, session_id: UUID, consent_version: str, events: list[dict]
 ):
     if not 1 <= len(events) <= 50:
         raise ValueError("a batch must contain between 1 and 50 events")
     clean=[validate_event(item) for item in events]
+
+    # A client event ID is an idempotency key, not permission to silently
+    # alias or suppress a different event. Detect conflicts inside this batch.
+    batch_by_id = {}
+    for event in clean:
+        event_id = str(event["client_event_id"])
+        previous = batch_by_id.get(event_id)
+        if previous is not None and _event_payload_signature(previous) != _event_payload_signature(event):
+            raise ValueError("client_event_id was reused with different event data")
+        batch_by_id[event_id] = event
+
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
@@ -208,13 +237,21 @@ def record_events(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 7007))",
                 (str(user_id),),
             )
-            client_ids = list({item["client_event_id"] for item in clean})
+            client_ids = list(batch_by_id)
             cur.execute(
-                """SELECT count(*)::integer AS n FROM analytics_events
+                """SELECT client_event_id,event_name,page_path,component_id,element_role,
+                          viewport_width,viewport_height,scroll_depth_pct,active_duration_ms,
+                          x_pct,y_pct
+                   FROM analytics_events
                    WHERE user_id=%s AND client_event_id = ANY(%s)""",
                 (user_id, client_ids),
             )
-            new_count = len(client_ids) - cur.fetchone()["n"]
+            existing_rows = cur.fetchall()
+            existing_by_id = {str(row["client_event_id"]): row for row in existing_rows}
+            for event_id, existing in existing_by_id.items():
+                if _event_payload_signature(existing) != _event_payload_signature(batch_by_id[event_id]):
+                    raise ValueError("client_event_id was reused with different event data")
+            new_count = len(client_ids) - len(existing_by_id)
             maximum = events_per_minute_limit()
             if new_count:
                 cur.execute(
