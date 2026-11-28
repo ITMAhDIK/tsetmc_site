@@ -46,12 +46,36 @@ def test_business_route_families_have_exactly_one_microservice_owner():
         )
 
 
-def test_saas_signup_never_creates_a_commerce_wallet_record():
+def test_saas_identity_projection_never_writes_identity_or_commerce_owned_state():
     repository = read("saas_core/auth/repository.py")
+    identity_client = read("saas_core/auth/identity_client.py")
     auth_api = read("saas_core/auth/api.py")
     assert "INSERT INTO wallet_accounts" not in repository
     assert "INSERT INTO wallet_ledger_entries" not in repository
+    assert "INSERT INTO wallet_accounts" not in identity_client
+    assert "DELETE FROM user_roles" not in identity_client
+    assert "INSERT INTO user_roles" not in identity_client
     assert "wallet/preferences" not in auth_api
+
+
+def test_saas_superadmin_directory_and_rbac_are_owned_by_identity():
+    saas_admin = read("saas_core/admin/api.py")
+    saas_admin_service = read("saas_core/admin/service.py")
+    identity_api = read("identity_service/api.py")
+    assert "admin_users(" in saas_admin
+    assert "admin_user_detail(" in saas_admin
+    assert "admin_roles(" in saas_admin
+    assert "admin_audit_logs(" in saas_admin
+    assert "change_user_status" not in saas_admin
+    assert "change_user_role" not in saas_admin
+    assert "def list_users(" not in saas_admin_service
+    assert "def list_roles(" not in saas_admin_service
+    assert "def change_user_status(" not in saas_admin_service
+    assert "def change_user_role(" not in saas_admin_service
+    assert '@app.get("/internal/admin/users"' in identity_api
+    assert '@app.get("/internal/admin/roles"' in identity_api
+    assert '@app.get("/internal/admin/audit-logs"' in identity_api
+    assert "_superadmin_principal(conn" in identity_api
 
 
 def test_saas_never_uses_legacy_subscription_tables_as_a_fallback():
@@ -72,6 +96,9 @@ def test_runtime_saas_role_cannot_write_legacy_service_owned_tables():
     assert '"wallet_accounts"' in runner
     assert '"wallet_ledger_entries"' in runner
     assert '"payment_reconciliation_notes"' in runner
+    for table in ("auth_identities", "sessions", "roles", "permissions", "role_permissions",
+                  "user_roles", "user_admin_mfa", "legal_acceptances", "notification_outbox"):
+        assert f'"{table}"' in runner
     assert '"tickets"' in runner and '"ticket_messages"' in runner
     assert '"crm_interactions"' in runner and '"crm_followups"' in runner
     assert '"analytics_events"' in runner and '"analytics_consents"' in runner
