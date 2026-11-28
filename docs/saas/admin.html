@@ -326,11 +326,11 @@
     for(const key of ['daily','weekly','monthly','migration']){
       p.append(node('h2',labels[key]));
       const rows=(d.backups?.[key]||[]).map(x=>[
-        x.created_at,
-        (x.size_bytes/1024/1024).toFixed(2)+' MB',
+        key==='migration'?(x.migration_id||'—'):x.created_at,
+        key==='migration'?x.created_at:(x.size_bytes/1024/1024).toFixed(2)+' MB',
         x.integrity==='verified'?'سالم و تأییدشده':'نامعتبر'
       ]);
-      p.append(table(['زمان','حجم','سلامت'],rows));
+      p.append(table(key==='migration'?['شناسه Migration','زمان','سلامت']:['زمان','حجم','سلامت'],rows));
     }
     p.append(node('p','نسخه‌های روزانه، هفتگی، ماهانه و Migration در پوشه‌ها و چرخه‌های نگهداری جدا هستند. حذف روزانه به آرشیوهای دیگر دست نمی‌زند.','muted'));
     show(p);
