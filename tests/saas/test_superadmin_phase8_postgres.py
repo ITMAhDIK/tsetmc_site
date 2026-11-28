@@ -124,10 +124,17 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
     console_permission=conn.execute(
         "SELECT id FROM permissions WHERE code='superadmin.console.access'"
     ).fetchone()["id"]
-    conn.execute(
-        "INSERT INTO role_permissions(role_id,permission_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+    # Preserve the original role-permission relationship so the independent
+    # last-superadmin guard test can set up and tear down its own grants.
+    had_console=conn.execute(
+        "SELECT 1 FROM role_permissions WHERE role_id=%s AND permission_id=%s",
         (admin_role,console_permission),
-    )
+    ).fetchone() is not None
+    if not had_console:
+        conn.execute(
+            "INSERT INTO role_permissions(role_id,permission_id) VALUES (%s,%s)",
+            (admin_role,console_permission),
+        )
     conn.commit()
 
     setup=client.post("/auth/mfa/setup",headers=c["admin_headers"])
