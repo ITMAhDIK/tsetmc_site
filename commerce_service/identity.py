@@ -172,13 +172,20 @@ def get_identity_user_projection(user_id: UUID) -> dict | None:
         status = user["status"]
         if projected_id != user_id or status not in {"active", "suspended", "deleted", "pending"}:
             raise ValueError()
+        def timestamp(value):
+            if isinstance(value, str):
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if value is not None and (not isinstance(value, datetime) or value.tzinfo is None):
+                raise ValueError()
+            return value
+
         return {
             "id": projected_id,
             "status": status,
             "phone_e164": user.get("phone_e164"),
-            "phone_verified_at": user.get("phone_verified_at"),
-            "created_at": user["created_at"],
-            "updated_at": user["updated_at"],
+            "phone_verified_at": timestamp(user.get("phone_verified_at")),
+            "created_at": timestamp(user["created_at"]),
+            "updated_at": timestamp(user["updated_at"]),
         }
     except (KeyError, TypeError, ValueError):
         raise IdentityUnavailable("Identity returned an invalid user projection") from None
