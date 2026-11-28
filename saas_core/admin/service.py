@@ -657,7 +657,7 @@ def list_backup_catalog():
     return catalog
 
 
-def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None = None):
+def _request_backup_unlocked(conn, *, actor_id: UUID, kind: str, migration_id: str | None = None):
     """Create and verify a server-side encrypted backup; no archive bytes leave the host."""
     import os
     import re
@@ -681,6 +681,7 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
     env = os.environ.copy()
     env["SAAS_BACKUP_DIR"] = str(target_dir)
     env["SAAS_BACKUP_KIND"] = kind
+    env["SAAS_BACKUP_LOCK_HELD"] = "true"
 
     script_value = env.get("SAAS_BACKUP_SCRIPT", "").strip()
     if not script_value:
@@ -771,6 +772,24 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
         "migration_id": migration_id,
         "size_bytes": archive.stat().st_size,
     }
+
+
+def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None = None):
+    """Serialize full dump/upload/retention operations across API workers."""
+    import fcntl
+    import os
+    from pathlib import Path
+
+    lock_path = Path(os.getenv("SAAS_BACKUP_LOCK_PATH", "/tmp/tloomberg-saas-backup.lock"))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("another backup operation is already running") from exc
+        return _request_backup_unlocked(
+            conn, actor_id=actor_id, kind=kind, migration_id=migration_id,
+        )
 
 
 def prune_backup_catalog():
