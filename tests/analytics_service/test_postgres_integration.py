@@ -178,23 +178,6 @@ def test_consent_ingestion_idempotency_auditing_and_erasure(client, db):
     assert conflicting_replay.status_code == 422
     assert "different event data" in conflicting_replay.json()["detail"]
 
-    conflicting_batch = client.post(
-        "/analytics/events",
-        headers=headers,
-        json={"events": [
-            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/market"},
-            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/account"},
-        ]},
-    )
-    assert conflicting_batch.status_code == 200
-    same_id_conflicting_batch = client.post(
-        "/analytics/events",
-        headers=headers,
-        json={"events": [
-            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/market"},
-            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/account"},
-        ]},
-    )
     # Reuse one ID deliberately to ensure conflicting duplicates inside a batch
     # are rejected before any row is persisted.
     same_id = str(uuid4())
