@@ -10,6 +10,7 @@ on:
       - "crm_service/**"
       - "scripts/manage_crm_migrations.py"
       - "scripts/migrate_legacy_crm.py"
+      - "scripts/migrate_legacy_support.py"
       - "Dockerfile.crm"
       - "docker-compose.saas*.yml"
       - "Caddyfile.saas"
