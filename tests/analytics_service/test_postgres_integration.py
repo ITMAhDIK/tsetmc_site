@@ -168,6 +168,46 @@ def test_consent_ingestion_idempotency_auditing_and_erasure(client, db):
     assert duplicate.status_code == 200
     assert duplicate.json() == {"received": 1, "inserted": 0, "duplicates": 1}
 
+    # Idempotency keys must bind to one immutable client payload. A retry with
+    # the same ID but altered event data is a conflict, not a silent duplicate.
+    conflicting_replay = client.post(
+        "/analytics/events",
+        headers=headers,
+        json={"events": [{**payload["events"][0], "page_path": "/billing"}]},
+    )
+    assert conflicting_replay.status_code == 422
+    assert "different event data" in conflicting_replay.json()["detail"]
+
+    conflicting_batch = client.post(
+        "/analytics/events",
+        headers=headers,
+        json={"events": [
+            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/market"},
+            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/account"},
+        ]},
+    )
+    assert conflicting_batch.status_code == 200
+    same_id_conflicting_batch = client.post(
+        "/analytics/events",
+        headers=headers,
+        json={"events": [
+            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/market"},
+            {**payload["events"][0], "client_event_id": str(uuid4()), "page_path": "/account"},
+        ]},
+    )
+    # Reuse one ID deliberately to ensure conflicting duplicates inside a batch
+    # are rejected before any row is persisted.
+    same_id = str(uuid4())
+    same_id_conflicting_batch = client.post(
+        "/analytics/events",
+        headers=headers,
+        json={"events": [
+            {**payload["events"][0], "client_event_id": same_id, "page_path": "/market"},
+            {**payload["events"][0], "client_event_id": same_id, "page_path": "/account"},
+        ]},
+    )
+    assert same_id_conflicting_batch.status_code == 422
+
     forbidden = client.get(
         f"/analytics/admin/users/{user['id']}/events", headers=headers
     )
