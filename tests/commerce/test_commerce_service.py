@@ -566,7 +566,7 @@ def _make_superadmin(monkeypatch):
         "roles": ["superadmin"],
         "permissions": [
             "superadmin.console.access", "users.read", "subscriptions.manage",
-            "payments.read", "wallet.read", "wallet.adjust", "withdrawals.review",
+            "payments.read", "wallet.read", "wallet.adjust", "withdrawals.review", "audit.read",
         ],
         "mfa_enabled": True,
         "mfa_verified_at": datetime.now(timezone.utc).isoformat(),
@@ -689,3 +689,46 @@ def test_commerce_admin_plan_and_withdrawal_workflows_write_only_commerce(client
     assert db.execute(
         "SELECT status FROM withdrawal_requests WHERE id=%s", (withdrawal,)
     ).fetchone()["status"] == "approved"
+
+
+def test_commerce_dashboard_aggregates_identity_and_financial_metrics(client, db, monkeypatch):
+    _make_superadmin(monkeypatch)
+    from commerce_service import identity as identity_module
+    monkeypatch.setattr(
+        identity_module, "get_identity_user_summary",
+        lambda: {"total_users": 25, "active_users": 20, "new_users_30d": 4},
+    )
+    response = client.get("/admin/dashboard", headers=auth_headers())
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert summary["total_users"] == 25
+    assert summary["active_users"] == 20
+    assert summary["new_users_30d"] == 4
+    assert "pending_payment_orders" in summary
+    assert "gross_paid_toman_30d" in summary
+
+
+def test_commerce_audit_log_endpoint_returns_financial_audit_records(client, db, monkeypatch):
+    _make_superadmin(monkeypatch)
+    target = uuid4()
+    now = datetime.now(timezone.utc)
+    from commerce_service import identity as identity_module
+    monkeypatch.setattr(
+        identity_module, "get_identity_user_projection",
+        lambda user_id: {
+            "id": user_id, "status": "active", "phone_e164": None,
+            "phone_verified_at": None, "created_at": now, "updated_at": now,
+        },
+    )
+    response = client.post(
+        f"/admin/users/{target}/wallet/adjustments",
+        headers={**auth_headers(), "Idempotency-Key": "commerce-audit-wallet-change-01"},
+        json={"bucket": "gift", "amount_toman": 5000, "reason": "approved gift correction"},
+    )
+    assert response.status_code == 201, response.text
+    logs = client.get("/admin/commerce-audit-logs", headers=auth_headers())
+    assert logs.status_code == 200, logs.text
+    assert any(
+        row["action"] == "commerce.wallet.adjust" and row["target_id"] == str(target)
+        for row in logs.json()["logs"]
+    )
