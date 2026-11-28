@@ -871,12 +871,15 @@ def test_market_http_adapter_health_cors_and_public_read_only_boundary(portfolio
 def test_phase_9_cross_platform_end_to_end_smoke(
     portfolio_api, monkeypatch
 ):
-    """Run the Market HTTP API and real PostgreSQL-backed SaaS API together.
+    """Run Market and SaaS together and verify the SaaS admin BFF fails closed.
 
     The Market service uses disposable SQLite source/Sidecar files while SaaS
-    uses the separately named PostgreSQL integration database. This exercises
-    the phase 0–8 runtime boundary in one test process without connecting to
-    any production data source or external provider.
+    uses the separately named PostgreSQL integration database. This test does
+    not provision the independently owned Identity and Commerce HTTP services;
+    therefore the admin dashboard must remain unavailable after MFA rather
+    than falling back to duplicated SaaS tables. Successful BFF composition
+    from the two authoritative owner contracts is covered separately by
+    tests/saas/test_superadmin_phase8.py.
     """
     import os
     import threading
@@ -1021,7 +1024,10 @@ def test_phase_9_cross_platform_end_to_end_smoke(
             allowed_admin = saas_client.get(
                 "/admin/dashboard", headers=auth_headers
             )
-            assert allowed_admin.status_code == 200, allowed_admin.text
+            # Missing Identity/Commerce integrations must fail closed. The SaaS
+            # database is not an alternative source for user or financial KPIs.
+            assert allowed_admin.status_code == 503, allowed_admin.text
+            assert "Identity and Commerce services" in allowed_admin.json()["detail"]
 
         # SaaS activity must not replace, mutate or make the Market SQLite
         # source writable. Re-query Market after the SaaS admin flow.
