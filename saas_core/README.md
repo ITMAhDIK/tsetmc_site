@@ -10,7 +10,7 @@ analytics. Those capabilities remain independently deployed microservices.
 |---|---|---|
 | Credentials, sessions, roles, permissions, MFA and legal acceptance | Identity Service | Identity PostgreSQL |
 | Non-secret user projection, account preferences, account BFF, SaaS-specific administration and backups | SaaS API | SaaS PostgreSQL |
-| Plans, orders, payment attempts/events, subscriptions, entitlements, wallet ledger, withdrawals and referrals | Commerce Service | Commerce PostgreSQL |
+| Plans, orders, payment attempts/events/reconciliation notes, refunds, subscriptions, entitlements, wallet ledger, withdrawals and referrals | Commerce Service | Commerce PostgreSQL |
 | Customer projection, lifecycle, interactions, follow-ups, support tickets, conversations, internal notes and FAQ | CRM Service | CRM PostgreSQL |
 | Analytics consent, event ingestion, reports, retention and analytics audit | Analytics Service | Analytics PostgreSQL |
 | Instruments, prices, ownership, investor portfolios and market queries | Market service family | Market databases and read-only projections |

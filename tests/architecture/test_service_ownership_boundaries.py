@@ -71,6 +71,7 @@ def test_runtime_saas_role_cannot_write_legacy_service_owned_tables():
     assert "LEGACY_SERVICE_OWNED_TABLES" in runner
     assert '"wallet_accounts"' in runner
     assert '"wallet_ledger_entries"' in runner
+    assert '"payment_reconciliation_notes"' in runner
     assert '"tickets"' in runner and '"ticket_messages"' in runner
     assert '"crm_interactions"' in runner and '"crm_followups"' in runner
     assert '"analytics_events"' in runner and '"analytics_consents"' in runner

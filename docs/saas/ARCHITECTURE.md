@@ -81,8 +81,12 @@ and sandbox credentials are provisioned. Bank onboarding/verification and
 payout execution remain unavailable until approved integrations exist.
 
 Commerce owns all Super Admin financial APIs and the append-only financial
-audit log. SaaS no longer reads or writes Commerce tables. SaaS retains only
-account/user/role/backup operations and the dashboard composition endpoint.
+audit log. SaaS does not use Commerce tables as live application state and does not
+write to them. The only access to former Commerce rows is through the explicit,
+read-only cutover importer; the SaaS runtime role has SELECT-only access to
+those legacy source tables. The dashboard reads current aggregates through
+Commerce's private API. SaaS retains only account/user/role/backup operations
+and the dashboard composition endpoint.
 The BFF fetches user aggregates from Identity and financial aggregates from
 Commerce over separate private service-token contracts; it does not store or
 recalculate those service-owned metrics.

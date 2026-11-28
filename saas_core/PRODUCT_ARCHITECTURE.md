@@ -10,7 +10,7 @@ domain logic or records owned by another service.
 |---|---|---|
 | Authentication, sessions, roles, permissions, MFA and legal acceptance | Identity Service / Identity PostgreSQL | Validates sessions and consumes claims through private HTTP |
 | Account preferences and non-secret user projection | SaaS API / SaaS PostgreSQL | Owns these records |
-| Plans, orders, payments, subscriptions, entitlements, wallet and referrals | Commerce Service / Commerce PostgreSQL | Calls private Commerce contracts; no local entitlement fallback |
+| Plans, orders, payment reconciliation, refunds, subscriptions, entitlements, wallet and referrals | Commerce Service / Commerce PostgreSQL | Calls private Commerce contracts; no local entitlement fallback |
 | CRM directory, customer lifecycle, interactions and follow-ups | CRM Service / CRM PostgreSQL | Routes requests to CRM; no local CRM writer |
 | Support tickets, conversations, internal notes and FAQ | CRM Service / CRM PostgreSQL | Routes requests to CRM; no second Support service/database |
 | Consent, browser event ingestion, analytics reports and retention | Analytics Service / Analytics PostgreSQL | Loads the SDK only after the Analytics endpoint and privacy controls are enabled |
