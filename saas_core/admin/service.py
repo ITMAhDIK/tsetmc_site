@@ -614,12 +614,16 @@ def list_backup_catalog():
     )
     catalog = {key: [] for key in dirs}
     for kind, root in dirs.items():
-        if not root.is_dir():
+        if root.is_symlink() or not root.is_dir():
             continue
         archives = root.rglob("*.dump.age") if kind == "migration" else root.glob("*.dump.age")
         for archive in archives:
             match = pattern.match(archive.name)
-            if not match or match.group(1) != kind or archive.is_symlink() or not archive.is_file():
+            if (
+                not match or match.group(1) != kind
+                or archive.is_symlink() or archive.parent.is_symlink()
+                or not archive.is_file()
+            ):
                 continue
             checksum = Path(str(archive) + ".sha256")
             if checksum.is_symlink() or not checksum.is_file():
@@ -675,10 +679,20 @@ def _request_backup_unlocked(conn, *, actor_id: UUID, kind: str, migration_id: s
         raise ValueError("migration_id is only valid for migration backups")
 
     dirs = _backup_dirs()
-    target_dir = dirs[kind]
-    if kind == "migration":
-        target_dir = target_dir / migration_id
+    category_root = dirs[kind]
+    if category_root.is_symlink():
+        raise RuntimeError("backup category directory must not be a symlink")
+    category_root.mkdir(parents=True, exist_ok=True)
+    target_dir = category_root / migration_id if kind == "migration" else category_root
+    if target_dir.is_symlink():
+        raise RuntimeError("backup target directory must not be a symlink")
     target_dir.mkdir(parents=True, exist_ok=True)
+    resolved_target = target_dir.resolve()
+    if (
+        (kind == "migration" and resolved_target.parent != category_root.resolve())
+        or (kind != "migration" and resolved_target != category_root.resolve())
+    ):
+        raise RuntimeError("backup target directory escaped its configured class root")
     env = os.environ.copy()
     env["SAAS_BACKUP_DIR"] = str(target_dir)
     env["SAAS_BACKUP_KIND"] = kind
@@ -712,8 +726,11 @@ def _request_backup_unlocked(conn, *, actor_id: UUID, kind: str, migration_id: s
     match = re.search(r"^Backup created: (.+)$", result.stdout, flags=re.MULTILINE)
     if not match:
         raise RuntimeError("backup command did not publish a recognized archive")
-    archive = Path(match.group(1)).resolve()
-    if archive.parent != target_dir.resolve() or archive.is_symlink() or not archive.is_file():
+    raw_archive = Path(match.group(1)).expanduser()
+    if raw_archive.is_symlink():
+        raise RuntimeError("backup script returned a symlink archive")
+    archive = raw_archive.resolve()
+    if archive.parent != target_dir.resolve() or not archive.is_file():
         raise RuntimeError("backup script returned an archive outside the configured category")
     checksum_path = Path(str(archive) + ".sha256")
     if checksum_path.is_symlink() or not checksum_path.is_file():
@@ -806,7 +823,7 @@ def prune_backup_catalog():
     )
     for kind, keep_count in limits.items():
         root = dirs[kind]
-        if not root.is_dir():
+        if root.is_symlink() or not root.is_dir():
             continue
         candidates = []
         for archive in root.glob("*.dump.age"):
