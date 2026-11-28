@@ -220,7 +220,7 @@
   }
   async function loadPayments(){
     const d=await api('/admin/payments/orders'),p=panel('سفارش‌های پرداخت');
-    const rows=(d.orders||[]).map(o=>[o.public_id||o.user_public_id,o.plan_code,o.amount_toman,o.status||o.order_status,o.created_at,
+    const rows=(d.orders||[]).map(o=>[o.public_id||o.user_public_id||o.user_id,o.plan_code,o.amount_toman,o.status||o.order_status,o.created_at,
       button('ثبت یادداشت تطبیق',async()=>{
         const note=window.prompt('یادداشت بررسی؛ این عملیات پرداخت را تسویه نمی‌کند:','');if(note===null||note.trim().length<3)return;
         const key='admin-review-'+crypto.randomUUID();
