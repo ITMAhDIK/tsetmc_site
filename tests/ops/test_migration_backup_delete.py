@@ -63,6 +63,7 @@ def test_migration_delete_requires_explicit_approval_and_keeps_other_snapshots(t
     other_archive, other_checksum, _ = _make_archive(root, "before-release-11")
     monkeypatch.setenv("SAAS_BACKUP_DIR", str(tmp_path))
 
+    import subprocess
     called = []
     def fake_run(command, **kwargs):
         called.append(command)
@@ -74,7 +75,7 @@ def test_migration_delete_requires_explicit_approval_and_keeps_other_snapshots(t
             return SimpleNamespace(stdout=output)
         return SimpleNamespace(stdout=b"")
 
-    monkeypatch.setattr(service.subprocess, "run", fake_run, raising=False)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     conn = FakeConn()
 
     with pytest.raises(ValueError, match="explicit migration approval"):
