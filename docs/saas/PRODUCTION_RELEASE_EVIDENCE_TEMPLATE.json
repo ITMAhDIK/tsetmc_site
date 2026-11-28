@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "gates": {
+    "public_dns_and_tls": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Public DNS records and external TLS/certificate verification."
+    },
+    "hosting_firewall_and_network": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Production host, hardening, network segmentation and firewall."
+    },
+    "postgresql_service_databases_and_roles": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Separate PostgreSQL service databases, TLS and least-privilege roles."
+    },
+    "production_secrets_and_rotation": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Protected secret manager, access policy and rotation drill."
+    },
+    "sms_provider_sandbox_and_delivery": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Official SMS provider sandbox and controlled end-to-end delivery."
+    },
+    "payment_provider_sandbox_and_callbacks": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Current payment merchant sandbox and verified callback/refund flow."
+    },
+    "bank_payout_sandbox_and_reconciliation": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Bank payout sandbox, approval and reconciliation flow."
+    },
+    "waf_and_distributed_rate_limits": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Deployed WAF and cross-instance rate-limit policy plus bypass tests."
+    },
+    "independent_penetration_test": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Independent penetration test, remediation evidence and retest."
+    },
+    "monitoring_alert_delivery_and_oncall": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Real Alertmanager delivery, acknowledged alert and named on-call owner."
+    },
+    "encrypted_offsite_backup_and_restore": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Immutable off-site encrypted backup and isolated measured restore."
+    },
+    "staging_load_soak_and_disaster_recovery": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Representative staging load, soak, failure and disaster-recovery evidence."
+    },
+    "privacy_and_legal_review": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Entity/jurisdiction-specific legal and privacy review approval."
+    }
+  }
+}

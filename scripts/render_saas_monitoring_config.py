@@ -31,8 +31,11 @@ def _read_secret_file(name: str) -> str:
         raise MonitoringConfigError(f"{name} cannot be read") from exc
     if not stat.S_ISREG(metadata.st_mode):
         raise MonitoringConfigError(f"{name} must reference a regular file")
-    if stat.S_IMODE(metadata.st_mode) & 0o077:
-        raise MonitoringConfigError(f"{name} must not be accessible by group or other users")
+    permissions = stat.S_IMODE(metadata.st_mode)
+    if not permissions & 0o400 or permissions & 0o027:
+        raise MonitoringConfigError(
+            f"{name} must be owner-readable, not group-writable, and not accessible by other users"
+        )
     if len(value) < 32 or "\n" in value or "\r" in value:
         raise MonitoringConfigError(f"{name} must contain a single secret of at least 32 characters")
     return str(path)

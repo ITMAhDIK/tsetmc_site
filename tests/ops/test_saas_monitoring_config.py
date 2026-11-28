@@ -51,7 +51,7 @@ def test_monitoring_renderer_fails_closed_when_no_https_receiver(tmp_path, monke
 def test_monitoring_renderer_requires_private_token_files_and_owner(tmp_path, monkeypatch):
     metrics, webhook = configure(tmp_path, monkeypatch)
     metrics.chmod(0o644)
-    with pytest.raises(MonitoringConfigError, match="group or other"):
+    with pytest.raises(MonitoringConfigError, match="other users"):
         render_config(tmp_path / "output")
 
     metrics.chmod(0o600)

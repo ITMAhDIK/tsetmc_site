@@ -204,6 +204,11 @@ jobs:
           SAAS_METRICS_TOKEN: ci-placeholder-metrics-token-with-more-than-32-chars
           PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
           SAAS_METRICS_TOKEN_FILE: /tmp/saas_metrics_token
+          SAAS_RELEASE_EVIDENCE_FILE: /tmp/saas-release-evidence.json
+          SAAS_ALERT_WEBHOOK_URL: https://alerts.ci.company.net/hook
+          SAAS_ALERT_WEBHOOK_TOKEN_FILE: /tmp/saas_alert_webhook_token
+          SAAS_ONCALL_OWNER: ci-platform-oncall
+          SAAS_ALERTING_CONFIG_HOST_DIR: /tmp/saas-alerting-config
           MARKET_API_IMAGE: tloomberg-market-api:ci
           MARKET_DATA_API_IMAGE: tloomberg-market-data:ci
           OWNERSHIP_API_IMAGE: tloomberg-ownership:ci
@@ -217,7 +222,10 @@ jobs:
           SAAS_PRIVACY_VERSION: ci-privacy-review-version
         run: |
           printf '%s' 'ci-placeholder-metrics-token-with-more-than-32-chars' > /tmp/saas_metrics_token
-          touch /tmp/market-source.sqlite
+          printf '%s' 'ci-placeholder-alert-webhook-token-with-more-than-32-chars' > /tmp/saas_alert_webhook_token
+          chmod 0440 /tmp/saas_metrics_token /tmp/saas_alert_webhook_token
+          mkdir -p /tmp/saas-alerting-config
+          touch /tmp/saas-release-evidence.json /tmp/market-source.sqlite
           docker compose -f docker-compose.saas.production.yml config --quiet
           docker compose -f docker-compose.market.production.yml config --quiet
           docker run --rm \

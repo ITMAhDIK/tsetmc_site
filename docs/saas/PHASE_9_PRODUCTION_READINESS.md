@@ -1,109 +1,107 @@
-# Phase 9 — Production readiness
+# Phase 9 — Production readiness and release verification
 
-## Release posture
+## Release decision
 
-**Status: NOT READY FOR PUBLIC PRODUCTION.** Phase 9 now has a substantial code and CI foundation, including real PostgreSQL integration tests and an ephemeral backup/restore rehearsal. That does not certify the actual operating environment. The prerequisite phase PRs remain Draft/unmerged, and no production host, managed database, off-host backup target, monitoring destination, provider credentials, legal entity or applicable jurisdictions have been supplied and verified.
+**Status: BLOCKED — NOT READY FOR PUBLIC PRODUCTION.**
 
-Phase 9 is a release-readiness programme for the full Phases 1–8 dependency chain. It is not a feature milestone that can be declared complete solely because the repository CI is green.
+Phase 9 contains deployable configuration and automated safeguards, but the actual hosting account, public DNS/TLS, production databases, provider credentials, WAF, on-call receiver, off-site backup destination, independent penetration test, staging evidence and jurisdiction-specific legal review have not been supplied or verified in this repository session. No production deployment has been performed.
 
-## System boundary and assets
+A passing unit or CI integration test proves code behavior against the test fixtures and disposable infrastructure used by that workflow. It does not prove DNS propagation, certificate issuance, merchant onboarding, SMS delivery to handsets, bank settlement, WAF behavior, operational alert delivery or legal compliance.
 
-| Component | Trust boundary / responsibility | Data or privilege to protect |
+## Canonical microservice topology
+
+The SaaS product is not a single database/application with modules. The runtime has explicit bounded service owners:
+
+| Service | Owns | Storage boundary |
 |---|---|---|
-| Browser and GitHub Pages | Untrusted client; static presentation only | Session cookie, user input, analytics consent |
-| SaaS FastAPI service | Public-facing application boundary; hosted separately from Pages | Authentication, authorization, payment state, wallet mutations, support and admin actions |
-| Dedicated SaaS PostgreSQL | SaaS persistence boundary | Identity, sessions, phone data, payments, wallet ledgers, support messages, analytics and audit records |
-| Payment/SMS/bank providers | External systems; trust only authenticated provider responses | Payment references, OTP delivery and bank-vault references |
-| GitHub repository and Actions | Source/build supply-chain boundary | Source integrity, workflow permissions and deployment credentials |
-| TSETMC market-data collector/database/API | Separate product boundary | Must not be connected to or modified by SaaS operational tooling |
+| Identity Service | Users, credentials, sessions, MFA, roles, permissions, legal acceptance, identity audit | Identity PostgreSQL |
+| Commerce Service | Plans, orders, payment attempts/events/refunds, subscriptions/entitlements, wallet ledger, withdrawals, referrals, financial audit | Commerce PostgreSQL |
+| CRM Service | Customer lifecycle/projection, Support tickets/messages/internal notes/FAQ, CRM audit | CRM PostgreSQL |
+| Analytics Service | Analytics consent, event ingestion, retention and analytics reports/audit | Analytics PostgreSQL |
+| Notification Service | Notification preferences/inbox, dispatch state and notification audit | Notification PostgreSQL |
+| SaaS API/BFF | Account composition, browser-facing admin BFF, SaaS-only preferences/audit and backup orchestration | SaaS PostgreSQL |
 
-Sensitive assets include password hashes, session-token digests, OTP challenge hashes, phone numbers, encrypted notification payloads, provider references, wallet ledger entries, support messages/internal notes, analytics identifiers, bank-vault tokens and administrator audit records.
+Market Data, Ownership, Portfolio and Screener remain independently owned Market services and their stores. SaaS services do not share the Market database. Caddy routes public requests; it does not host domain logic. Identity/Commerce/CRM/Analytics/Notification each retain their own migrations and runtime DB credentials.
 
-## Threat model and controls
+Historical tables for service-owned domains may remain in the old SaaS schema for cutover/retention, but the SaaS runtime role receives read-only access to those tables. Active domain writes and authoritative reads go to the owning service APIs.
 
-| Threat / abuse case | Implemented engineering controls | Remaining evidence required |
-|---|---|---|
-| Password guessing and user enumeration | Argon2id password hashing; unknown/inactive account login performs dummy Argon2 verification | Distributed abuse controls, recovery-flow review and production login monitoring |
-| OTP guessing and parallel request races | OTP HMAC; one-time expiring challenges; five-attempt ceiling; per-phone 3-per-15-minute throttle serialized by a transaction advisory lock; encrypted outbox payloads | Edge/IP/device rate limiting, SMS-provider abuse monitoring and real SMS sandbox/production tests |
-| Session theft / browser request forgery | Opaque random sessions; only token digests stored; HttpOnly/SameSite cookies; Secure production cookie requirement; cookie-write Origin/Referer check; explicit HTTPS CORS allow-list | TLS/proxy deployment verification, cookie-domain review, secret rotation and external security review |
-| Privilege escalation / broken object-level authorization | Server-side RBAC; superadmin console requires console plus action capability; tested standard/support/superadmin boundary and cross-user ticket isolation | Complete route-by-route permission matrix, full independent review and additional tenant/object isolation tests |
-| Payment callback forgery/replay/amount mismatch | Server-side verification contract; amount/order/provider checks; exact provider-event replay is idempotent; reused event ID with different payload is rejected; unconfigured adapters fail closed | Current official provider packs, signature validation, merchant sandbox tests and concurrent callback/retry testing with the actual provider |
-| Wallet double-spend or unauthorized adjustment | Append-only ledger trigger; row-locked cash/gift ledger; negative-balance prevention; exact idempotent adjustment replay; concurrent debit integration test | Broader concurrency/load tests, ledger reconciliation and payment/withdrawal provider workflows |
-| Tampering with administrator history | PostgreSQL trigger makes administrator audit logs append-only | Independent audit review, monitoring alerts and access recertification |
-| Database drift and concurrent migration runners | Checksummed migration ledger; advisory lock; transaction-per-migration; changed/unknown migrations rejected; non-empty untracked schemas rejected | Existing database baseline adoption procedure and real managed-DB permissions test |
-| Database connection exhaustion | Bounded per-worker psycopg pool with min/max/timeout controls | Production connection budget against actual worker count, host limits and real traffic patterns |
-| Database loss/operator error | Custom-format backup, checksum, isolated single-transaction restore; successful PostgreSQL 16 CI rehearsal | Encrypted off-host retention, immutable backup policy, scheduled execution, actual production restore drill, RPO/RTO |
-| Dependency/build compromise | pip-audit, high-severity/high-confidence Bandit scan, Dependabot, non-root Docker image build and read-only container configuration | Pin all external GitHub Actions by reviewed commit SHA; image scanning/signing, SBOM retention and remediation SLA |
-| Insider or compromised administrator | Audited privileged changes, immutable audit records, out-of-band superadmin bootstrap/removal | Dual approval for money operations, access recertification and operational alert routing |
+## Code and CI safeguards added
 
-This threat model is a working engineering document, not an independent threat assessment or penetration test. Revisit it when real hosting, providers, operators and user jurisdictions are selected.
+The current integration branch contains the following code-level safeguards:
 
-## Implemented in Phase 9
+- SaaS admin user search/detail, account status, roles, MFA enrollment/confirmation/verification and Identity audit are proxied to Identity. The SaaS projection no longer writes Identity roles or Commerce wallet rows.
+- Identity private admin contracts require a service credential, valid acting-user session, superadmin console permission, action-specific permission and fresh session-bound MFA. Privileged Identity session freshness is limited to 15 minutes.
+- Financial operations and financial aggregates are obtained from Commerce, Support from CRM, Analytics from Analytics, and notification delivery from Notification. A missing authoritative owner fails closed rather than silently reading old SaaS tables.
+- Production Compose has a mandatory saas-release-gate dependency before migrations and dependent services. The gate requires time-bounded evidence for every external launch prerequisite.
+- Prometheus is wired to Alertmanager. Alert delivery requires a real HTTPS webhook, a protected bearer-token file and a named on-call owner; no placeholder receiver is accepted by the config renderer.
+- CI test definitions cover the independent service databases, service APIs, ownership boundaries, MFA and admin BFF contracts, monitoring configuration and release-evidence validator.
 
-### Application security and database access
-- Production startup fails closed when the database identity, independent OTP/encryption secrets, secure cookie, explicit host allow-list or HTTPS browser origins are missing.
-- Explicit CORS allow-list, TrustedHost middleware, cookie-authenticated unsafe-request Origin/Referer checks, response security headers, request correlation ID and a database-backed readiness probe.
-- Bounded PostgreSQL connection pool with validated min/max/timeout settings.
-- Dummy Argon2id verification for unknown-user login attempts.
-- Concurrent OTP request serialization to prevent multiple simultaneous requests bypassing the phone ceiling.
-- Exact idempotent replay behavior for superadmin wallet adjustments and provider payment events.
-- Append-only PostgreSQL triggers for wallet ledger, reconciliation notes and administrator audit logs.
+**CI status for a change is determined only by the latest Actions runs on the exact PR head SHA.** A workflow being present, queued or cancelled is not a passing result. Do not merge or promote while any required workflow is pending or red.
 
-### Schema management and runtime privileges
-- `scripts/manage_saas_migrations.py` applies ordered migrations with a PostgreSQL advisory lock, per-file SHA-256 history and one transaction per migration.
-- It rejects changed or unknown migrations, checks the exact database name and refuses to infer the state of a non-empty schema without a migration ledger.
-- It can grant DML/sequence privileges to a pre-created runtime role while withholding access to the migration ledger and schema creation.
-- A separate migration-owner URL and a separate low-privilege application URL are required by the production Compose template.
+## Mandatory production evidence
 
-### Automated evidence
-- CI provisions PostgreSQL 16 and applies all SaaS migrations from a clean disposable database using the migration runner.
-- PostgreSQL-backed integration tests cover authentication/session revocation, support-note isolation, cross-account ticket reads, every current staff/admin/analytics-admin GET route denied to a standard user, RBAC boundaries, analytics consent/deduplication/deletion, payment amount mismatch/event replay, fail-closed gateways, wallet concurrency/idempotency, OTP concurrency and append-only triggers.
-- Production configuration tests require verified TLS for remote database connections; migration, backup and restore tools reject remote PostgreSQL connections without `sslmode=verify-full`.
-- A second PostgreSQL 16 CI job provisions a separate read-only backup role (asserting it cannot INSERT/UPDATE/DELETE or CREATE), builds an age-encrypted custom-format backup, verifies its SHA-256, rejects remote backup/restore DSNs without verified TLS, decrypts/restores to a separate empty database and checks the restored schema.
-- Security CI runs pip-audit, Bandit high-severity/high-confidence scanning, Python compilation, operational shell syntax checks, Docker build and production Compose configuration validation.
-- Dependabot checks Python dependencies and GitHub Actions weekly.
+The machine-readable starter register is docs/saas/PRODUCTION_RELEASE_EVIDENCE_TEMPLATE.json. All entries start as blocked. Before Production Compose can start, each entry must be changed to verified with a named accountable owner, an evidence reference, a UTC verification timestamp and a future expiry timestamp.
 
-### Deployment foundation
-- `Dockerfile.saas` builds a Python 3.12 image running as UID/GID 10001.
-- Production Compose uses a read-only root filesystem, tmpfs for temporary files, dropped capabilities, no-new-privileges, bounded PIDs and JSON log rotation.
-- The API binds only to host loopback for a separately configured TLS reverse proxy. PostgreSQL is external and is not published by the Compose stack.
-- Migration execution is a one-shot dependency; the API starts only after migrations succeed.
+| Gate | Evidence that must be attached |
+|---|---|
+| Public DNS and TLS | DNS records resolve to the intended edge, externally verified certificate chain/hostname/renewal and HTTPS redirects |
+| Hosting, firewall and network | Hosting account/region, hardened OS, private service network, firewall exposure limited to approved ports, administrative access controls |
+| PostgreSQL service databases and roles | Separate production DBs per owner, TLS verify-full, distinct migration/runtime/backup roles, least-privilege grants and connectivity checks |
+| Production secrets and rotation | Protected secret manager, independent high-entropy secrets per service, access policy, rotation/revocation procedure and secret-leak response |
+| SMS provider sandbox and delivery | Current merchant/account contract, approved sender, API credential, provider sandbox evidence, callback/retry handling and controlled handset delivery verification |
+| Payment provider sandbox and callbacks | Official current SnapPay/DigiPay integration packs, merchant credentials, signature verification, idempotent callback handling, refunds and reconciliation tests |
+| Bank payout sandbox and reconciliation | Bank/PSP payout contract, protected bank credentials, idempotency, approval controls, failed/reversed payout handling and reconciled sandbox evidence |
+| WAF and distributed rate limits | Actual edge WAF rules, bot/abuse protections and rate limits shared across replicas/instances; origin lockdown and bypass tests |
+| Independent penetration test | Dated report from an independent qualified tester, severity classification, remediation evidence and retest of critical/high findings |
+| Monitoring, alert delivery and on-call | Prometheus targets, Alertmanager receiver, a real delivered/acknowledged alert, host/database/provider telemetry, named on-call owner and escalation/incident exercise |
+| Encrypted off-site backup and restore | External object storage, immutable retention, encryption/key custody, remote readback, isolated full restore, measured RPO/RTO and payment/wallet reconciliation |
+| Staging load, soak and disaster recovery | Real staging environment, representative load/soak, saturation/failure/recovery tests, dependency interruption and restore drill with measured results |
+| Privacy and legal review | Operating entity and jurisdiction review, privacy/terms versions, data map, retention/deletion/cross-border/subprocessor analysis and counsel approval |
 
-## Remaining mandatory release gates
+Do not put passwords, access tokens, private keys, OTPs, bank credentials or raw customer data in the evidence register. Record redacted document links, change IDs, report IDs or signed evidence references.
 
-1. **Prerequisite chain:** review and merge Phases 1–8 in the agreed order, then review Phase 9. They are currently separate Draft PRs; no production promotion has occurred.
-2. **Existing DB migration adoption:** design and review a baseline procedure for any pre-existing SaaS database that was migrated before the checksum ledger existed. The runner deliberately refuses to guess its applied history.
-3. **Complete authorization coverage:** test every route as anonymous, standard user, support, admin and superadmin. Verify cross-user access for all resource families, internal-note secrecy, analytics user history and every money mutation.
-4. **Payment and money workflows:** obtain current official provider integration packs and sandbox credentials; complete signature verification, callback/retry/replay/timeout/concurrency tests, payment reconciliation, refund and bank payout workflows. Unconfigured providers must remain disabled.
-5. **Rate limiting and perimeter security:** deploy tested IP/device/distributed rate limits, request body limits, WAF/firewall rules, proxy trust configuration, HTTPS-only ingress, secret rotation and monitoring. Application-level per-phone throttling alone is not sufficient.
-6. **Independent application security:** complete independent code review, threat-model review and penetration test; remediate all critical/high findings and document any accepted residual risks.
-7. **Backup and disaster recovery:** configure encrypted off-host backups, access restrictions, immutable retention, backup scheduling, alerting and measured RPO/RTO. Run a restore drill against the actual managed database/backup target.
-8. **Monitoring and operations:** select a monitoring/logging provider; configure redacted structured logs, metrics, alert thresholds, on-call ownership and alert-delivery rehearsal. Run an incident-response tabletop and document results.
-9. **Load and resilience:** run representative load, soak, concurrency and failure-injection tests against staging, using the actual connection budget, reverse proxy and provider sandbox. Agree service-level targets before testing.
-10. **Deployment and rollback:** choose the production host, DNS, TLS, firewall, managed database, secret manager and rollback method. Run the Compose template in staging with a real TLS reverse proxy, least-privilege roles, backup and rollback validation. GitHub Pages alone cannot run the API or PostgreSQL.
-11. **Privacy/legal review:** identify the operating entity, user locations, processing/storage/backup countries, subprocessors, cross-border transfers, retention/deletion obligations, payment/consumer rules and incident notification duties; obtain qualified advice for every applicable jurisdiction and publish reviewed terms/privacy notices.
+## Production Compose enforcement
 
-## Exit checklist
+docker-compose.saas.production.yml requires SAAS_RELEASE_EVIDENCE_FILE and mounts that file read-only into saas-release-gate. The gate validates all 13 entries and fails non-zero if any is missing, stale, unowned, a placeholder or not marked verified. All service migration jobs depend on successful gate completion, so an incomplete evidence register stops the startup chain before schema migrations or app services run.
 
-- [x] Fresh-install SaaS migrations run on disposable PostgreSQL 16 in CI with checksum history.
-- [x] Full Python suite: 198 passed in 12.83s on the verified combined analytics/Phases 8–9 branch (including PostgreSQL 16 integration tests).
-- [x] Dependency audit, high-severity/high-confidence Bandit, shell syntax, Python compilation, non-root image build, Compose and Caddy validation pass on the verified Phase 9 head.
-- [x] PostgreSQL-backed integration tests cover the explicitly listed critical flows.
-- [x] Age-encrypted backup/restore script rehearsal passes on an isolated disposable PostgreSQL 16 cluster in CI, using a separately provisioned read-only backup role and explicit TLS negative tests.
-- [x] TLS reverse-proxy and production Compose templates are validated in CI.
-- [x] A bounded read-only staging probe is available with explicit non-production safeguards.
-- [x] Dependency audit and high-severity/high-confidence SAST workflow pass on the verified CI head.
-- [x] Non-root Docker image and hardened production Compose template are present and validated by CI.
-- [ ] Existing production database baseline adoption is reviewed and tested.
-- [ ] Complete route-level RBAC and object isolation matrix passes (standard-user denial coverage now includes all current staff/admin/analytics-admin GET routes; mutating-route and full role matrix still need additional coverage).
-- [ ] Official provider sandbox, callback, refund and bank payout tests pass.
-- [ ] Edge/IP/device/distributed rate limits and perimeter security are implemented and tested.
-- [ ] Independent penetration/security review completed; findings remediated.
-- [ ] Encrypted off-host backups, retention, measured RPO/RTO and production restore drill evidenced.
-- [ ] Monitoring, alert routing and incident-response rehearsal completed.
-- [ ] Staging load/soak/failure tests executed against a real approved staging host and results meet agreed targets.
-- [ ] Load/soak/failure tests meet agreed service targets.
-- [ ] Production host, TLS ingress, deployment and rollback process approved.
-- [ ] Jurisdiction-specific privacy/legal review completed.
+Before deploying, provision the evidence JSON on the host through the approved release process. It is a controlled release record, not a substitute for the underlying infrastructure and provider tests. The checked-in template is deliberately blocked and must not be copied unchanged as a production approval.
 
-**Do not mark this phase production-complete or expose the SaaS service publicly until the remaining gates have evidence and owners.**
+## Prometheus and Alertmanager
+
+Monitoring is a required part of the production Compose stack, not an optional profile. saas-alerting-config renders Prometheus and Alertmanager configuration from protected settings. It requires:
+
+- SAAS_ALERT_WEBHOOK_URL: an HTTPS Alertmanager-compatible webhook endpoint; URLs with credentials, query strings, fragments or example/placeholder hosts are rejected.
+- SAAS_ALERT_WEBHOOK_TOKEN_FILE: protected bearer-token file.
+- SAAS_METRICS_TOKEN_FILE: separate Prometheus scrape token file.
+- SAAS_ONCALL_OWNER: accountable team/person identifier.
+- SAAS_ALERTING_CONFIG_HOST_DIR: pre-created shared config directory writable by UID/GID 10001 and readable by the monitoring containers' supplemental group 10001.
+
+Provision the files on the host with the documented ownership/modes; do not store their contents in the repository. Alertmanager is private to the Compose network. Prometheus adds the on-call owner as an external alert label and forwards alerts to Alertmanager. CI validates the generated configuration contract; only a real webhook delivery test can verify the actual destination and escalation path.
+
+The current Prometheus rules cover SaaS API target health, HTTP 5xx rate and p95 latency. Production monitoring still needs host, database, storage, backup, provider, payment, notification and all-service health telemetry plus an exercised on-call escalation. The existence of an Alertmanager container is not proof that an alert was received or acknowledged.
+
+## Remaining implementation and external blockers
+
+### Providers and banking
+
+commerce_service/payments/gateways.py intentionally uses unconfigured SnapPay and DigiPay adapters. It does not guess provider URLs, credentials, signature algorithms or payloads. Real payment initiation/callback/refund verification cannot be implemented safely without the providers' current official integration packs and sandbox credentials. Bank payouts are not a completed production feature. Commerce must continue to reject provider operations until those integrations and reconciliation tests are approved.
+
+Identity OTP and notification delivery code paths can be exercised with test fakes, but real Kavenegar account credentials, sender approval, carrier delivery and webhook/receiving behavior are not established by CI.
+
+### WAF and distributed request limiting
+
+The application has targeted OTP abuse controls, but the current stack does not provision a managed WAF or a shared distributed rate-limit service for all public APIs. Per-process or per-phone checks must not be described as a global WAF. Configure and test the selected edge WAF and a distributed limiter at the actual deployment boundary; attach their policy and bypass-test evidence to the release register.
+
+### Backups and recovery
+
+The repository contains encrypted backup, off-site transfer and restore-verification scripts, but the CI rclone/remote is disposable test infrastructure. It does not establish real off-site storage, object-lock retention, production key custody, cross-region recovery or an achieved RPO/RTO. Execute and record a real isolated restore and the payment/wallet reconciliation procedure before release.
+
+### Staging, security and legal
+
+The current saas_staging_load_probe.py is a bounded read-only /health and /ready availability probe. It is not representative load, soak, concurrency, dependency-failure or disaster-recovery testing. A real approved Staging environment is required.
+
+Independent penetration testing, remediation/retest, an incident-response/on-call exercise and privacy/legal review for the actual operating entity and jurisdictions remain mandatory. These cannot be made true by adding unit tests or checking boxes in code.
+
+## Release rule
+
+Keep Phase 9 and the PR in Draft until the exact current head has green required CI, the full production evidence register is verified and unexpired, and the designated release owner approves the documented rollback/recovery plan. No test-only credential, local PostgreSQL instance, fake SMS/payment provider, placeholder webhook, test age identity or disposable storage bucket may be accepted as production evidence.
