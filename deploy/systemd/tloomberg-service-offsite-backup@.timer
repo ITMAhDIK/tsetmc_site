@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Tloomberg %i encrypted off-site PostgreSQL backup schedule
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+RandomizedDelaySec=20m
+Persistent=true
+Unit=tloomberg-service-offsite-backup@%i.service
+
+[Install]
+WantedBy=timers.target

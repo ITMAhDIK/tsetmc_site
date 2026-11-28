@@ -1,0 +1,24 @@
+[Unit]
+Description=Tloomberg %i encrypted PostgreSQL off-site backup
+Wants=network-online.target
+After=network-online.target
+ConditionPathIsDirectory=/opt/tloomberg
+
+[Service]
+Type=oneshot
+User=tloomberg-backup
+Group=tloomberg-backup
+WorkingDirectory=/opt/tloomberg
+EnvironmentFile=/etc/tloomberg/%i-backup.env
+ExecStart=/opt/tloomberg/scripts/run_service_offsite_backup.sh %i
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/tloomberg
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
