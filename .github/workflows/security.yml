@@ -65,11 +65,10 @@ jobs:
           --health-retries 20
     env:
       PGPASSWORD: postgres
-      TMPDIR: ${{ runner.temp }}
       IDENTITY_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_identity_backup_test
       IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity_backup_test
       IDENTITY_BACKUP_DATABASE_URL: postgresql://identity_backup@127.0.0.1:5432/tloomberg_identity_backup_test
-      IDENTITY_BACKUP_DIR: ${{ runner.temp }}/identity-backups
+      IDENTITY_BACKUP_DIR: /tmp/identity-backups
       IDENTITY_RESTORE_VERIFY_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_identity_restore_verify
       IDENTITY_RESTORE_VERIFY_EXPECTED_DB_NAME: tloomberg_identity_restore_verify
       IDENTITY_PRODUCTION_DB_NAME: tloomberg_identity_backup_test
@@ -77,7 +76,7 @@ jobs:
       CRM_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_crm_backup_test
       CRM_EXPECTED_DATABASE_NAME: tloomberg_crm_backup_test
       CRM_BACKUP_DATABASE_URL: postgresql://crm_backup@127.0.0.1:5432/tloomberg_crm_backup_test
-      CRM_BACKUP_DIR: ${{ runner.temp }}/crm-backups
+      CRM_BACKUP_DIR: /tmp/crm-backups
       CRM_RESTORE_VERIFY_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_crm_restore_verify
       CRM_RESTORE_VERIFY_EXPECTED_DB_NAME: tloomberg_crm_restore_verify
       CRM_PRODUCTION_DB_NAME: tloomberg_crm_backup_test
@@ -85,7 +84,7 @@ jobs:
       NOTIFICATION_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_notification_backup_test
       NOTIFICATION_EXPECTED_DATABASE_NAME: tloomberg_notification_backup_test
       NOTIFICATION_BACKUP_DATABASE_URL: postgresql://notification_backup@127.0.0.1:5432/tloomberg_notification_backup_test
-      NOTIFICATION_BACKUP_DIR: ${{ runner.temp }}/notification-backups
+      NOTIFICATION_BACKUP_DIR: /tmp/notification-backups
       NOTIFICATION_RESTORE_VERIFY_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_notification_restore_verify
       NOTIFICATION_RESTORE_VERIFY_EXPECTED_DB_NAME: tloomberg_notification_restore_verify
       NOTIFICATION_PRODUCTION_DB_NAME: tloomberg_notification_backup_test
@@ -106,13 +105,17 @@ jobs:
           for tool in psql pg_dump pg_restore createdb; do
             cat > "/tmp/postgres16-bin/$tool" <<EOF
           #!/usr/bin/env bash
-          exec docker run --rm --network host -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" -e PGPASSWORD postgres:16-alpine $tool "\$@"
+          exec docker run --rm --network host -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w "$GITHUB_WORKSPACE" -e PGPASSWORD postgres:16-alpine $tool "\$@"
           EOF
             chmod 700 "/tmp/postgres16-bin/$tool"
           done
           echo "/tmp/postgres16-bin" >> "$GITHUB_PATH"
-      - name: Generate independent age key pairs
+      - name: Generate independent age key pairs and configure host-shared temp paths
         run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "IDENTITY_BACKUP_DIR=$RUNNER_TEMP/identity-backups" >> "$GITHUB_ENV"
+          echo "CRM_BACKUP_DIR=$RUNNER_TEMP/crm-backups" >> "$GITHUB_ENV"
+          echo "NOTIFICATION_BACKUP_DIR=$RUNNER_TEMP/notification-backups" >> "$GITHUB_ENV"
           age-keygen -o /tmp/identity-backup-age-identity.txt
           echo "IDENTITY_BACKUP_AGE_RECIPIENT=$(age-keygen -y /tmp/identity-backup-age-identity.txt)" >> "$GITHUB_ENV"
           age-keygen -o /tmp/crm-backup-age-identity.txt
@@ -179,7 +182,7 @@ jobs:
           test "$(psql "$NOTIFICATION_RESTORE_VERIFY_DATABASE_URL" -X -A -t -c "SELECT count(*) FROM notifications WHERE template_key='backup_restore_test'")" = "1"
 
   dependency-audit:
-
+    name: Dependency vulnerability audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
