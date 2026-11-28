@@ -145,6 +145,10 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
     assert client.get("/admin/backups",headers=c["admin_headers"]).status_code==403
     assert client.post("/admin/backups",headers=c["admin_headers"],
                        json={"kind":"daily"}).status_code==403
+    assert client.request(
+        "DELETE","/admin/backups/migration",headers=c["admin_headers"],
+        json={"migration_id":"before-release-7","confirmed":True},
+    ).status_code==403
 
     root_get=client.get("/admin/backups",headers=c["root_headers"])
     assert root_get.status_code==200,root_get.text
