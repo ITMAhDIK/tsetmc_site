@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -248,7 +248,6 @@ def test_identity_signup_account_api_projection_and_commerce_entitlements_work_t
     session_token = logged_in.cookies.get("tloomberg_session")
     assert session_token and session_token != registration_token
 
-    user_id = uuid4()
     # Retrieve the authoritative UUID from Identity introspection rather than
     # trusting a client-supplied account identifier.
     introspection = identity_client.post(
@@ -257,7 +256,7 @@ def test_identity_signup_account_api_projection_and_commerce_entitlements_work_t
         json={"token": session_token},
     )
     assert introspection.status_code == 200, introspection.text
-    user_id = introspection.json()["principal"]["user"]["id"]
+    user_id = UUID(introspection.json()["principal"]["user"]["id"])
 
     # Add an Identity-owned staff role to detect accidental role deletion when
     # a profile-only internal mutation returns no roles field.
