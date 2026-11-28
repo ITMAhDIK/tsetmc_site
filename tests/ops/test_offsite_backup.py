@@ -13,7 +13,7 @@ SCRIPT = ROOT / "scripts" / "saas_offsite_backup.sh"
 def _prepare(tmp_path: Path):
     backup_dir = tmp_path / "backups"
     backup_dir.mkdir()
-    archive = backup_dir / "tloomberg-saas-test.dump.age"
+    archive = backup_dir / "tloomberg-saas-daily-20261128T020000Z-123.dump.age"
     archive.write_bytes(b"age-encryption.org/v1\n" + b"encrypted-payload")
     checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
     checksum_file = Path(str(archive) + ".sha256")
@@ -63,10 +63,10 @@ def test_offsite_backup_uploads_only_age_archive_and_checksum_immutably(tmp_path
     )
     assert result.returncode == 0, result.stderr
     calls = capture.read_text(encoding="utf-8").splitlines()
-    assert len(calls) == 6
+    assert len(calls) == 7
     assert all("--immutable" in line and "--checksum" in line for line in calls[:2])
     assert archive.name in calls[0]
-    assert archive.name + ".sha256" in calls[1]
+    assert archive.name + ".sha256" in calls[1]\n    assert calls[6].startswith("lsf s3:")
     assert "Off-host encrypted backup uploaded and verified:" in result.stdout
 
 
