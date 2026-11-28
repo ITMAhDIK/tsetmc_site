@@ -6,6 +6,8 @@ Implement each adapter from the merchant's current official integration pack.
 from .domain import PaymentNotConfigured
 
 class _UnconfiguredGateway:
+    configured = False
+
     def __init__(self, code: str):
         self.code = code
 
