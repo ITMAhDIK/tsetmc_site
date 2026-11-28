@@ -14,7 +14,7 @@ from .service import (
     list_audit_logs, list_payment_orders, list_plans, list_referrals, list_roles,
     list_subscriptions, list_users, list_withdrawals, review_withdrawal,
     update_plan, adjust_wallet, list_reconciliation_notes,
-    list_backup_catalog, request_backup,
+    list_backup_catalog, request_backup, delete_migration_backup,
 )
 
 router=APIRouter(prefix="/admin",tags=["superadmin"],dependencies=[Depends(require_admin_mfa)])
@@ -309,6 +309,29 @@ def create_backup(body: BackupRequestBody, user=Depends(current_user), conn=Depe
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="backup operation failed; inspect protected server logs") from exc
+
+
+class MigrationBackupDeleteBody(BaseModel):
+    migration_id: str = Field(min_length=3, max_length=80)
+    confirmed: bool
+
+
+@router.delete("/backups/migration")
+def delete_approved_migration_backup(
+    body: MigrationBackupDeleteBody,
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    _require(conn, user, "backups.manage")
+    try:
+        return delete_migration_backup(
+            conn, actor_id=user["id"], migration_id=body.migration_id,
+            confirmed=body.confirmed,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Migration backup deletion failed; inspect protected logs") from exc
 
 
 @router.get("/audit-logs")
