@@ -488,3 +488,58 @@ def test_wallet_fallback_is_allowed_after_adapter_is_known_unconfigured(
     assert wallet_payment.json()["payment"]["status"] == "paid"
     assert wallet_payment.json()["payment"]["gift_debit_toman"] == 100000
     assert wallet_payment.json()["payment"]["cash_debit_toman"] == 799000
+
+
+def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallback(
+    client, db, monkeypatch,
+):
+    from commerce_service.payments import api as payment_api
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+
+    class TimeoutGateway:
+        configured = True
+
+        def initiate(self, request):
+            # Model a timeout after the provider may have accepted the request.
+            raise TimeoutError("provider response was lost")
+
+        def verify(self, *, provider_order_id, callback_data):
+            raise AssertionError("verification is not part of this timeout test")
+
+    monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: TimeoutGateway())
+    monkeypatch.setenv(
+        "COMMERCE_PAYMENT_CALLBACK_URL",
+        "https://saas.example.test/api/v1/payments/providers/snappay/return",
+    )
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "commerce-timeout-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = created.json()["order"]["id"]
+
+    checkout = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "snappay"},
+    )
+    assert checkout.status_code == 502
+
+    attempt = db.execute(
+        """SELECT status,failure_code FROM payment_attempts
+           WHERE order_id=%s""",
+        (order_id,),
+    ).fetchone()
+    assert attempt == {"status": "failed", "failure_code": "TimeoutError"}
+
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="gift", entry_type="referral_reward",
+        amount_toman=899000, idempotency_key="commerce-timeout-wallet-gift-001",
+    )
+    db.commit()
+    fallback = client.post(
+        f"/payments/orders/{order_id}/wallet-pay",
+        headers={**auth_headers(), "Idempotency-Key": "commerce-timeout-wallet-001"},
+    )
+    assert fallback.status_code == 409
