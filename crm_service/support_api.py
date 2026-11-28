@@ -115,21 +115,26 @@ def my_tickets(
     user=Depends(current_user),
     conn=Depends(get_conn),
 ):
-    rows = conn.execute(
-        """SELECT t.id,t.ticket_number,t.subject,t.category,t.priority,t.status,
-                  t.assigned_to,t.created_at,t.updated_at,
-                  latest.body AS latest_public_message,
-                  latest.created_at AS latest_message_at
-           FROM crm_support_tickets t
-           LEFT JOIN LATERAL (
-             SELECT m.body,m.created_at FROM crm_support_messages m
-             WHERE m.ticket_id=t.id AND m.is_internal_note=FALSE
-             ORDER BY m.created_at DESC,m.id DESC LIMIT 1
-           ) latest ON TRUE
-           WHERE t.user_id=%s AND (%s IS NULL OR t.ticket_number<%s)
-           ORDER BY t.ticket_number DESC LIMIT %s""",
-        (user["id"], before_ticket_number, before_ticket_number, limit),
-    ).fetchall()
+    query = """
+        SELECT t.id,t.ticket_number,t.subject,t.category,t.priority,t.status,
+               t.assigned_to,t.created_at,t.updated_at,
+               latest.body AS latest_public_message,
+               latest.created_at AS latest_message_at
+        FROM crm_support_tickets t
+        LEFT JOIN LATERAL (
+          SELECT m.body,m.created_at FROM crm_support_messages m
+          WHERE m.ticket_id=t.id AND m.is_internal_note=FALSE
+          ORDER BY m.created_at DESC,m.id DESC LIMIT 1
+        ) latest ON TRUE
+        WHERE t.user_id=%s
+    """
+    params = [user["id"]]
+    if before_ticket_number is not None:
+        query += " AND t.ticket_number < %s"
+        params.append(before_ticket_number)
+    query += " ORDER BY t.ticket_number DESC LIMIT %s"
+    params.append(limit)
+    rows = conn.execute(query, tuple(params)).fetchall()
     return {"tickets": rows}
 
 
