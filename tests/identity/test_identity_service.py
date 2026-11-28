@@ -321,3 +321,108 @@ def test_private_identity_summary_exposes_only_aggregate_user_metrics(client,db)
 
     denied=client.get("/internal/users/summary")
     assert denied.status_code==401
+
+
+
+def test_superadmin_directory_requires_identity_service_token_superadmin_and_recent_mfa(client,db):
+    from saas_core.auth.mfa import totp_code
+
+    actor_id, actor_token = create_user(db, "identity_admin_directory_root")
+    target_id, _target_token = create_user(db, "identity_admin_directory_target")
+    db.execute("DELETE FROM user_roles WHERE user_id=%s", (actor_id,))
+    db.execute(
+        "INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='superadmin'",
+        (actor_id,),
+    )
+    db.commit()
+
+    service_token = "identity-test-service-token-" + "x" * 24
+    headers = {
+        "X-Identity-Service-Token": service_token,
+        "X-Identity-User-Token": actor_token,
+    }
+    assert client.get("/internal/admin/users").status_code == 401
+    assert client.get(
+        "/internal/admin/users",
+        headers={"X-Identity-Service-Token": service_token},
+    ).status_code == 401
+
+    # A correct superadmin role is not enough: the browser session must have
+    # a recently verified MFA proof before any privileged directory data ships.
+    response = client.get("/internal/admin/users", headers=headers)
+    assert response.status_code == 403, response.text
+
+    enrolled = client.post("/auth/mfa/setup", headers=headers)
+    assert enrolled.status_code == 200, enrolled.text
+    confirmed = client.post(
+        "/auth/mfa/confirm",
+        headers=headers,
+        json={"code": totp_code(enrolled.json()["secret"])},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    directory = client.get("/internal/admin/users?limit=10&offset=0", headers=headers)
+    assert directory.status_code == 200, directory.text
+    payload = directory.json()
+    assert payload["total"] == 2
+    assert {row["id"] for row in payload["users"]} == {str(actor_id), str(target_id)}
+    target = next(row for row in payload["users"] if row["id"] == str(target_id))
+    assert target["roles"] == ["user"]
+    assert "password_hash" not in target and "email" not in target
+
+    detail = client.get(f"/internal/admin/users/{target_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["user"]["id"] == str(target_id)
+    assert "password_hash" not in detail.json()["user"]
+
+    roles = client.get("/internal/admin/roles", headers=headers)
+    assert roles.status_code == 200, roles.text
+    catalogue = {row["code"]: row for row in roles.json()["roles"]}
+    assert catalogue["admin"]["manageable"] is True
+    assert catalogue["support"]["manageable"] is True
+    assert catalogue["superadmin"]["manageable"] is False
+
+    changed = client.post(
+        f"/internal/users/{target_id}/status",
+        headers=headers,
+        json={"status": "suspended", "reason": "admin directory integration test"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert db.execute("SELECT status FROM users WHERE id=%s", (target_id,)).fetchone()["status"] == "suspended"
+
+    audit = client.get(
+        "/internal/admin/audit-logs?action=identity.user.status",
+        headers=headers,
+    )
+    assert audit.status_code == 200, audit.text
+    assert audit.json()["total"] >= 1
+    assert any(row["target_id"] == str(target_id) for row in audit.json()["logs"])
+
+
+def test_superadmin_directory_rejects_non_superadmin_even_with_users_read_and_mfa(client,db):
+    from saas_core.auth.mfa import totp_code
+
+    actor_id, actor_token = create_user(db, "identity_admin_directory_regular_admin")
+    db.execute("DELETE FROM user_roles WHERE user_id=%s", (actor_id,))
+    db.execute(
+        "INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='admin'",
+        (actor_id,),
+    )
+    db.commit()
+    service_token = "identity-test-service-token-" + "x" * 24
+    headers = {
+        "X-Identity-Service-Token": service_token,
+        "X-Identity-User-Token": actor_token,
+    }
+    enrolled = client.post("/auth/mfa/setup", headers={"Authorization": "Bearer " + actor_token})
+    # Admin may have users.read but cannot enroll privileged superadmin MFA via
+    # the public privileged endpoint unless it is also granted console access.
+    if enrolled.status_code == 200:
+        confirmed = client.post(
+            "/auth/mfa/confirm",
+            headers={"Authorization": "Bearer " + actor_token},
+            json={"code": totp_code(enrolled.json()["secret"])},
+        )
+        assert confirmed.status_code == 200, confirmed.text
+    response = client.get("/internal/admin/users", headers=headers)
+    assert response.status_code == 403
