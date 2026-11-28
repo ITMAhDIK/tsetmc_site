@@ -104,6 +104,7 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
     import saas_core.admin.api as admin_api
     import saas_core.admin.service as admin_service
 
+    monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
     c=admin_context
     client,conn=c["client"],c["conn"]
     monkeypatch.setenv("SAAS_BACKUP_DIR",str(tmp_path / "offsite-backups"))
@@ -168,7 +169,7 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
                        json={"kind":"daily"}).status_code in {401,403}
 
 
-def test_superadmin_gate_and_account_status_lifecycle(admin_context):
+def test_superadmin_gate_and_account_status_lifecycle(admin_context, monkeypatch):
     c=admin_context
     client,conn=c["client"],c["conn"]
     assert client.get("/admin/dashboard").status_code==401
