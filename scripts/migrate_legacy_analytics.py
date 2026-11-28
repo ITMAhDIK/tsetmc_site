@@ -62,7 +62,9 @@ def _connect(url: str, expected: str, *, readonly: bool):
         raise RuntimeError(f"connected database {actual!r} does not match expected {expected!r}")
     if readonly:
         conn.execute("SET default_transaction_read_only = on")
-        conn.commit()
+    # End the database-identity check transaction. The migration's own
+    # transaction must be the top-level transaction so target writes commit.
+    conn.commit()
     return conn
 
 
