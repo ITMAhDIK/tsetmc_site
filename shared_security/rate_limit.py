@@ -171,6 +171,9 @@ class DistributedRateLimitMiddleware:
             return
         path = scope.get("path", "/")
         method = scope.get("method", "GET").upper()
+        if method == "OPTIONS":
+            await self.app(scope, receive, send)
+            return
         if path == "/health" or path.startswith("/internal/"):
             await self.app(scope, receive, send)
             return
