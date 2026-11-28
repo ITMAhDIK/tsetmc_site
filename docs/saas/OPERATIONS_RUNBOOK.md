@@ -2,17 +2,19 @@
 
 ## Scope and non-negotiable boundary
 
-This runbook applies only to the dedicated Tloomberg SaaS PostgreSQL database and the separately hosted SaaS API. Do not point any command in this runbook at a TSETMC, market-data, collector, or analytics-source database. Do not copy database dumps, credentials, environment files, OTP payloads, payment secrets or bank-vault tokens into the Git repository.
+This runbook covers the independently deployed Tloomberg SaaS microservices. Identity, Commerce, CRM, Analytics, Notification and the SaaS BFF each own a separate PostgreSQL database, migration history, runtime credentials and operational lifecycle. Market Data, Ownership, Portfolio and Screener remain separate Market services; no SaaS command may point at a Market/TSETMC database or vice versa. Do not copy database dumps, credentials, environment files, OTP payloads, payment secrets or bank-vault tokens into the Git repository.
 
-The Docker deployment is a production-oriented template, not a deployment to a real host. It deliberately does not create a database service or publish PostgreSQL. Supply a managed/dedicated PostgreSQL endpoint, TLS reverse proxy, secrets and an existing runtime database role before using it.
+The production Compose file is a deployment template, not a live environment. It does not provision your hosting account, production PostgreSQL databases, DNS, WAF, merchant accounts or legal approvals. It deliberately blocks migrations and service startup until the production release-evidence file passes. Each service image and database must be supplied through protected infrastructure configuration.
 
 ## Database roles and migrations
 
-Use separate PostgreSQL identities:
+For **each service database**, use distinct PostgreSQL identities:
 
-- **Migration owner:** can create/alter the SaaS schema, migrations ledger and triggers. Its URL is supplied only to the one-shot migration service as `SAAS_MIGRATION_DATABASE_URL`.
-- **Runtime application role:** a pre-created, non-owner LOGIN role with only SaaS application DML/sequence permissions. Its URL is supplied to the API as `SAAS_DATABASE_URL`.
-- **Backup role:** a separate read-only role with only CONNECT, schema USAGE, table SELECT and sequence SELECT privileges. Its URL is supplied to the backup utility as `SAAS_BACKUP_DATABASE_URL`.
+- **Migration owner:** only that service's migration job receives the privileged connection (for example `IDENTITY_MIGRATION_DATABASE_URL`, `COMMERCE_MIGRATION_DATABASE_URL`, `CRM_MIGRATION_DATABASE_URL`, `ANALYTICS_MIGRATION_DATABASE_URL` or `SAAS_MIGRATION_DATABASE_URL`).
+- **Runtime application role:** pre-created, non-owner LOGIN role with only the DML/sequence permissions required by that service. Each API/worker gets only its own runtime DSN; never share a database password between services.
+- **Backup role:** separate read-only role with CONNECT, schema USAGE, table SELECT and required sequence privileges for that one database. Do not point the SaaS backup role at another service's database.
+
+The migration runner refuses a wrong database name and requires `sslmode=verify-full` for remote PostgreSQL hosts. Supply the CA chain with `sslrootcert` where required. The active SaaS role is intentionally read-only on historical tables that belong to Identity, Commerce, CRM, Analytics and other services; all live domain writes go through the owning service API.
 
 Never run the web process as PostgreSQL superuser, database owner or migration owner. Create the runtime role out-of-band using your database administration/secret-management process; do not embed its password in this repository or in shell history.
 
@@ -71,11 +73,13 @@ docker compose --env-file /secure/path/saas.production.env \
 ```
 
 
-Compose runs the migration service first. The API service starts only after the migration container exits successfully. Caddy terminates TLS on host ports 80/443 and reverse-proxies to the API over the private Compose bridge. Set `SAAS_DOMAIN` to a public DNS name that resolves to the host; the Caddyfile uses automatic HTTPS. The read-only `/ready` endpoint is public but returns only a generic ready/not-ready status; it does not disclose the database name, schema details, secrets or customer data. The API has no published host port. PostgreSQL is external and is never published by this stack. The app container uses a read-only root filesystem, tmpfs for temporary files, dropped Linux capabilities, no-new-privileges, bounded PIDs and bounded JSON logs.
+Before any service migration, Compose runs `saas-release-gate`. It reads `SAAS_RELEASE_EVIDENCE_FILE` and refuses startup unless all 13 external release gates have current UTC evidence, an accountable owner and an evidence reference. Every independent migration job depends on that gate; service APIs then depend on their own migration job. A missing or stale register stops the chain before schema changes.
+
+Caddy terminates TLS on host ports 80/443 and reverse-proxies to the independent APIs over the private Compose bridge. Set `SAAS_DOMAIN` to the intended public hostname and verify DNS/certificate issuance from outside the host. `/ready` exposes only generic readiness, not database names or secrets. No PostgreSQL or internal service port is published. Containers use read-only roots, tmpfs, dropped capabilities, no-new-privileges and bounded PIDs/logs.
 
 Caddy is assigned static bridge IP `172.31.240.10`; the API is `172.31.240.20`. Uvicorn trusts forwarded headers only from the exact Caddy address, so do not change that IP without updating both the network and Uvicorn allow-list. Confirm that `172.31.240.0/24` does not overlap any host, VPN, cloud VPC or container network. The host firewall should expose only 80/443 (and administrative access from trusted networks), never PostgreSQL or the API container port. The Caddy admin API remains container-local.
 
-The deployment template does not configure a cloud load balancer, DNS, certificates, WAF, private network peering, secrets manager, backups, monitoring or autoscaling. Those are environment-specific release gates.
+The template does not provision your host, DNS records, public TLS validation, managed databases, production secret manager, WAF, provider accounts, independent penetration test, real off-site backup retention, Staging load/DR, or legal review. The edge reverse proxy and application rate controls are not a substitute for a managed WAF or a cross-instance distributed limiter. These items remain explicit release gates until verified in the target environment.
 
 ### Deployment and rollback procedure
 
@@ -89,24 +93,24 @@ Application rollback and schema rollback are different operations. Prefer rollin
 
 ## Phone OTP, superadmin bootstrap and SMS outbox
 
-The API's passwordless phone flow is backed by a separately deployed worker:
+The account and phone-OTP flow is owned by **Identity**, not by the legacy SaaS tables:
 
-- `POST /auth/phone/request` stores an HMAC-protected OTP challenge and an encrypted SMS outbox message. Requests are rate-limited by phone and purpose.
-- `scripts/saas_sms_worker.py` claims pending `phone_otp` rows with `FOR UPDATE SKIP LOCKED`, decrypts the recipient/payload only in memory, dispatches via Kavenegar HTTPS, and records delivery acceptance or a bounded retry/failure state.
-- The worker uses the same low-privilege SaaS runtime DB URL and outbox Fernet key as the API. Its provider credentials are isolated to the worker process.
-- Production secrets required for the worker: `SMS_PROVIDER=kavenegar`, `SMS_API_KEY`, `SMS_SENDER`, `SAAS_OUTBOX_FERNET_KEY`, `SAAS_DATABASE_URL`, `SAAS_EXPECTED_DATABASE_NAME`, `SAAS_NOTIFICATION_POLL_SECONDS`.
-- `SAAS_SUPERADMIN_PHONE_E164` must be stored only in the protected API runtime secret store. It is the bootstrap owner's E.164 phone. After the OTP is verified successfully, the backend compares the normalized verified phone with this secret and grants `superadmin`; other newly verified numbers receive only `user`. The role grant creates an immutable administrative audit event.
+- `POST /auth/phone/request` writes the HMAC-protected challenge and encrypted delivery message to Identity's `phone_verifications` and `notification_outbox` tables.
+- The Compose `identity-sms-worker` runs `scripts/identity_sms_worker.py` and reads only the Identity database/outbox. It decrypts the destination in memory, sends through the configured Kavenegar HTTPS adapter, and records bounded retry/failure state. It must not read the SaaS or Commerce database.
+- Identity uses its own `IDENTITY_OTP_HMAC_SECRET`, `IDENTITY_OUTBOX_FERNET_KEY`, `IDENTITY_DATABASE_URL`, provider credential and approved sender. Keep the provider API key scoped to the worker. Do not reuse SaaS or Commerce secrets.
+- `SAAS_SUPERADMIN_PHONE_E164` is supplied to Identity as the bootstrap phone and must be stored only in the protected secret manager. After the phone is verified, Identity assigns the initial `superadmin` role and records the Identity audit event.
+- The legacy `saas-sms-worker` and SaaS outbox schema must not be treated as the owner of new account/OTP operations. Retain legacy data only for an explicit migration or retention purpose.
 - Do not put the bootstrap phone, Kavenegar API key, sender line, OTP or database URLs in Git, HTML, JavaScript, GitHub Pages configuration, logs or chat. The public `docs/analytics-config.js` contains only the API base URL and is intentionally blank until deployment.
 - The SMS worker logs aggregate counts and error classes only. Provider response bodies, phone numbers, OTPs, message contents and API keys are not written to logs.
 - Provider acceptance is not equivalent to handset delivery. When a user reports a missing code, inspect the provider dashboard using the provider's protected portal; never ask the user to send their OTP to support.
 
 A verified real login requires a provisioned SaaS database/API host, valid Kavenegar API key and approved sender, the protected bootstrap phone secret, HTTPS/DNS, and a same-site frontend/API cookie topology. With the repository's current HttpOnly `SameSite=Lax` session cookie, use a custom site domain and an API subdomain under the same registrable domain (or a same-origin reverse proxy). The default GitHub Pages hostname and a separately rooted API hostname are not a reliable cross-site cookie setup.
 
-The repository integration tests use synthetic phone numbers and a fake SMS sender. They never send a real SMS. A passing CI run validates the worker code path, not provider credentials, sender approval, billing, carrier delivery or production OTP receipt.
+The repository integration tests use synthetic phone numbers and a fake SMS sender. They never send a real SMS. A passing CI run validates the Identity worker code path, not provider credentials, sender approval, billing, carrier delivery or production OTP receipt.
 
 ## Backup and restore
 
-The repository includes `scripts/saas_db_backup.sh` and `scripts/saas_db_restore_verify.sh`. Every archive produced by the backup script is age-encrypted by default; there is no plaintext backup mode in the normal backup workflow.
+The repository includes encrypted backup/restore helpers for the SaaS database. These scripts do not automatically back up the Identity, Commerce, CRM, Analytics or Notification databases. Each owner database needs its own scheduled, encrypted, off-host backup and separately verified restore; do not declare the whole platform recoverable from a SaaS-only dump. Every SaaS archive produced by `scripts/saas_db_backup.sh` is age-encrypted by default.
 
 The backup script requires:
 - `SAAS_BACKUP_DATABASE_URL`: a dedicated read-only backup-role connection to the SaaS database.
@@ -156,7 +160,7 @@ This harness is a safe first-pass availability/latency check, not a benchmark or
 
 ## Monitoring and alerting requirements
 
-`saas_core.auth.api` exposes a route-level Prometheus endpoint at `/internal/metrics`, protected by the separate `SAAS_METRICS_TOKEN`. The optional `monitoring` Compose profile starts a private Prometheus service with target-down, 5xx-rate and p95-latency alert rules. Caddy does not proxy the metrics path, and Prometheus has no public host port. No Alertmanager receiver, notification destination or host-level monitoring provider has been provisioned yet. The following telemetry is required before public traffic:
+`saas_core.auth.api` exposes the SaaS Prometheus endpoint at `/internal/metrics`, protected by `SAAS_METRICS_TOKEN`. Production Compose starts private Prometheus and Alertmanager services; monitoring is not hidden behind an optional profile. `saas-alerting-config` renders the Prometheus/Alertmanager files from the protected webhook, token and on-call settings. The metrics route is not proxied by Caddy and no monitoring service has a public host port. This wiring is deployable code, but it does not prove that a live webhook has delivered or an operator has acknowledged a page. The following telemetry is required before public traffic:
 
 - API availability, readiness, request latency, HTTP 5xx rate and database connection failures.
 - Authentication failures and OTP request/verification anomalies, aggregated without full phone numbers or secrets.
@@ -167,7 +171,9 @@ This harness is a safe first-pass availability/latency check, not a benchmark or
 - Database storage, connection saturation, slow queries, backup freshness and restore-test age.
 - Analytics retention-purge success/failure and support queue age.
 
-Use redacted structured logs with request correlation IDs. Never log passwords, raw session tokens, OTPs, secret values, raw bank tokens, full payment credentials or private ticket content. The Prometheus route labels are limited to method, registered route template and status to avoid cardinality and personal-data leakage. Define alert thresholds from measured staging behavior rather than guessing them. Configure an Alertmanager receiver, assign an on-call owner and rehearse delivery to the actual alert destination.
+Use redacted structured logs with request correlation IDs. Never log passwords, raw session tokens, OTPs, secret values, raw bank tokens, full payment credentials or private ticket content. Prometheus route labels are limited to method, registered route template and status. Provision `SAAS_ALERT_WEBHOOK_URL` as a real HTTPS Alertmanager-compatible receiver, `SAAS_ALERT_WEBHOOK_TOKEN_FILE` and `SAAS_METRICS_TOKEN_FILE` as owner-10001/group-10001 mode-0440 secret files, `SAAS_ONCALL_OWNER` as the accountable team/person and `SAAS_ALERTING_CONFIG_HOST_DIR` as a pre-created owner-10001/group-10001 mode-0750 directory. The renderer rejects symlinked, foreign-owned, world-accessible or group-writable secret files. The webhook endpoint and token are not provided by this repository.
+
+Create the host files and directory using the secret manager's secure delivery mechanism, then set ownership/modes (`10001:10001`, token files `0440`, directory `0750`). Do not echo token values into shell history or CI logs. CI only validates the config structure using synthetic credentials; it does not send a real alert. Before release, send a controlled test alert to the actual endpoint, verify receipt/acknowledgement and rehearse escalation to the named on-call owner. Add host, database, object-storage, payment/SMS provider, all-service readiness, backup freshness and notification-delivery exporters before defining production SLOs.
 
 ## Incident response
 
@@ -188,6 +194,6 @@ Before accepting real users, document the operating entity, user and provider lo
 
 The production Edge image serves the public login, admin, terms and privacy HTML pages from `/srv/saas` on the same HTTPS origin as the API. Browser calls use `/api/v1/*`; Caddy strips that prefix before forwarding to the internal FastAPI service. This is intentional: keep the browser session cookie first-party (`HttpOnly; Secure; SameSite=Lax`) rather than depending on third-party cookies from a separate GitHub Pages/API origin. The GitHub Pages copy is only a preview and fails closed for authentication requests.
 
-Every route in the Superadmin router requires a server-side privileged role and recent session-bound TOTP. The MFA seed is encrypted with `SAAS_ADMIN_MFA_FERNET_KEY`, which must be a separate Fernet key from the SMS outbox key. MFA verification is valid for at most 12 hours; replayed TOTP counters are rejected. Configure a tested recovery procedure for a lost authenticator before enabling live administrators.
+Identity is the sole owner of administrator MFA state and secrets. SaaS BFF endpoints proxy MFA status, setup, confirmation and verification to Identity; they do not write `saas_core.user_admin_mfa` when Identity is enabled. The seed is encrypted with `IDENTITY_ADMIN_MFA_FERNET_KEY`, distinct from the Identity outbox key and every other service key. Super Admin administrative operations require `superadmin.console.access`, the action-specific permission, and a session-bound MFA verification no older than 15 minutes. TOTP counter replay is rejected by Identity. Configure and test authenticator recovery before enabling live administrators.
 
 Registration remains disabled until the owner/legal reviewer publishes the final terms and privacy documents and the exact immutable versions are configured as `SAAS_TERMS_VERSION` and `SAAS_PRIVACY_VERSION`. Empty, placeholder or mismatched versions fail closed. Signup OTP challenges bind the versions at request time; legal acceptance rows are append-only. Do not set arbitrary version strings to bypass this gate.
