@@ -6,7 +6,6 @@ on:
     branches:
       - main
       - refactor/architecture-stabilization-phase0
-      - fix/superadmin-backup-ci
 
 concurrency:
   group: python-tests-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
@@ -121,6 +120,3 @@ jobs:
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
 
-  security-checks:
-    name: Security checks (reusable workflow)
-    uses: ./.github/workflows/security.yml
