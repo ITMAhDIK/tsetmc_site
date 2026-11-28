@@ -52,7 +52,10 @@ The same-origin Edge in `Caddyfile.saas` is the public API router:
   `/api/v1/wallet/*` → Commerce
 - Commerce-owned financial admin paths under `/api/v1/admin/*` →
   Commerce (plans, subscriptions, payment reconciliation, wallet, withdrawals,
-  referrals and financial dashboard)
+  referrals and Commerce audit logs)
+- `/api/v1/admin/dashboard` → SaaS. The SaaS dashboard BFF combines SaaS-owned
+  user KPIs with the private `GET /internal/admin/summary` contract from
+  Commerce; it does not query or join Commerce tables
 - `/api/v1/crm/*` and `/api/v1/support/*` → CRM
 - Remaining account/profile and SaaS user/role/backup admin APIs → SaaS
 
@@ -76,10 +79,12 @@ SnapPay/DigiPay adapters remain fail-closed until official merchant contracts
 and sandbox credentials are provisioned. Bank onboarding/verification and
 payout execution remain unavailable until approved integrations exist.
 
-Commerce owns its own Super Admin financial APIs and audit log. SaaS no longer
-reads or writes Commerce tables. SaaS can still manage Identity-owned account
-roles/status through Identity's private contract, and the Super Admin console
-keeps SaaS-owned account/backup operations.
+Commerce owns all Super Admin financial APIs and the append-only financial
+audit log. SaaS no longer reads or writes Commerce tables. SaaS retains only
+account/user/role/backup operations and the dashboard composition endpoint;
+financial KPIs are fetched over Commerce's private service-token contract.
+SaaS can manage Identity-owned account roles/status through Identity's private
+contract.
 
 ## CRM and Support
 
@@ -92,10 +97,12 @@ Staff queue, assignment, status, replies and internal notes require Identity
 permissions plus recent MFA; assignment eligibility is checked against
 Identity roles, not a local copied role table.
 
-Legacy SaaS CRM and Support data is imported by explicit dry-run-first tools.
-The source database is read-only; IDs, ticket numbers and timestamps are
-preserved and row parity is verified. Source records are not deleted during
-migration.
+Legacy SaaS CRM data and Support tickets/messages/FAQs are imported by
+explicit dry-run-first tools. The source database is read-only; user, record
+and ticket IDs, ticket numbers and timestamps are preserved and target parity
+is verified. Run the CRM customer/interaction importer before the Support
+importer so staff queues can join against the CRM customer projection. Source
+records are not deleted during migration.
 
 ## Analytics and privacy
 
@@ -117,10 +124,10 @@ cookie topology and approved privacy notice are live.
 ## Database migration and rollback
 
 Legacy SaaS schema migrations are retained as historical source definitions.
-No live SaaS tables are dropped automatically. Commerce, CRM and Analytics
-importers require explicit `--dry-run` or `--apply`, verify expected source
-and target database names, use a read-only source snapshot, preserve source
-data and verify target parity. Apply only after backups, dry-run reconciliation
+No live SaaS tables are dropped automatically. Commerce, CRM, Support and
+Analytics importers require explicit `--dry-run` or `--apply`, verify
+expected source and target database names, use a read-only source snapshot,
+preserve source data and verify target parity. Apply only after backups, dry-run reconciliation
 and a controlled maintenance window. Service migration runners enforce
 checksums, advisory locks and expected database identity.
 
