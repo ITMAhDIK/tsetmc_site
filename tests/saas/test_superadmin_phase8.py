@@ -45,3 +45,59 @@ def test_saas_admin_console_only_mounts_saas_owned_operations():
         "/admin/plans","/admin/subscriptions","/admin/payments/orders",
         "/admin/withdrawals","/admin/referrals",
     } <= commerce_paths
+
+
+def test_saas_admin_dashboard_aggregates_commerce_metrics_without_database_sharing(monkeypatch):
+    from saas_core.admin import api as admin_api
+    from saas_core.auth import commerce_client
+
+    monkeypatch.setattr(admin_api, "_require", lambda *_args: None)
+    monkeypatch.setattr(
+        admin_api,
+        "dashboard_summary",
+        lambda _conn: {"total_users": 25, "active_users": 20, "new_users_30d": 4},
+    )
+    expected = {
+        "active_subscriptions": 12,
+        "pending_payment_orders": 3,
+        "paid_orders_30d": 18,
+        "gross_paid_toman_30d": 14500000,
+        "pending_withdrawals": 2,
+        "pending_referrals": 6,
+    }
+    monkeypatch.setattr(commerce_client, "commerce_enabled", lambda: True)
+    monkeypatch.setattr(commerce_client, "admin_financial_summary", lambda: expected)
+
+    result = admin_api.dashboard(user={"id": uuid4()}, conn=object())
+    assert result["summary"] == {
+        "total_users": 25,
+        "active_users": 20,
+        "new_users_30d": 4,
+        **expected,
+    }
+
+
+def test_commerce_admin_summary_client_rejects_untrusted_financial_values(monkeypatch):
+    from saas_core.auth import commerce_client
+
+    valid = {
+        "active_subscriptions": 1,
+        "pending_payment_orders": 2,
+        "paid_orders_30d": 3,
+        "gross_paid_toman_30d": 4500,
+        "pending_withdrawals": 0,
+        "pending_referrals": 1,
+    }
+    monkeypatch.setattr(
+        commerce_client, "_request",
+        lambda _path: {"summary": valid},
+    )
+    assert commerce_client.admin_financial_summary()["gross_paid_toman_30d"] == 4500
+
+    invalid = {**valid, "active_subscriptions": True}
+    monkeypatch.setattr(
+        commerce_client, "_request",
+        lambda _path: {"summary": invalid},
+    )
+    with pytest.raises(commerce_client.CommerceUnavailable):
+        commerce_client.admin_financial_summary()
