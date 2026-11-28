@@ -533,6 +533,14 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
     ).fetchone()
     assert attempt == {"status": "failed", "failure_code": "TimeoutError"}
 
+    # The same ambiguous outcome must block a second gateway initiation too.
+    retry_checkout = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "snappay"},
+    )
+    assert retry_checkout.status_code == 409
+
     post_ledger_entry(
         db, user_id=USER_ID, bucket="gift", entry_type="referral_reward",
         amount_toman=899000, idempotency_key="commerce-timeout-wallet-gift-001",
