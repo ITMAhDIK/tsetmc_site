@@ -105,18 +105,6 @@ tmp_checksum=""
 rm -f -- "$tmp_dump"
 tmp_dump=""
 
-# Daily rotation runs only after the new encrypted archive has been validated and published.
-# Weekly, monthly and migration classes are intentionally never touched here.
-if [[ "$BACKUP_KIND" == "daily" ]]; then
-  shopt -s nullglob
-  for old_archive in "$backup_dir"/tloomberg-saas-daily-*.dump.age; do
-    [[ "$old_archive" == "$final_archive" ]] && continue
-    [[ -f "$old_archive" && ! -L "$old_archive" ]] || continue
-    rm -f -- "$old_archive" "$old_archive.sha256"
-  done
-fi
-
-
 printf 'Backup created: %s\n' "$final_archive"
 printf 'SHA-256 file: %s\n' "$final_checksum"
 printf 'Encryption: age (recipient key only; private identity was not accessed)\n'
