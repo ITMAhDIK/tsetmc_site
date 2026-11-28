@@ -10,7 +10,7 @@ WORKDIR /app
 
 # Backup runtime: pg_dump/pg_restore, age encryption and an off-host rclone client.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates postgresql-client age rclone \
+    && apt-get install -y --no-install-recommends ca-certificates postgresql-client age rclone util-linux \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system --gid 10001 saas \
