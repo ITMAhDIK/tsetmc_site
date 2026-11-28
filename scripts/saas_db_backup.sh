@@ -8,7 +8,7 @@ set -Eeuo pipefail
 : "${SAAS_BACKUP_DIR:?Set SAAS_BACKUP_DIR to a private directory outside the repository}"
 : "${SAAS_BACKUP_AGE_RECIPIENT:?Set the age public recipient; do not use a private identity here}"
 BACKUP_KIND="${SAAS_BACKUP_KIND:-daily}"
-case "$BACKUP_KIND" in daily|weekly|monthly|migration) ;; *) printf 'Invalid SAAS_BACKUP_KIND.\\n' >&2; exit 2 ;; esac
+case "$BACKUP_KIND" in daily|weekly|monthly|migration) ;; *) printf 'Invalid SAAS_BACKUP_KIND.\n' >&2; exit 2 ;; esac
 
 for command_name in psql pg_dump pg_restore sha256sum awk age; do
   command -v "$command_name" >/dev/null 2>&1 || {
