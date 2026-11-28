@@ -13,7 +13,7 @@ DSN=os.getenv("SAAS_TEST_DATABASE_URL")
 pytestmark=pytest.mark.skipif(not DSN,reason="SAAS_TEST_DATABASE_URL is not configured")
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def phase8_schema():
     root=os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     schema=f"phase8_{uuid4().hex}"
@@ -29,7 +29,8 @@ def phase8_schema():
                          "011_privileged_mfa_and_legal_acceptance.sql",
                          "012_bind_legal_versions_to_otp.sql",
                          "013_immutable_legal_acceptance.sql",
-                         "014_customer_relationship_management.sql"):
+                         "014_customer_relationship_management.sql",
+                         "015_superadmin_backup_permission.sql"):
                 with open(os.path.join(root,"saas_core","schema",name),encoding="utf-8") as stream:
                     conn.execute(stream.read())
         yield schema
@@ -65,6 +66,9 @@ def auth_headers(conn,user_id):
 
 @pytest.fixture
 def admin_context(phase8_schema, monkeypatch):
+    # These tests exercise the legacy SaaS adapter and its disposable schema;
+    # Identity integration is covered by tests/identity against its own database.
+    monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
     from saas_core.auth.api import app,get_conn
     from saas_core.auth.mfa import totp_code
     monkeypatch.setenv("SAAS_ADMIN_MFA_FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
@@ -98,7 +102,77 @@ def admin_context(phase8_schema, monkeypatch):
         conn.close()
 
 
-def test_superadmin_gate_and_account_status_lifecycle(admin_context):
+def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monkeypatch, tmp_path):
+    from saas_core.auth.mfa import totp_code
+    import saas_core.admin.api as admin_api
+    import saas_core.admin.service as admin_service
+
+    monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
+    c=admin_context
+    client,conn=c["client"],c["conn"]
+    monkeypatch.setenv("SAAS_BACKUP_DIR",str(tmp_path / "offsite-backups"))
+    root_catalog=client.get("/admin/backups",headers=c["root_headers"])
+    assert root_catalog.status_code == 200,root_catalog.text
+
+    backup_permission=conn.execute(
+        "SELECT id FROM permissions WHERE code='backups.manage'"
+    ).fetchone()
+    assert backup_permission is not None
+    conn.execute(
+        """INSERT INTO role_permissions(role_id,permission_id)
+           SELECT r.id,%s FROM roles r WHERE r.code='superadmin'
+           ON CONFLICT DO NOTHING""",
+        (backup_permission["id"],),
+    )
+    admin_role=conn.execute("SELECT id FROM roles WHERE code='admin'").fetchone()["id"]
+    console_permission=conn.execute(
+        "SELECT id FROM permissions WHERE code='superadmin.console.access'"
+    ).fetchone()["id"]
+    # Preserve the original role-permission relationship so the independent
+    # last-superadmin guard test can set up and tear down its own grants.
+    had_console=conn.execute(
+        "SELECT 1 FROM role_permissions WHERE role_id=%s AND permission_id=%s",
+        (admin_role,console_permission),
+    ).fetchone() is not None
+    if not had_console:
+        conn.execute(
+            "INSERT INTO role_permissions(role_id,permission_id) VALUES (%s,%s)",
+            (admin_role,console_permission),
+        )
+    conn.commit()
+
+    setup=client.post("/auth/mfa/setup",headers=c["admin_headers"])
+    assert setup.status_code==200,setup.text
+    confirm=client.post("/auth/mfa/confirm",headers=c["admin_headers"],
+                        json={"code":totp_code(setup.json()["secret"])})
+    assert confirm.status_code==200,confirm.text
+    assert client.get("/admin/backups",headers=c["admin_headers"]).status_code==403
+    assert client.post("/admin/backups",headers=c["admin_headers"],
+                       json={"kind":"daily"}).status_code==403
+    assert client.request(
+        "DELETE","/admin/backups/migration",headers=c["admin_headers"],
+        json={"migration_id":"before-release-7","confirmed":True},
+    ).status_code==403
+
+    root_get=client.get("/admin/backups",headers=c["root_headers"])
+    assert root_get.status_code==200,root_get.text
+    assert set(root_get.json()["backups"]) == {"daily","weekly","monthly","migration"}
+
+    monkeypatch.setattr(
+        admin_api,"request_backup",
+        lambda conn,**kwargs: {"kind":kwargs["kind"],"status":"created_and_verified",
+                               "migration_id":kwargs.get("migration_id"),"created_at":"test.dump.age",
+                               "size_bytes":42},
+    )
+    created=client.post("/admin/backups",headers=c["root_headers"],
+                        json={"kind":"daily"})
+    assert created.status_code==201,created.text
+    assert created.json()["status"]=="created_and_verified"
+    assert client.post("/admin/backups",headers=c["customer_headers"],
+                       json={"kind":"daily"}).status_code in {401,403}
+
+
+def test_superadmin_gate_and_account_status_lifecycle(admin_context, monkeypatch):
     c=admin_context
     client,conn=c["client"],c["conn"]
     assert client.get("/admin/dashboard").status_code==401
@@ -115,6 +189,14 @@ def test_superadmin_gate_and_account_status_lifecycle(admin_context):
         conn.execute("INSERT INTO role_permissions(role_id,permission_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                      (admin_role,permission["id"]))
     conn.commit()
+    active_superadmins=conn.execute(
+        """SELECT u.id FROM users u
+           JOIN user_roles ur ON ur.user_id=u.id
+           JOIN roles r ON r.id=ur.role_id
+           WHERE u.status='active' AND r.code='superadmin'"""
+    ).fetchall()
+    assert [row["id"] for row in active_superadmins] == [c["root"]]
+
     # The router enforces MFA before business authorization; enroll the admin
     # session too so this assertion reaches the last-superadmin domain guard.
     from saas_core.auth.mfa import totp_code

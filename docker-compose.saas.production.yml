@@ -357,6 +357,15 @@ services:
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the Identity private service token}
       COMMERCE_SERVICE_URL: http://commerce-api:8000
       COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN:?Set the private SaaS-to-Commerce service token}
+      # Read-only backup role; credential is supplied via the mode-0600 PGPASSFILE mount.
+      SAAS_BACKUP_DATABASE_URL: ${SAAS_BACKUP_DATABASE_URL:?Set a distinct read-only SaaS backup-role DSN without an inline password}
+      SAAS_EXPECTED_DB_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set the dedicated SaaS database name}
+      SAAS_BACKUP_DIR: /var/backups/tloomberg-saas
+      SAAS_BACKUP_AGE_RECIPIENT: ${SAAS_BACKUP_AGE_RECIPIENT:?Set the age public encryption recipient}
+      SAAS_BACKUP_REMOTE: ${SAAS_BACKUP_REMOTE:?Set the separate off-host rclone destination}
+      PGPASSFILE: /run/secrets/saas_backup_pgpass
+      RCLONE_CONFIG: /run/secrets/rclone.conf
+      SAAS_BACKUP_LOCK_PATH: /var/backups/tloomberg-saas/.backup.lock
     depends_on:
       commerce-api:
         condition: service_healthy
@@ -366,6 +375,24 @@ services:
         condition: service_completed_successfully
     expose:
       - "8000"
+    volumes:
+      - type: bind
+        source: ${SAAS_BACKUP_HOST_DIR:?Provision a private host backup directory owned by uid 10001}
+        target: /var/backups/tloomberg-saas
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SAAS_BACKUP_PGPASS_FILE:?Provision the mode-0600 backup database password file}
+        target: /run/secrets/saas_backup_pgpass
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SAAS_RCLONE_CONFIG_FILE:?Provision the private rclone remote configuration}
+        target: /run/secrets/rclone.conf
+        read_only: true
+        bind:
+          create_host_path: false
     restart: unless-stopped
     init: true
     read_only: true

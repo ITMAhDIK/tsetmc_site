@@ -7,6 +7,8 @@ set -Eeuo pipefail
 : "${SAAS_EXPECTED_DB_NAME:?Set SAAS_EXPECTED_DB_NAME to the expected SaaS database name}"
 : "${SAAS_BACKUP_DIR:?Set SAAS_BACKUP_DIR to a private directory outside the repository}"
 : "${SAAS_BACKUP_AGE_RECIPIENT:?Set the age public recipient; do not use a private identity here}"
+BACKUP_KIND="${SAAS_BACKUP_KIND:-daily}"
+case "$BACKUP_KIND" in daily|weekly|monthly|migration) ;; *) printf 'Invalid SAAS_BACKUP_KIND.\n' >&2; exit 2 ;; esac
 
 for command_name in psql pg_dump pg_restore sha256sum awk age; do
   command -v "$command_name" >/dev/null 2>&1 || {
@@ -67,7 +69,7 @@ if [[ "$actual_db" != "$SAAS_EXPECTED_DB_NAME" ]]; then
 fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-base_name="tloomberg-saas-${timestamp}-$$"
+base_name="tloomberg-saas-${BACKUP_KIND}-${timestamp}-$$"
 final_archive="$backup_dir/$base_name.dump.age"
 final_checksum="$final_archive.sha256"
 

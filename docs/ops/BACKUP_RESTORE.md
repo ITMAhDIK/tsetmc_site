@@ -1,18 +1,160 @@
-# SaaS PostgreSQL backup, restore and off-host copy
+# Tloomberg SaaS PostgreSQL backup, retention and restore
 
-All backup operations target only the dedicated SaaS PostgreSQL database.
-Never point these scripts at Market, collector, TSETMC or investor-holdings
-databases.
+## Scope and security boundary
 
-## Encrypted local backup
+These backup tools operate **only on the dedicated SaaS PostgreSQL database**.
+They must never target the Market Data, Collector, TSETMC, shareholder or
+investor-holdings databases.
 
-`scripts/saas_db_backup.sh` requires
-`SAAS_BACKUP_DATABASE_URL`, `SAAS_EXPECTED_DB_NAME`, `SAAS_BACKUP_DIR`
-and `SAAS_BACKUP_AGE_RECIPIENT`. It rejects inline URL passwords, requires
-`sslmode=verify-full` for remote PostgreSQL, refuses to write inside the Git
-checkout, creates a custom-format dump, checks it with `pg_restore --list`,
-encrypts with the age public recipient and atomically publishes a
-`.dump.age` plus SHA-256 sidecar using restrictive file permissions.
+Backup management in the SaaS Admin Console is available only to the
+Super Admin role. The API enforces both `superadmin.console.access`,
+`backups.manage` and the existing recent-session MFA requirement. The
+permission is granted only to `superadmin` in both authorization authorities:
+
+- `saas_core/schema/015_superadmin_backup_permission.sql`
+- `identity_service/schema/002_superadmin_backup_permission.sql`
+
+The browser receives backup metadata only. Archive bytes, database passwords,
+the age private identity and the rclone configuration are never returned by
+the API or stored in frontend code.
+
+## Backup validation pipeline
+
+`scripts/saas_db_backup.sh` uses a dedicated read-only PostgreSQL backup
+account, not the application runtime or migration account. Its connection
+string must not embed a password; authentication is provided through a
+protected `PGPASSFILE`. Remote PostgreSQL connections require
+`sslmode=verify-full`.
+
+For each backup it:
+
+1. Confirms the connected database name equals `SAAS_EXPECTED_DB_NAME`.
+2. Creates a PostgreSQL custom-format dump with `pg_dump`.
+3. Validates the dump catalog with `pg_restore --list`.
+4. Encrypts it with the public age recipient key.
+5. Writes a SHA-256 sidecar and atomically publishes the encrypted archive.
+
+The backup is not reported as successful until
+`scripts/saas_offsite_backup.sh` uploads the encrypted file and checksum to
+the configured rclone remote, reads both objects back, and verifies the
+remote archive digest and checksum contents against the local digest.
+The off-host directory is partitioned by retention class.
+
+The application image contains PostgreSQL 16 client tools, age and rclone.
+The age **private** identity is not mounted into the API service; it belongs
+in a separately protected restore environment.
+
+## Retention policy
+
+Retention is scoped independently by backup class. Rotation occurs only
+after the newly created archive has passed local validation and remote
+read-back verification.
+
+| Class | Retention | Storage path |
+|---|---:|---|
+| Daily | Latest 1 verified version | `daily/` |
+| Weekly | Latest 4 versions | `weekly/` |
+| Monthly | Latest 12 versions | `monthly/` |
+| Before Migration | No automatic deletion | `migration/<migration_id>/` |
+
+The daily rotation removes only older daily archive/checksum pairs. It never
+touches weekly, monthly or migration archives. Weekly and monthly rotations
+also operate only within their own class. Migration snapshots are excluded
+from every automatic prune path and remain available for manual review and
+approval.
+
+The remote upload uses `rclone copyto --immutable --checksum`. The remote
+retention step then removes only older objects within the same class. If the
+storage provider has an Object Lock policy that temporarily forbids deletion,
+the operation keeps the extra remote object and reports a retention-deferred
+warning; it does not delete a local archive before remote verification.
+
+## Admin Console
+
+After applying the new SaaS and Identity migrations and deploying the updated
+SaaS API image, sign in with the Super Admin account, complete MFA, and open
+**بک‌آپ و بازیابی** in the Admin Console.
+
+The protected endpoints are:
+
+- `GET /admin/backups` — safe catalog metadata and local checksum/age-header verification.
+- `POST /admin/backups` — create a daily, weekly, monthly or Migration backup.
+
+For Migration snapshots, provide a unique 3–80 character identifier
+(`A-Z`, `a-z`, digits, dot, underscore and hyphen). The ID is used as a
+separate directory name in local and off-host storage. It is also included in
+the audit event.
+
+The API serializes backup operations across workers. A second manual or
+scheduled run cannot overlap the create/upload/retention sequence.
+
+## Production provisioning
+
+The repository intentionally contains no real database password, rclone
+credential or age recipient/private identity. Before deployment, provision
+the following on the production host:
+
+1. A PostgreSQL backup login with only `CONNECT`, schema `USAGE`, and
+   `SELECT` on the SaaS tables/sequences. Do not reuse the API runtime role.
+2. A mode-0600 `.pgpass` file for that backup account, readable by UID 10001
+   (the SaaS API container user). Set `SAAS_BACKUP_DATABASE_URL` without an
+   inline password and with `sslmode=verify-full`.
+3. A private local backup directory outside the repository, mounted at
+   `/var/backups/tloomberg-saas`. It must be writable by UID/GID 10001.
+4. An rclone configuration for a separately hosted storage account/bucket,
+   readable only by the backup/API service account. Set
+   `SAAS_BACKUP_REMOTE` to the named rclone remote (for example
+   `private-s3:tloomberg-saas`).
+5. The age public recipient in `SAAS_BACKUP_AGE_RECIPIENT`. Keep its
+   corresponding private identity in the independent restore environment,
+   not in the application container.
+
+The Compose variable names and host paths are documented in
+`.env.saas.example`. The production `saas-api` service mounts the backup
+directory read/write and the `.pgpass` and rclone configuration read-only.
+Use owner/mode settings that permit UID 10001 to read the secret files without
+making them readable by other users. Never commit the files or their content.
+
+Before deploying the updated service, apply and verify these additive
+migrations using the migration-owner connections:
+
+```bash
+python scripts/manage_saas_migrations.py --apply
+python scripts/manage_saas_migrations.py --check
+python scripts/manage_identity_migrations.py --apply
+python scripts/manage_identity_migrations.py --check
+```
+
+Verify the Compose configuration with the real protected environment, then
+build and deploy the new immutable SaaS API image. This repository change alone
+does not configure the production host, create cloud credentials, or enable
+the production timers.
+
+## Automated schedules
+
+The daily timer is scheduled for 02:30 UTC; weekly for Sunday 03:30 UTC; and
+monthly for day 1 at 04:00 UTC. Install and enable the four systemd units:
+
+- `deploy/systemd/tloomberg-saas-offsite-backup.service`
+- `deploy/systemd/tloomberg-saas-offsite-backup.timer`
+- `deploy/systemd/tloomberg-saas-offsite-backup-weekly.service`
+- `deploy/systemd/tloomberg-saas-offsite-backup-weekly.timer`
+- `deploy/systemd/tloomberg-saas-offsite-backup-monthly.service`
+- `deploy/systemd/tloomberg-saas-offsite-backup-monthly.timer`
+
+For a host-managed schedule, copy the files to
+`/etc/systemd/system/`, provision `/etc/tloomberg-saas/backup.env` and the
+rclone config, then run:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now tloomberg-saas-offsite-backup.timer
+sudo systemctl enable --now tloomberg-saas-offsite-backup-weekly.timer
+sudo systemctl enable --now tloomberg-saas-offsite-backup-monthly.timer
+```
+
+The scheduled service and the Super Admin API use the same filesystem lock so
+they cannot race each other's retention operations.
 
 ## Isolated restore drill
 
@@ -30,28 +172,7 @@ Required variables:
 - `SAAS_BACKUP_AGE_IDENTITY`
 
 The CI PostgreSQL job creates the SaaS schema, a dedicated read-only backup
-role, age-encrypted backup and isolated scratch restore. The latest verified
-CI run completed this drill successfully.
-
-## Off-host publication
-
-`scripts/saas_offsite_backup.sh` uses an externally configured rclone remote.
-It accepts only age-encrypted `.dump.age` artifacts, verifies the local age
-envelope and SHA-256 before transfer, uploads the archive and checksum with
-`--immutable --checksum`, reads both objects back, and verifies the remote
-archive bytes and checksum after transfer. It never overwrites or deletes
-objects.
-
-Systemd templates:
-
-- `deploy/systemd/tloomberg-saas-offsite-backup.service`
-- `deploy/systemd/tloomberg-saas-offsite-backup.timer`
-
-The timer is scheduled daily in UTC. Install it only after configuring the
-rclone remote, private credentials and protected age identity. Provider-side
-object retention/object-lock must be configured and tested at the storage
-provider; the script cannot create a legal immutability guarantee.
-
-CI tests exercise remote copy/read/verification with a fake rclone executable.
-They do not upload to an actual cloud bucket. Production scheduling, bucket
-credentials, retention and restore access remain external release gates.
+role, an age-encrypted archive and an isolated scratch restore. CI uses a
+temporary database and fake rclone tests; it does not upload to a real cloud
+bucket. Production readiness still requires a real remote upload/read-back
+and a periodic restore drill from the separately hosted copy.

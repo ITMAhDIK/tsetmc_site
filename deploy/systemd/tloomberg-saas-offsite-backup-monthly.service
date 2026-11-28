@@ -1,0 +1,20 @@
+[Unit]
+Description=Tloomberg SaaS monthly encrypted off-host PostgreSQL backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=10001
+Group=10001
+EnvironmentFile=/etc/tloomberg-saas/backup.env
+Environment=SAAS_BACKUP_KIND=weekly
+Environment=SAAS_BACKUP_LOCK_PATH=/var/backups/tloomberg-saas/.backup.lock
+Environment=RCLONE_CONFIG=/etc/rclone/rclone.conf
+ExecStart=/opt/tloomberg-saas/scripts/saas_offsite_backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/tloomberg-saas

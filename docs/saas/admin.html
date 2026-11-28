@@ -150,7 +150,8 @@
     ['tickets','پشتیبانی',loadTickets],
     ['faq','پرسش‌های متداول',loadFaq],
     ['analytics','تحلیل محصول',loadAnalytics],
-    ['audit','گزارش حسابرسی',loadAudit]
+    ['audit','گزارش حسابرسی',loadAudit],
+    ['backups','بک‌آپ و بازیابی',loadBackups]
   ];
   async function navigate(id){
     const item=sections.find(x=>x[0]===id);if(!item)return;
@@ -298,6 +299,59 @@
   async function loadAudit(){
     const d=await api('/admin/audit-logs'),p=panel('گزارش حسابرسی');
     p.append(table(['زمان','اقدام','هدف','شناسه'],(d.logs||[]).map(x=>[x.created_at,x.action,x.target_type,x.target_id])));
+    show(p);
+  }
+  async function loadBackups(){
+    const d=await api('/admin/backups');
+    const p=panel('مدیریت بک‌آپ‌های رمزگذاری‌شده');
+    const help=node('p','بک‌آپ فقط از دیتابیس SaaS تهیه می‌شود؛ فایل‌ها رمزگذاری می‌شوند و پس از ارسال به سرور جداگانه، محتوا دوباره بررسی می‌شود.','muted');
+    p.append(help);
+    const kind=node('select'),migration=node('input');
+    [['daily','روزانه'],['weekly','هفتگی'],['monthly','ماهانه'],['migration','قبل از Migration']].forEach(([value,label])=>{const o=node('option',label);o.value=value;kind.append(o);});
+    migration.placeholder='شناسه Migration (فقط برای Migration)';
+    migration.className='hidden';
+    kind.addEventListener('change',()=>migration.classList.toggle('hidden',kind.value!=='migration'));
+    p.append(node('div','ایجاد بک‌آپ جدید','muted'),kind,migration);
+    p.append(button('ایجاد بک‌آپ امن و ارسال به سرور جدا',async()=>{
+      const payload={kind:kind.value};
+      if(kind.value==='migration'){
+        if(!/^[A-Za-z0-9][A-Za-z0-9._-]{2,79}$/.test(migration.value.trim()))throw new Error('شناسه Migration باید ۳ تا ۸۰ نویسهٔ مجاز باشد.');
+        payload.migration_id=migration.value.trim();
+      }
+      const result=await api('/admin/backups','POST',payload);
+      notice('بک‌آپ ساخته و در مقصد Off-site اعتبارسنجی شد: '+result.created_at,'success');
+      await loadBackups();
+    },'primary'));
+    const labels={daily:'روزانه · آخرین نسخه',weekly:'هفتگی · ۴ نسخه',monthly:'ماهانه · ۱۲ نسخه',migration:'نسخه‌های قبل از Migration · بدون حذف خودکار'};
+    for(const key of ['daily','weekly','monthly','migration']){
+      p.append(node('h2',labels[key]));
+      const rows=(d.backups?.[key]||[]).map(x=>[
+        key==='migration'?(x.migration_id||'—'):x.created_at,
+        key==='migration'?x.created_at:(x.size_bytes/1024/1024).toFixed(2)+' MB',
+        x.integrity==='verified'?'سالم و تأییدشده':'نامعتبر'
+      ]);
+      p.append(table(key==='migration'?['شناسه Migration','زمان','سلامت']:['زمان','حجم','سلامت'],rows));
+      if(key==='migration'){
+        for(const item of (d.backups?.migration||[])){
+          const row=node('div');
+          row.append(node('span',(item.migration_id||'—')+' · '+item.created_at));
+          const deleteButton=button('حذف پس از تأیید Migration',async()=>{
+            const first=window.prompt('پس از اطمینان از تکمیل Migration، شناسه را وارد کنید:');
+            if(first!==item.migration_id || !first)throw new Error('شناسه Migration مطابقت ندارد.');
+            const second=window.prompt('برای تأیید نهایی، شناسه را دوباره وارد کنید:');
+            if(second!==item.migration_id)throw new Error('تأیید دوم انجام نشد.');
+            const result=await api('/admin/backups/migration','DELETE',{migration_id:item.migration_id,confirmed:true});
+            notice('نسخهٔ Migration از مقصد جداگانه و نسخهٔ محلی حذف شد: '+result.migration_id,'success');
+            await loadBackups();
+          },'danger');
+          deleteButton.disabled=item.integrity!=='verified';
+          if(deleteButton.disabled) deleteButton.title='حذف فقط برای نسخهٔ رمزگذاری‌شده با checksum معتبر فعال است.';
+          row.append(deleteButton);
+          p.append(row);
+        }
+      }
+    }
+    p.append(node('p','نسخه‌های روزانه، هفتگی، ماهانه و Migration در پوشه‌ها و چرخه‌های نگهداری جدا هستند. حذف روزانه به آرشیوهای دیگر دست نمی‌زند.','muted'));
     show(p);
   }
   async function loadConsole(){

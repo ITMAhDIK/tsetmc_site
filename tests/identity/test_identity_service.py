@@ -80,6 +80,38 @@ def test_introspection_returns_stable_user_roles_and_permissions_but_not_secrets
     denied=client.post("/internal/introspect",json={"token":token})
     assert denied.status_code==401
 
+def test_backup_permission_is_exclusive_to_superadmin_identity_role(client,db):
+    service="identity-test-service-token-"+"x"*24
+    principals={}
+    for role_code, username in (
+        ("superadmin","identity_backup_superadmin"),
+        ("admin","identity_backup_admin"),
+        ("support","identity_backup_support"),
+        ("user","identity_backup_user"),
+    ):
+        user_id,token=create_user(db,username)
+        db.execute(
+            "DELETE FROM user_roles WHERE user_id=%s",(user_id,)
+        )
+        db.execute(
+            """INSERT INTO user_roles(user_id,role_id)
+               SELECT %s,id FROM roles WHERE code=%s""",
+            (user_id,role_code),
+        )
+        db.commit()
+        response=client.post(
+            "/internal/introspect",
+            headers={"X-Identity-Service-Token":service},
+            json={"token":token},
+        )
+        assert response.status_code==200,response.text
+        principals[role_code]=response.json()["principal"]
+
+    assert "backups.manage" in principals["superadmin"]["permissions"]
+    for role_code in ("admin","support","user"):
+        assert "backups.manage" not in principals[role_code]["permissions"]
+
+
 def test_expired_and_revoked_sessions_fail_closed(client,db):
     user_id,token=create_user(db,"identity_revoked")
     db.execute("UPDATE sessions SET revoked_at=now() WHERE user_id=%s",(user_id,));db.commit()
