@@ -6,6 +6,8 @@ COPY requirements-saas-runtime.txt /app/requirements-saas-runtime.txt
 RUN python -m pip install --no-cache-dir -r /app/requirements-saas-runtime.txt
 COPY --chown=10009:10009 crm_service /app/crm_service
 COPY --chown=10009:10009 scripts/manage_crm_migrations.py /app/scripts/manage_crm_migrations.py
+COPY --chown=10009:10009 scripts/migrate_legacy_crm.py /app/scripts/migrate_legacy_crm.py
+COPY --chown=10009:10009 scripts/migrate_legacy_support.py /app/scripts/migrate_legacy_support.py
 USER 10009:10009
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=4s --start-period=25s --retries=3 CMD python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready',timeout=3).read()"
