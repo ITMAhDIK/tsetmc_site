@@ -207,6 +207,18 @@ jobs:
           IDENTITY_ADMIN_MFA_FERNET_KEY: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
           IDENTITY_DB_POOL_MIN: "1"
           IDENTITY_DB_POOL_MAX: "8"
+          IDENTITY_RATE_LIMIT_REDIS_URL: rediss://identity_ci:placeholder@redis.ci.internal:6380/0
+          IDENTITY_RATE_LIMIT_HMAC_SECRET: ci-identity-rate-limit-secret-01234567890123456789
+          COMMERCE_RATE_LIMIT_REDIS_URL: rediss://commerce_ci:placeholder@redis.ci.internal:6380/0
+          COMMERCE_RATE_LIMIT_HMAC_SECRET: ci-commerce-rate-limit-secret-01234567890123456789
+          CRM_RATE_LIMIT_REDIS_URL: rediss://crm_ci:placeholder@redis.ci.internal:6380/0
+          CRM_RATE_LIMIT_HMAC_SECRET: ci-crm-rate-limit-secret-01234567890123456789
+          ANALYTICS_RATE_LIMIT_REDIS_URL: rediss://analytics_ci:placeholder@redis.ci.internal:6380/0
+          ANALYTICS_RATE_LIMIT_HMAC_SECRET: ci-analytics-rate-limit-secret-01234567890123456789
+          NOTIFICATION_RATE_LIMIT_REDIS_URL: rediss://notification_ci:placeholder@redis.ci.internal:6380/0
+          NOTIFICATION_RATE_LIMIT_HMAC_SECRET: ci-notification-rate-limit-secret-01234567890123456789
+          SAAS_RATE_LIMIT_REDIS_URL: rediss://saas_ci:placeholder@redis.ci.internal:6380/0
+          SAAS_RATE_LIMIT_HMAC_SECRET: ci-saas-rate-limit-secret-01234567890123456789
           SAAS_MIGRATION_DATABASE_URL: postgresql://migrator:placeholder@db.internal:5432/tloomberg_saas
           SAAS_DATABASE_URL: postgresql://runtime:placeholder@db.internal:5432/tloomberg_saas
           SAAS_EXPECTED_DATABASE_NAME: tloomberg_saas
