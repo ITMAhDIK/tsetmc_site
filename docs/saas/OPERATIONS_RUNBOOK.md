@@ -92,6 +92,8 @@ Monitoring bootstrap requires a real HTTPS Alertmanager-compatible receiver, sep
 
 The six public SaaS APIs now use the shared Redis-backed distributed limiter. Production requires six service-specific `rediss://` URLs and six independent HMAC secrets, each sourced from the protected secret manager. Give every service a different Redis ACL user/password and restrict its key pattern to `tloomberg:rate:v1:<service>:*`; allow only the limiter's PING/EVAL/INCR/PEXPIRE/PTTL commands. Compose does not install or operate Redis. The APIs fail readiness when Redis is unavailable and return 503 instead of falling back to local counters. Uvicorn trusts forwarded client identity only from Caddy at `172.31.240.10`; do not broaden that allow-list or bypass the edge.
 
+Identity's OTP flow also enforces a separate per-phone ceiling in the Identity PostgreSQL transaction: an advisory lock serializes requests for the same normalized phone and at most three OTP challenges are inserted per phone in a rolling 15-minute window. Each challenge separately permits at most five verification attempts. The Redis layer is IP-based and shared across replicas; it does not replace these phone/challenge controls.
+
 The managed WAF is still not provisioned by this Compose stack. The production operator must configure the selected edge WAF, bot/abuse rules and origin lockdown, then attach external policy and bypass-test evidence separately from the Redis limiter evidence. Actual provider onboarding, live SMS/payment/bank callbacks, independent penetration testing, host/database exporters, multi-database off-site backups, real staging load/soak/DR and legal/privacy review remain external release gates.
 
 ### Deployment and rollback procedure

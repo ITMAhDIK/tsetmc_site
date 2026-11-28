@@ -150,6 +150,28 @@ def test_redis_failure_fails_closed_in_production():
     assert ready.status_code == 503
 
 
+def test_rediss_client_requires_certificate_and_hostname_validation(monkeypatch):
+    captured = {}
+    class FakeRedis:
+        @staticmethod
+        def from_url(url, **kwargs):
+            captured["url"] = url
+            captured["kwargs"] = kwargs
+            return object()
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("LIMITER_REDIS_URL", "rediss://service_acl:strong-password@redis.internal:6380/0")
+    monkeypatch.setenv("LIMITER_HMAC_SECRET", "service-hmac-secret-with-more-than-32-characters")
+    monkeypatch.setattr("shared_security.rate_limit.redis", "Redis", FakeRedis)
+
+    limiter = DistributedRateLimiter.from_environment(
+        service="identity", url_env="LIMITER_REDIS_URL", secret_env="LIMITER_HMAC_SECRET",
+    )
+    assert limiter is not None
+    assert captured["kwargs"]["ssl_cert_reqs"] == "required"
+    assert captured["kwargs"]["ssl_check_hostname"] is True
+
+
 def test_production_requires_tls_redis_and_service_acl_credentials(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("RATE_LIMIT_REDIS_URL", raising=False)

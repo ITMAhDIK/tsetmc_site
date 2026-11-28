@@ -128,10 +128,18 @@ class DistributedRateLimiter:
         if len(secret.encode("utf-8")) < 32:
             raise RateLimitConfigurationError(f"{secret_env} must contain at least 32 characters")
         _validate_url(url, production)
-        client = redis.Redis.from_url(
-            url, decode_responses=True, socket_connect_timeout=1.5,
-            socket_timeout=1.5, health_check_interval=30,
-        )
+        connection_options = {
+            "decode_responses": True,
+            "socket_connect_timeout": 1.5,
+            "socket_timeout": 1.5,
+            "health_check_interval": 30,
+        }
+        if url.startswith("rediss://"):
+            connection_options.update(
+                ssl_cert_reqs="required",
+                ssl_check_hostname=True,
+            )
+        client = redis.Redis.from_url(url, **connection_options)
         return cls(client=client, service=service, secret=secret)
 
     def ping(self) -> bool:
