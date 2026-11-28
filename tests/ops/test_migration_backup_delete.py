@@ -62,6 +62,8 @@ def test_migration_delete_requires_explicit_approval_and_keeps_other_snapshots(t
     archive, checksum, _digest = _make_archive(root, "before-release-10")
     other_archive, other_checksum, _ = _make_archive(root, "before-release-11")
     monkeypatch.setenv("SAAS_BACKUP_DIR", str(tmp_path))
+    monkeypatch.setenv("SAAS_BACKUP_REMOTE", "s3:private-bucket/tloomberg")
+    monkeypatch.setenv("SAAS_BACKUP_LOCK_PATH", str(tmp_path / ".backup.lock"))
 
     called = []
     def fake_run(command, **kwargs):
@@ -94,3 +96,67 @@ def test_migration_delete_requires_explicit_approval_and_keeps_other_snapshots(t
     assert not checksum.exists()
     assert other_archive.exists()
     assert other_checksum.exists()
+    assert [command[1] for command in called] == ["cat", "cat", "deletefile", "deletefile"]
+    assert all("s3:private-bucket/tloomberg/migration/before-release-10/" in command[-1]
+               for command in called)
+
+def test_migration_delete_rejects_unexpected_files_without_touching_remote(tmp_path, monkeypatch):
+    root = tmp_path / "migration"
+    archive, checksum, _digest = _make_archive(root, "before-release-12")
+    unexpected = archive.parent / "operator-notes.txt"
+    unexpected.write_text("must not be deleted implicitly", encoding="utf-8")
+    monkeypatch.setenv("SAAS_BACKUP_DIR", str(tmp_path))
+    monkeypatch.setenv("SAAS_BACKUP_REMOTE", "s3:private-bucket/tloomberg")
+    monkeypatch.setenv("SAAS_BACKUP_LOCK_PATH", str(tmp_path / ".backup.lock"))
+
+    called = []
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda command, **kwargs: (called.append(command) or SimpleNamespace(stdout=b"")),
+    )
+
+    with pytest.raises(RuntimeError, match="unexpected file"):
+        service.delete_migration_backup(
+            FakeConn(),
+            actor_id="00000000-0000-4000-8000-000000000001",
+            migration_id="before-release-12",
+            confirmed=True,
+        )
+
+    assert archive.exists()
+    assert checksum.exists()
+    assert unexpected.exists()
+    assert called == []
+
+
+def test_migration_delete_verifies_every_remote_archive_before_any_deletion(tmp_path, monkeypatch):
+    root = tmp_path / "migration"
+    archive, checksum, _digest = _make_archive(root, "before-release-13")
+    monkeypatch.setenv("SAAS_BACKUP_DIR", str(tmp_path))
+    monkeypatch.setenv("SAAS_BACKUP_REMOTE", "s3:private-bucket/tloomberg")
+    monkeypatch.setenv("SAAS_BACKUP_LOCK_PATH", str(tmp_path / ".backup.lock"))
+
+    called = []
+
+    def corrupt_remote_archive(command, **kwargs):
+        called.append(command)
+        if command[1] == "cat" and not command[2].endswith(".sha256"):
+            return SimpleNamespace(stdout=b"corrupt remote payload")
+        if command[1] == "cat":
+            return SimpleNamespace(stdout=checksum.read_bytes())
+        return SimpleNamespace(stdout=b"")
+
+    monkeypatch.setattr(service.subprocess, "run", corrupt_remote_archive)
+    with pytest.raises(RuntimeError, match="failed checksum verification"):
+        service.delete_migration_backup(
+            FakeConn(),
+            actor_id="00000000-0000-4000-8000-000000000001",
+            migration_id="before-release-13",
+            confirmed=True,
+        )
+
+    assert archive.exists()
+    assert checksum.exists()
+    assert not any(command[1] == "deletefile" for command in called)
+
