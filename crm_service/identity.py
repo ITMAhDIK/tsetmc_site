@@ -1,6 +1,7 @@
 """Session introspection against Identity; CRM never reads Identity tables."""
 from __future__ import annotations
 import json,os
+from datetime import datetime
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError,URLError
 from uuid import UUID
@@ -27,7 +28,9 @@ def _introspect(token):
         if not isinstance(roles,list) or not isinstance(permissions,list): raise ValueError()
         user_id=UUID(str(user["id"]))
         created_at=user.get("created_at")
-        if not created_at:
+        if isinstance(created_at,str):
+            created_at=datetime.fromisoformat(created_at.replace("Z","+00:00"))
+        if not isinstance(created_at,datetime) or created_at.tzinfo is None:
             raise ValueError()
         return {
             "id":user_id,
