@@ -24,7 +24,10 @@ def test_backup_retention_is_class_scoped_and_never_prunes_migrations(tmp_path, 
 
     daily = [_archive(root, "daily", f"202611{day:02d}T020000Z", day) for day in (25, 26, 27)]
     weekly = [_archive(root, "weekly", f"202610{day:02d}T030000Z", day) for day in (4, 11, 18, 25, 26)]
-    monthly = [_archive(root, "monthly", f"2026{month:02d}01T040000Z", month) for month in range(1, 14)]
+    monthly = [
+        _archive(root, "monthly", f"2025{month:02d}01T040000Z", month)
+        for month in range(1, 13)
+    ] + [_archive(root, "monthly", "20260101T040000Z", 13)]
     migration_a = [_archive(root, "migration", f"20261128T05000{n}Z", n, "migration-001") for n in (1, 2)]
     migration_b = [_archive(root, "migration", "20261128T060000Z", 3, "migration-002")]
 
