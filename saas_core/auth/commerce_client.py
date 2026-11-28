@@ -60,3 +60,26 @@ def get_entitlements(user_id: UUID) -> dict[str, bool]:
     if not isinstance(flags, dict) or any(type(flags.get(key)) is not bool for key in expected):
         raise CommerceUnavailable("Commerce returned an invalid entitlement response")
     return {key: flags[key] for key in expected}
+
+
+def admin_financial_summary() -> dict[str, int]:
+    """Fetch the financial KPI projection from Commerce for the SaaS admin BFF."""
+    payload = _request("/internal/admin/summary")
+    summary = payload.get("summary")
+    fields = (
+        "active_subscriptions",
+        "pending_payment_orders",
+        "paid_orders_30d",
+        "gross_paid_toman_30d",
+        "pending_withdrawals",
+        "pending_referrals",
+    )
+    if not isinstance(summary, dict):
+        raise CommerceUnavailable("Commerce returned an invalid admin summary")
+    normalized: dict[str, int] = {}
+    for field in fields:
+        value = summary.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise CommerceUnavailable("Commerce returned invalid financial summary values")
+        normalized[field] = value
+    return normalized
