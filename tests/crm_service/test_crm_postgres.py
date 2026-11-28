@@ -23,7 +23,7 @@ def test_crm_postgres_schema_constraints_audit_and_immutable_interactions():
                 conn.execute("UPDATE crm_interactions SET summary='tampered' WHERE id=%s",(interaction,))
         audit_id=conn.execute("""INSERT INTO crm_audit_log(actor_user_id,action,target_type,target_id,metadata)
             VALUES(%s,'crm.test','customer',%s,'{"source":"integration"}'::jsonb)
-            RETURNING id""",(actor,str(customer))).fetchone()["id"]
+            RETURNING id""",(actor,str(customer))).fetchone()[0]
         with pytest.raises(psycopg.errors.RaiseException):
             with conn.transaction():
                 conn.execute("UPDATE crm_audit_log SET action='tampered' WHERE id=%s",(audit_id,))
