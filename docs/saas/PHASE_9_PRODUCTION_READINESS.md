@@ -38,6 +38,18 @@ The current integration branch contains the following code-level safeguards:
 
 **CI status for a change is determined only by the latest Actions runs on the exact PR head SHA.** A workflow being present, queued or cancelled is not a passing result. Do not merge or promote while any required workflow is pending or red.
 
+## Distributed request limiting and WAF
+
+The six public SaaS APIs now install the shared `shared_security.rate_limit` middleware: Identity, Commerce, CRM, Analytics, Notification and the SaaS BFF. Counters are atomically incremented by a Redis Lua script, so separate Uvicorn workers and replicas of the same service share the same budget. Key namespaces are service-scoped (`tloomberg:rate:v1:<service>:<bucket>:<HMAC(client-IP)>`); the client IP is HMACed and is not stored in plaintext.
+
+Production requires a managed TLS Redis endpoint (`rediss://`), a distinct ACL username/password for each service, and a distinct 32+ character HMAC secret per service. Each ACL should be limited to that service's key prefix and only the required `PING`, `EVAL`, `INCR`, `PEXPIRE` and `PTTL` commands. Compose does not provision Redis; use the protected secret manager to populate the six `*_RATE_LIMIT_REDIS_URL` and `*_RATE_LIMIT_HMAC_SECRET` values. Percent-encode reserved characters in ACL credentials before placing them in a URL.
+
+Uvicorn trusts forwarded headers only from Caddy's fixed Compose address `172.31.240.10`; the application limiter uses the ASGI client address and never parses a user-supplied `X-Forwarded-For` header itself. Readiness pings Redis; a Redis outage or absent Production configuration fails closed with 503. The application does not silently downgrade to process-local counters. Sensitive Identity actions have tighter limits than general API traffic; payment/Wallet writes, Support, Analytics ingestion, Notification and SaaS admin routes have independent service budgets. Health and authenticated internal service contracts are excluded from public-client budgets.
+
+The dedicated CI Redis job uses a real Redis server and verifies atomic counters across two independent API instances, service namespace isolation, OTP-specific limits, spoofed forwarded-header resistance, readiness checks and 503 behavior during Redis failure. This proves application behavior against the CI Redis instance, not availability or ACL correctness of the production managed Redis cluster.
+
+**WAF remains a separate external release gate.** Neither Caddy's TLS/security headers nor Redis request budgets are a web application firewall. The target hosting/edge provider must enforce managed WAF/bot rules, origin lockdown, bypass protection and the approved policy. Attach externally observed policy and bypass-test evidence to `web_application_firewall_and_origin_lockdown`; do not mark it verified because the application limiter tests pass.
+
 ## Mandatory production evidence
 
 The machine-readable starter register is docs/saas/PRODUCTION_RELEASE_EVIDENCE_TEMPLATE.json. All entries start as blocked. Before Production Compose can start, each entry must be changed to verified with a named accountable owner, an evidence reference, a UTC verification timestamp and a future expiry timestamp.
@@ -51,7 +63,8 @@ The machine-readable starter register is docs/saas/PRODUCTION_RELEASE_EVIDENCE_T
 | SMS provider sandbox and delivery | Current merchant/account contract, approved sender, API credential, provider sandbox evidence, callback/retry handling and controlled handset delivery verification |
 | Payment provider sandbox and callbacks | Official current SnapPay/DigiPay integration packs, merchant credentials, signature verification, idempotent callback handling, refunds and reconciliation tests |
 | Bank payout sandbox and reconciliation | Bank/PSP payout contract, protected bank credentials, idempotency, approval controls, failed/reversed payout handling and reconciled sandbox evidence |
-| WAF and distributed rate limits | Actual edge WAF rules, bot/abuse protections and rate limits shared across replicas/instances; origin lockdown and bypass tests |
+| Web application firewall and origin lockdown | Actual edge WAF rules, bot/abuse protections, origin lockdown and documented bypass tests |
+| Distributed rate-limit backend | Managed TLS Redis, separate ACL user/key namespace per service, cross-replica counter test and fail-closed outage behavior |
 | Independent penetration test | Dated report from an independent qualified tester, severity classification, remediation evidence and retest of critical/high findings |
 | Monitoring, alert delivery and on-call | Prometheus targets, Alertmanager receiver, a real delivered/acknowledged alert, host/database/provider telemetry, named on-call owner and escalation/incident exercise |
 | Encrypted off-site backup and restore | External object storage, immutable retention, encryption/key custody, remote readback, isolated full restore, measured RPO/RTO and payment/wallet reconciliation |
@@ -62,7 +75,7 @@ Do not put passwords, access tokens, private keys, OTPs, bank credentials or raw
 
 ## Production Compose enforcement
 
-docker-compose.saas.production.yml requires SAAS_RELEASE_EVIDENCE_FILE and mounts that file read-only into saas-release-gate. The gate validates all 13 entries and fails non-zero if any is missing, stale, unowned, a placeholder or not marked verified. All service migration jobs depend on successful gate completion, so an incomplete evidence register stops the startup chain before schema migrations or app services run.
+docker-compose.saas.production.yml requires SAAS_RELEASE_EVIDENCE_FILE and mounts that file read-only into saas-release-gate. The gate validates all 14 entries and fails non-zero if any is missing, stale, unowned, a placeholder or not marked verified. All service migration jobs depend on successful gate completion, so an incomplete evidence register stops the startup chain before schema migrations or app services run.
 
 Before deploying, provision the evidence JSON on the host through the approved release process. It is a controlled release record, not a substitute for the underlying infrastructure and provider tests. The checked-in template is deliberately blocked and must not be copied unchanged as a production approval.
 

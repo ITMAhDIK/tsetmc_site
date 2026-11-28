@@ -57,14 +57,6 @@
       "expires_at": null,
       "description": "Bank payout sandbox, approval and reconciliation flow."
     },
-    "waf_and_distributed_rate_limits": {
-      "status": "blocked",
-      "owner": null,
-      "evidence_ref": null,
-      "verified_at": null,
-      "expires_at": null,
-      "description": "Deployed WAF and cross-instance rate-limit policy plus bypass tests."
-    },
     "independent_penetration_test": {
       "status": "blocked",
       "owner": null,
@@ -104,6 +96,22 @@
       "verified_at": null,
       "expires_at": null,
       "description": "Entity/jurisdiction-specific legal and privacy review approval."
+    },
+    "web_application_firewall_and_origin_lockdown": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Selected edge WAF/bot protections, origin lockdown, bypass test and external policy proof."
+    },
+    "distributed_rate_limit_redis_acl_and_replica_tests": {
+      "status": "blocked",
+      "owner": null,
+      "evidence_ref": null,
+      "verified_at": null,
+      "expires_at": null,
+      "description": "Managed TLS Redis with separate service ACL users/key prefixes, successful replica counter tests and fail-closed behavior."
     }
   }
 }

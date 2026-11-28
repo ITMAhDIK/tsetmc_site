@@ -45,7 +45,7 @@ These are code/CI assertions. Run the required workflows on the exact candidate 
 
 ## Production operating controls
 
-Before production, each service requires an approved image digest, own production database, migration and least-privilege runtime role, protected secrets and rotation path, readiness checks, logs/metrics and a recovery plan. The edge needs public DNS, verified TLS, WAF/bot controls, origin lockdown and rate limiting shared across all running instances.
+Before production, each service requires an approved image digest, own production database, migration and least-privilege runtime role, protected secrets and rotation path, readiness checks, logs/metrics and a recovery plan. The edge needs public DNS, verified TLS, managed WAF/bot controls and origin lockdown. Each SaaS API now uses a Redis-backed distributed limiter with a separate ACL/key namespace and HMAC secret; readiness fails closed if its managed TLS Redis backend is unavailable.
 
 The SaaS production Compose uses a mandatory release-evidence gate before any service migration. The evidence register covers DNS/TLS, hosting/firewall, database identities/roles, secrets, SMS, payment, bank payout, WAF/distributed limits, independent penetration testing, monitoring/on-call, encrypted off-site backup/restore, real staging load/DR and privacy/legal review. Missing or expired evidence stops startup.
 

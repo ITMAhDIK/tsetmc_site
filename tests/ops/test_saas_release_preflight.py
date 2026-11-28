@@ -44,7 +44,7 @@ def test_release_preflight_rejects_each_missing_gate(missing):
 
 def test_release_preflight_rejects_unverified_or_placeholder_evidence():
     document = evidence_document()
-    document["gates"]["waf_and_distributed_rate_limits"]["status"] = "pending"
+    document["gates"]["web_application_firewall_and_origin_lockdown"]["status"] = "pending"
     document["gates"]["independent_penetration_test"]["owner"] = "TBD"
     with pytest.raises(ReleaseGateError):
         validate_evidence(document)
@@ -86,3 +86,16 @@ def test_release_gate_file_must_be_private_regular_and_non_symlink(tmp_path):
     path.chmod(0o644)
     with pytest.raises(ReleaseGateError, match="world-accessible"):
         _read_evidence_file(path)
+
+
+
+def test_release_preflight_requires_distributed_redis_evidence_separately_from_waf():
+    document = evidence_document()
+    del document["gates"]["distributed_rate_limit_redis_acl_and_replica_tests"]
+    with pytest.raises(ReleaseGateError, match="distributed_rate_limit_redis_acl_and_replica_tests"):
+        validate_evidence(document)
+
+    document = evidence_document()
+    del document["gates"]["web_application_firewall_and_origin_lockdown"]
+    with pytest.raises(ReleaseGateError, match="web_application_firewall_and_origin_lockdown"):
+        validate_evidence(document)
