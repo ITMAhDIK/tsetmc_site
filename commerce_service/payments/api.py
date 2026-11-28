@@ -89,9 +89,8 @@ def checkout(
                 failure_code=type(exc).__name__,
                 failure_message="Gateway initiation failed",
             )
-            # mark_attempt_failed commits its transaction; this explicit
-            # commit also closes any transaction left by a failed adapter call.
-            conn.commit()
+            # mark_attempt_failed commits its own transaction, so the
+            # failure record survives the HTTP error response.
             raise
         return {
             "checkout_url": started.redirect_url,
