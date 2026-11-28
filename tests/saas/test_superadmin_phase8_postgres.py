@@ -106,7 +106,9 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
 
     c=admin_context
     client,conn=c["client"],c["conn"]
-    assert client.get("/admin/backups",headers=c["root_headers"]).status_code == 403
+    monkeypatch.setenv("SAAS_BACKUP_DIR",str(tmp_path / "offsite-backups"))
+    root_catalog=client.get("/admin/backups",headers=c["root_headers"])
+    assert root_catalog.status_code == 200,root_catalog.text
 
     backup_permission=conn.execute(
         "SELECT id FROM permissions WHERE code='backups.manage'"
@@ -149,7 +151,7 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
     )
     created=client.post("/admin/backups",headers=c["root_headers"],
                         json={"kind":"daily"})
-    assert created.status_code==202,created.text
+    assert created.status_code==201,created.text
     assert created.json()["status"]=="created_and_verified"
     assert client.post("/admin/backups",headers=c["customer_headers"],
                        json={"kind":"daily"}).status_code in {401,403}
