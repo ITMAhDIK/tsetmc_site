@@ -117,6 +117,8 @@ jobs:
             tests/saas/test_crm_phase10.py \
             tests/saas/test_crm_phase10_postgres.py \
             tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
+      - name: Run Phases 2–4 Identity, Account and Commerce integration
+        run: python -m pytest -q tests/architecture/test_phase_2_3_4_integration.py
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
 
