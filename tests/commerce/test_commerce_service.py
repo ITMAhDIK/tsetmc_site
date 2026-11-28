@@ -609,11 +609,16 @@ def test_commerce_admin_wallet_adjustment_is_idempotent_audited_and_respects_res
 ):
     _make_superadmin(monkeypatch)
     target = uuid4()
-    db.execute(
-        "INSERT INTO users(id,status) VALUES(%s,'active')",
-        (target,),
+    from commerce_service import identity as identity_module
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(
+        identity_module,
+        "get_identity_user_projection",
+        lambda user_id: {
+            "id": user_id, "status": "active", "phone_e164": "+989121234500",
+            "phone_verified_at": now, "created_at": now, "updated_at": now,
+        },
     )
-    db.execute("INSERT INTO wallet_accounts(user_id) VALUES(%s)", (target,))
     from commerce_service.wallet.wallet_repository import post_ledger_entry
     post_ledger_entry(
         db, user_id=target, bucket="cash", entry_type="topup",
