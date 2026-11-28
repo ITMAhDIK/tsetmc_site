@@ -641,6 +641,7 @@ def list_backup_catalog():
                 created = datetime.strptime(match.group(2), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
                 catalog[kind].append({
                     "id": archive.name,
+                    "migration_id": archive.parent.name if kind == "migration" else None,
                     "created_at": created.isoformat(),
                     "size_bytes": stat.st_size,
                     "integrity": integrity,
