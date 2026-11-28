@@ -811,6 +811,125 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
         )
 
 
+def delete_migration_backup(conn, *, actor_id: UUID, migration_id: str, confirmed: bool):
+    """Explicitly delete one migration snapshot after the operator confirms Migration approval."""
+    import re
+    from pathlib import Path
+    import subprocess
+
+    migration_id = (migration_id or "").strip()
+    if not confirmed:
+        raise ValueError("explicit migration approval confirmation is required")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,79}", migration_id):
+        raise ValueError("invalid migration_id")
+
+    root = _backup_dirs()["migration"]
+    if root.is_symlink() or not root.is_dir():
+        raise RuntimeError("migration backup storage is unavailable")
+    target = root / migration_id
+    if target.is_symlink() or not target.is_dir() or target.resolve().parent != root.resolve():
+        raise ValueError("migration backup was not found")
+
+    pattern = re.compile(
+        rf"^tloomberg-saas-migration-\d{{8}}T\d{{6}}Z-\d+\.dump\.age$"
+    )
+    archives = []
+    for archive in target.iterdir():
+        if archive.is_symlink() or archive.parent.is_symlink():
+            raise RuntimeError("migration snapshot contains an unsafe symlink")
+        if archive.is_file() and pattern.fullmatch(archive.name):
+            checksum = Path(str(archive) + ".sha256")
+            if checksum.is_symlink() or not checksum.is_file():
+                raise RuntimeError("migration snapshot checksum is missing or unsafe")
+            archives.append((archive, checksum))
+        elif archive.is_file():
+            raise RuntimeError("migration snapshot contains an unexpected file")
+    if not archives:
+        raise ValueError("migration snapshot has no verified archive")
+
+    remote_script_value = __import__("os").environ.get("SAAS_OFFSITE_BACKUP_SCRIPT", "").strip()
+    remote_script = (
+        Path(remote_script_value).expanduser().resolve()
+        if remote_script_value
+        else Path(__file__).resolve().parents[2] / "scripts" / "saas_offsite_backup.sh"
+    )
+    if not remote_script.is_file():
+        raise RuntimeError("off-site backup script is unavailable")
+    env = __import__("os").environ.copy()
+    remote_root = env.get("SAAS_BACKUP_REMOTE", "").rstrip("/")
+    if not remote_root or ":" not in remote_root:
+        raise RuntimeError("off-site remote is not configured")
+    remote_dir = f"{remote_root}/migration/{migration_id}"
+
+    # Serialize deletion against every backup operation using the shared lock.
+    lock_path = Path(env.get("SAAS_BACKUP_LOCK_PATH", "/tmp/tloomberg-saas-backup.lock"))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    import fcntl
+    with lock_path.open("a+") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("another backup operation is already running") from exc
+
+        import hashlib
+        for archive, checksum in archives:
+            # Validate local encryption envelope and checksum before deleting a
+            # remote counterpart. The restore-capable copy must exist remotely.
+            with archive.open("rb") as stream:
+                if stream.read(21) != b"age-encryption.org/v1":
+                    raise RuntimeError("migration archive age header is invalid")
+            expected = checksum.read_text(encoding="ascii").strip()
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest != expected:
+                raise RuntimeError("migration archive checksum is invalid")
+
+            remote_archive = f"{remote_dir}/{archive.name}"
+            remote_checksum = f"{remote_archive}.sha256"
+            try:
+                remote_digest = subprocess.run(
+                    ["rclone", "cat", remote_archive],
+                    env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, timeout=120, check=True,
+                ).stdout
+                remote_sidecar = subprocess.run(
+                    ["rclone", "cat", remote_checksum],
+                    env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, timeout=120, check=True,
+                ).stdout.decode("ascii").strip()
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                raise RuntimeError("migration backup is not verifiably present off-site") from exc
+            if hashlib.sha256(remote_digest).hexdigest() != expected or remote_sidecar != expected:
+                raise RuntimeError("off-site migration snapshot failed checksum verification")
+
+        # All remote snapshots are verified before any remote/local delete occurs.
+        for archive, checksum in archives:
+            for remote_path in (f"{remote_dir}/{archive.name}.sha256", f"{remote_dir}/{archive.name}"):
+                try:
+                    subprocess.run(
+                        ["rclone", "deletefile", remote_path],
+                        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, timeout=120, check=True,
+                    )
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                    raise RuntimeError("off-site migration snapshot deletion failed") from exc
+
+        for archive, checksum in archives:
+            archive.unlink()
+            checksum.unlink()
+        target.rmdir()
+
+    with conn.transaction():
+        _audit(
+            conn,
+            actor_id=actor_id,
+            action="superadmin.backup.migration_delete_after_approval",
+            target_type="backup",
+            target_id=f"migration:{migration_id}",
+            after={"migration_id": migration_id, "deleted_archives": len(archives), "confirmed": True},
+        )
+    return {"migration_id": migration_id, "status": "deleted_after_explicit_approval"}
+
+
 def prune_backup_catalog():
     """Prune daily/weekly/monthly classes only; never delete migration archives."""
     import re
