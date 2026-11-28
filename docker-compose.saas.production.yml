@@ -59,6 +59,9 @@ services:
       - "8000"
       - --workers
       - ${IDENTITY_WEB_WORKERS:-2}
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - 172.31.240.10
     environment:
       APP_ENV: production
       IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:?Set a separate low-privilege Identity database URL}
@@ -77,6 +80,8 @@ services:
       IDENTITY_DB_POOL_MIN: ${IDENTITY_DB_POOL_MIN:-1}
       IDENTITY_DB_POOL_MAX: ${IDENTITY_DB_POOL_MAX:-8}
       IDENTITY_DB_POOL_TIMEOUT_SECONDS: ${IDENTITY_DB_POOL_TIMEOUT_SECONDS:-5}
+      IDENTITY_RATE_LIMIT_REDIS_URL: ${IDENTITY_RATE_LIMIT_REDIS_URL:?Set the Identity Redis ACL URL using rediss}
+      IDENTITY_RATE_LIMIT_HMAC_SECRET: ${IDENTITY_RATE_LIMIT_HMAC_SECRET:?Set the Identity rate-limit HMAC secret}
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
@@ -162,6 +167,8 @@ services:
       COMMERCE_DB_POOL_MIN: ${COMMERCE_DB_POOL_MIN:-1}
       COMMERCE_DB_POOL_MAX: ${COMMERCE_DB_POOL_MAX:-8}
       COMMERCE_DB_POOL_TIMEOUT_SECONDS: ${COMMERCE_DB_POOL_TIMEOUT_SECONDS:-5}
+      COMMERCE_RATE_LIMIT_REDIS_URL: ${COMMERCE_RATE_LIMIT_REDIS_URL:?Set the Commerce Redis ACL URL using rediss}
+      COMMERCE_RATE_LIMIT_HMAC_SECRET: ${COMMERCE_RATE_LIMIT_HMAC_SECRET:?Set the Commerce rate-limit HMAC secret}
       COMMERCE_PAYMENT_CALLBACK_URL: ${COMMERCE_PAYMENT_CALLBACK_URL:-}
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the Identity private service token}
@@ -256,6 +263,8 @@ services:
       ANALYTICS_DB_POOL_MIN: ${ANALYTICS_DB_POOL_MIN:-1}
       ANALYTICS_DB_POOL_MAX: ${ANALYTICS_DB_POOL_MAX:-8}
       ANALYTICS_DB_POOL_TIMEOUT_SECONDS: ${ANALYTICS_DB_POOL_TIMEOUT_SECONDS:-5}
+      ANALYTICS_RATE_LIMIT_REDIS_URL: ${ANALYTICS_RATE_LIMIT_REDIS_URL:?Set the Analytics Redis ACL URL using rediss}
+      ANALYTICS_RATE_LIMIT_HMAC_SECRET: ${ANALYTICS_RATE_LIMIT_HMAC_SECRET:?Set the Analytics rate-limit HMAC secret}
       ANALYTICS_EVENTS_PER_MINUTE: ${ANALYTICS_EVENTS_PER_MINUTE:-600}
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the Identity private service token}
@@ -388,6 +397,8 @@ services:
       SAAS_DB_POOL_MIN: ${SAAS_DB_POOL_MIN:-1}
       SAAS_DB_POOL_MAX: ${SAAS_DB_POOL_MAX:-8}
       SAAS_DB_POOL_TIMEOUT_SECONDS: ${SAAS_DB_POOL_TIMEOUT_SECONDS:-5}
+      SAAS_RATE_LIMIT_REDIS_URL: ${SAAS_RATE_LIMIT_REDIS_URL:?Set the SaaS Redis ACL URL using rediss}
+      SAAS_RATE_LIMIT_HMAC_SECRET: ${SAAS_RATE_LIMIT_HMAC_SECRET:?Set the SaaS rate-limit HMAC secret}
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the Identity private service token}
       COMMERCE_SERVICE_URL: http://commerce-api:8000
@@ -717,7 +728,18 @@ services:
 
   crm-api:
     image: ${CRM_API_IMAGE:?Set an immutable CRM API image reference}
-    command: ["uvicorn","crm_service.api:app","--host","0.0.0.0","--port","8000","--workers","${CRM_WEB_WORKERS:-2}"]
+    command:
+      - uvicorn
+      - crm_service.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - ${CRM_WEB_WORKERS:-2}
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - 172.31.240.10
     environment:
       APP_ENV: production
       CRM_DATABASE_URL: ${CRM_DATABASE_URL:?Set separate CRM runtime database URL}
@@ -728,6 +750,8 @@ services:
       CRM_DB_POOL_MIN: ${CRM_DB_POOL_MIN:-1}
       CRM_DB_POOL_MAX: ${CRM_DB_POOL_MAX:-8}
       CRM_DB_POOL_TIMEOUT_SECONDS: ${CRM_DB_POOL_TIMEOUT_SECONDS:-5}
+      CRM_RATE_LIMIT_REDIS_URL: ${CRM_RATE_LIMIT_REDIS_URL:?Set the CRM Redis ACL URL using rediss}
+      CRM_RATE_LIMIT_HMAC_SECRET: ${CRM_RATE_LIMIT_HMAC_SECRET:?Set the CRM rate-limit HMAC secret}
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set private Identity service token}
     depends_on:
@@ -784,7 +808,18 @@ services:
 
   notification-api:
     image: ${NOTIFICATION_API_IMAGE:?Set immutable Notification API image reference}
-    command: ["uvicorn","notification_service.api:app","--host","0.0.0.0","--port","8000","--workers","${NOTIFICATION_WEB_WORKERS:-2}"]
+    command:
+      - uvicorn
+      - notification_service.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - ${NOTIFICATION_WEB_WORKERS:-2}
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - 172.31.240.10
     environment:
       APP_ENV: production
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?Set separate Notification runtime database URL}
@@ -799,6 +834,8 @@ services:
       NOTIFICATION_DB_POOL_MIN: ${NOTIFICATION_DB_POOL_MIN:-1}
       NOTIFICATION_DB_POOL_MAX: ${NOTIFICATION_DB_POOL_MAX:-8}
       NOTIFICATION_DB_POOL_TIMEOUT_SECONDS: ${NOTIFICATION_DB_POOL_TIMEOUT_SECONDS:-5}
+      NOTIFICATION_RATE_LIMIT_REDIS_URL: ${NOTIFICATION_RATE_LIMIT_REDIS_URL:?Set the Notification Redis ACL URL using rediss}
+      NOTIFICATION_RATE_LIMIT_HMAC_SECRET: ${NOTIFICATION_RATE_LIMIT_HMAC_SECRET:?Set the Notification rate-limit HMAC secret}
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set private Identity service token}
     depends_on:
