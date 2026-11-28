@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
+from shared_security.rate_limit import install_distributed_rate_limit
 
 from analytics_service.db import get_conn, lifespan_pool
 from analytics_service.identity import current_user
@@ -295,6 +296,7 @@ APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 TRUSTED_HOSTS = [v.strip() for v in os.getenv("ANALYTICS_TRUSTED_HOSTS", "").split(",") if v.strip()]
 ALLOWED_ORIGINS = [v.strip().rstrip("/") for v in os.getenv("ANALYTICS_ALLOWED_ORIGINS", "").split(",") if v.strip()]
 app = FastAPI(title="Tloomberg Analytics Service", version="1.0.0", lifespan=app_lifespan)
+install_distributed_rate_limit(app, service="analytics", url_env="ANALYTICS_RATE_LIMIT_REDIS_URL", secret_env="ANALYTICS_RATE_LIMIT_HMAC_SECRET")
 app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=64 * 1024)
 if TRUSTED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)

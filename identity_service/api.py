@@ -23,6 +23,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from shared_security.rate_limit import install_distributed_rate_limit
 
 from saas_core.auth.mfa import matching_counter, new_totp_secret, provisioning_uri
 from saas_core.auth.service import (
@@ -152,6 +153,7 @@ async def lifespan(_app: FastAPI):
         pool.close()
 
 app = FastAPI(title="Tloomberg Identity Service", version="1.0.0", lifespan=lifespan)
+install_distributed_rate_limit(app, service="identity", url_env="IDENTITY_RATE_LIMIT_REDIS_URL", secret_env="IDENTITY_RATE_LIMIT_HMAC_SECRET")
 if TRUSTED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)
 if ALLOWED_ORIGINS:

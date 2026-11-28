@@ -15,6 +15,7 @@ from commerce_service.db import get_conn, lifespan_pool
 from commerce_service.identity import current_user
 from commerce_service.payments.api import router as payments_router
 from commerce_service.wallet.api import router as wallet_router
+from shared_security.rate_limit import install_distributed_rate_limit
 
 
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
@@ -82,6 +83,7 @@ async def app_lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Tloomberg Subscription & Payment Service", version="1.0.0", lifespan=app_lifespan)
+install_distributed_rate_limit(app, service="commerce", url_env="COMMERCE_RATE_LIMIT_REDIS_URL", secret_env="COMMERCE_RATE_LIMIT_HMAC_SECRET")
 if TRUSTED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)
 if ALLOWED_ORIGINS:

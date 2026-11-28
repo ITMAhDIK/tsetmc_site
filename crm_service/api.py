@@ -12,6 +12,7 @@ from pydantic import BaseModel,Field
 from crm_service.db import get_conn,lifespan_pool
 from crm_service.identity import current_user
 from crm_service.security import _permission, _audit
+from shared_security.rate_limit import install_distributed_rate_limit
 
 APP_ENV=os.getenv("APP_ENV","development").lower()
 class Projection(BaseModel):
@@ -30,6 +31,7 @@ class FollowupStatus(BaseModel):
 async def lifespan(app):
     async with lifespan_pool(app): yield
 app=FastAPI(title="Tloomberg CRM Service",version="1.0.0",lifespan=lifespan)
+install_distributed_rate_limit(app,service="crm",url_env="CRM_RATE_LIMIT_REDIS_URL",secret_env="CRM_RATE_LIMIT_HMAC_SECRET")
 hosts=[x.strip() for x in os.getenv("CRM_TRUSTED_HOSTS","").split(",") if x.strip()]
 origins=[x.strip() for x in os.getenv("CRM_ALLOWED_ORIGINS","").split(",") if x.strip()]
 if hosts: app.add_middleware(TrustedHostMiddleware,allowed_hosts=hosts)

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg.conninfo import conninfo_to_dict
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, REGISTRY, generate_latest, multiprocess
+from shared_security.rate_limit import install_distributed_rate_limit
 
 from .mfa import matching_counter, new_totp_secret, provisioning_uri
 
@@ -219,6 +220,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Tloomberg SaaS API", version="0.8.0", lifespan=lifespan)
+install_distributed_rate_limit(app, service="saas", url_env="SAAS_RATE_LIMIT_REDIS_URL", secret_env="SAAS_RATE_LIMIT_HMAC_SECRET")
 bearer = HTTPBearer(auto_error=False)
 
 # Middleware is configured from explicit allow-lists before the application
