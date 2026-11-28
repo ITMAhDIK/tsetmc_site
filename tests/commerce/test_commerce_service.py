@@ -588,7 +588,7 @@ def test_commerce_owns_superadmin_financial_routes_and_requires_privileged_mfa(c
         "/admin/withdrawals", "/admin/withdrawals/{withdrawal_id}/review",
         "/admin/referrals", "/admin/commerce-audit-logs",
     } <= routes
-    assert "/admin/dashboard" not in routes
+    assert "/admin/dashboard" in routes
 
     from commerce_service import identity as identity_module
     denied_principal = {
