@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from crm_service.db import get_conn
 from crm_service.identity import current_user, user_has_staff_role
-from crm_service.api import _permission, _audit
+from crm_service.security import _permission, _audit
 
 router = APIRouter(prefix="/support", tags=["support"])
 MAX_TICKETS_PER_DAY = 10
@@ -133,9 +133,12 @@ def my_tickets(
 
 @router.post("/tickets", status_code=201)
 def open_ticket(body: CreateTicketBody, user=Depends(current_user), conn=Depends(get_conn)):
-    subject = _clean(body.subject, "subject", 3, 180)
-    message = _clean(body.message, "message", 2, 10000)
-    category = _clean(body.category, "category", 2, 40) if body.category is not None else None
+    try:
+        subject = _clean(body.subject, "subject", 3, 180)
+        message = _clean(body.message, "message", 2, 10000)
+        category = _clean(body.category, "category", 2, 40) if body.category is not None else None
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from None
     with conn.transaction():
         # A per-user transaction-scoped advisory lock works even though CRM
         # intentionally has no local Identity users table.
@@ -344,8 +347,11 @@ def manage_faq(user=Depends(current_user), conn=Depends(get_conn)):
 def create_faq(body: FAQCreateBody, user=Depends(current_user), conn=Depends(get_conn)):
     _permission(user, "faq.manage")
     slug = body.slug.strip().lower()
-    question = _clean(body.question, "question", 3, 300)
-    answer = _clean(body.answer, "answer", 2, 20000)
+    try:
+        question = _clean(body.question, "question", 3, 300)
+        answer = _clean(body.answer, "answer", 2, 20000)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from None
     try:
         row = conn.execute(
             """INSERT INTO crm_support_faq_articles(slug,question,answer,sort_order,published)
