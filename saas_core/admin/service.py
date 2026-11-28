@@ -607,6 +607,7 @@ def list_backup_catalog():
     import hashlib
     import re
     from datetime import datetime, timezone
+    from pathlib import Path
 
     dirs = _backup_dirs()
     pattern = re.compile(
