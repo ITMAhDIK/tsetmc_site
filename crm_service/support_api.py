@@ -6,6 +6,7 @@ introspection and staff-role validation; there are no cross-database joins.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -348,6 +349,8 @@ def manage_faq(user=Depends(current_user), conn=Depends(get_conn)):
 def create_faq(body: FAQCreateBody, user=Depends(current_user), conn=Depends(get_conn)):
     _permission(user, "faq.manage")
     slug = body.slug.strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]{2,120}", slug):
+        raise HTTPException(422, detail="slug must contain only lowercase letters, digits and hyphens")
     try:
         question = _clean(body.question, "question", 3, 300)
         answer = _clean(body.answer, "answer", 2, 20000)
@@ -381,7 +384,10 @@ def update_faq(article_id: UUID, body: FAQUpdateBody, user=Depends(current_user)
         if value is None:
             raise HTTPException(422, detail=f"{key} cannot be null")
         if key == "slug":
-            normalized[key] = value.strip().lower()
+            slug = value.strip().lower()
+            if not re.fullmatch(r"[a-z0-9-]{2,120}", slug):
+                raise HTTPException(422, detail="slug must contain only lowercase letters, digits and hyphens")
+            normalized[key] = slug
         elif key in {"question", "answer"}:
             normalized[key] = _clean(value, key, 3 if key == "question" else 2,
                                      300 if key == "question" else 20000)
