@@ -1,0 +1,11 @@
+# Redis 7 ACL example for the six independent SaaS API rate limiters.
+# Replace each placeholder using the managed Redis secret manager.
+# Configure TLS and private networking at the Redis provider; application clients use rediss://.
+# Keep the per-user key pattern and command allow-list exactly scoped.
+user default off
+user identity_rate_limiter on >REPLACE_WITH_IDENTITY_PASSWORD ~tloomberg:rate:v1:identity:* +ping +eval +incr +pexpire +pttl
+user commerce_rate_limiter on >REPLACE_WITH_COMMERCE_PASSWORD ~tloomberg:rate:v1:commerce:* +ping +eval +incr +pexpire +pttl
+user crm_rate_limiter on >REPLACE_WITH_CRM_PASSWORD ~tloomberg:rate:v1:crm:* +ping +eval +incr +pexpire +pttl
+user analytics_rate_limiter on >REPLACE_WITH_ANALYTICS_PASSWORD ~tloomberg:rate:v1:analytics:* +ping +eval +incr +pexpire +pttl
+user notification_rate_limiter on >REPLACE_WITH_NOTIFICATION_PASSWORD ~tloomberg:rate:v1:notification:* +ping +eval +incr +pexpire +pttl
+user saas_rate_limiter on >REPLACE_WITH_SAAS_PASSWORD ~tloomberg:rate:v1:saas:* +ping +eval +incr +pexpire +pttl

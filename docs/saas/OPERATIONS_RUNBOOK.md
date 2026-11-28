@@ -94,6 +94,8 @@ The six public SaaS APIs now use the shared Redis-backed distributed limiter. Pr
 
 Identity's OTP flow also enforces a separate per-phone ceiling in the Identity PostgreSQL transaction: an advisory lock serializes requests for the same normalized phone and at most three OTP challenges are inserted per phone in a rolling 15-minute window. Each challenge separately permits at most five verification attempts. The Redis layer is IP-based and shared across replicas; it does not replace these phone/challenge controls.
 
+For managed Redis ACL provisioning, start with `ops/redis/rate-limit-users.acl.example`. Create six distinct ACL identities and passwords, each restricted to exactly its own `tloomberg:rate:v1:<service>:*` key pattern and the `PING`, `EVAL`, `INCR`, `PEXPIRE`, and `PTTL` commands. Do not use the default Redis user or share one ACL credential between services. The checked-in ACL file contains placeholders only; replace them in your Redis secret-management process, never commit the resolved file. The Redis CI integration also creates an ACL user at runtime and verifies that an Identity credential cannot write Commerce keys or use unrelated commands.
+
 The managed WAF is still not provisioned by this Compose stack. The production operator must configure the selected edge WAF, bot/abuse rules and origin lockdown, then attach external policy and bypass-test evidence separately from the Redis limiter evidence. Actual provider onboarding, live SMS/payment/bank callbacks, independent penetration testing, host/database exporters, multi-database off-site backups, real staging load/soak/DR and legal/privacy review remain external release gates.
 
 ### Deployment and rollback procedure

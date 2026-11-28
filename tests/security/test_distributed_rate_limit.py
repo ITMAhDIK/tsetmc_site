@@ -196,3 +196,35 @@ def test_production_requires_tls_redis_and_service_acl_credentials(monkeypatch):
         secret_env="RATE_LIMIT_HMAC_SECRET",
     )
     assert limiter is not None
+
+
+def test_redis_acl_user_is_confined_to_its_own_service_key_prefix():
+    admin = _redis_client()
+    username = "identity_rate_limit_test"
+    password = "test-acl-password-with-sufficient-length"
+    prefix = "tloomberg:rate:v1:identity:*"
+    admin.execute_command(
+        "ACL", "SETUSER", username, "on", f">{password}", f"~{prefix}",
+        "+ping", "+eval", "+incr", "+pexpire", "+pttl",
+    )
+    restricted = redis.Redis(
+        host=admin.connection_pool.connection_kwargs.get("host", "127.0.0.1"),
+        port=admin.connection_pool.connection_kwargs.get("port", 6379),
+        db=admin.connection_pool.connection_kwargs.get("db", 0),
+        username=username,
+        password=password,
+        decode_responses=True,
+    )
+    try:
+        identity = _limiter(restricted, "identity")
+        allowed = identity.consume("198.51.100.8", "/auth/phone/request", "POST")
+        assert allowed.allowed is True
+
+        commerce = _limiter(restricted, "commerce")
+        with pytest.raises(redis.exceptions.NoPermissionError):
+            commerce.consume("198.51.100.8", "/payments/create", "POST")
+
+        with pytest.raises(redis.exceptions.NoPermissionError):
+            restricted.set("outside:namespace", "forbidden")
+    finally:
+        admin.execute_command("ACL", "DELUSER", username)
