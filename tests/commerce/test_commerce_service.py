@@ -578,10 +578,8 @@ def _make_superadmin(monkeypatch):
 def test_commerce_owns_superadmin_financial_routes_and_requires_privileged_mfa(client, db, monkeypatch):
     _make_superadmin(monkeypatch)
 
-    routes = {
-        route.path for route in client.app.routes
-        if getattr(route, "path", None)
-    }
+    from commerce_service.api import app
+    routes = set(app.openapi()["paths"])
     assert {
         "/admin/plans", "/admin/plans/{plan_id}",
         "/admin/subscriptions", "/admin/payments/orders",
