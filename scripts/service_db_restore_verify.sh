@@ -19,6 +19,13 @@ expected="$(tr -d '[:space:]' < "$backup_file.sha256")"; actual="$(sha256sum "$b
 [[ "$expected" =~ ^[a-fA-F0-9]{64}$ && "$actual" == "$expected" ]] || { printf 'Backup checksum verification failed.\n' >&2; exit 3; }
 [[ "$(head -c 21 -- "$backup_file" 2>/dev/null || true)" == "age-encryption.org/v1" ]] || { printf 'Archive does not have an age encryption header.\n' >&2; exit 4; }
 [[ -f "$age_identity" && ! -L "$age_identity" ]] || { printf 'Protected age private identity is missing or unsafe.\n' >&2; exit 4; }
+identity_mode="$(stat -c '%a' "$age_identity")"
+identity_permissions=$((8#$identity_mode))
+[[ "$(stat -c '%u' "$age_identity")" == "$(id -u)" ]] || { printf 'Age private identity must be owned by the restore process user.\n' >&2; exit 4; }
+if (( (identity_permissions & 0400) == 0 || (identity_permissions & 0077) != 0 )); then
+  printf 'Age private identity must be owner-readable and inaccessible to group/other users.\n' >&2
+  exit 4
+fi
 dsn_host=""
 if [[ "$restore_url" =~ ^postgres(ql)?://([^/@?]+@)?(\[[^]]+\]|[^:/?]+) ]]; then
   dsn_host="${BASH_REMATCH[3]}"; dsn_host="${dsn_host#[}"; dsn_host="${dsn_host%]}"

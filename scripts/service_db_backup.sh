@@ -15,7 +15,13 @@ for tool in psql pg_dump pg_restore sha256sum awk age; do command -v "$tool" >/d
 if [[ "$database_url" == *"password="* || "$database_url" =~ ^[[:alpha:]][[:alnum:]+.-]*://[^/]*:[^/@]*@ ]]; then
   printf 'Do not embed a database password in the DSN; use a protected PGPASSFILE.\n' >&2; exit 2
 fi
-mkdir -p -- "$backup_dir_value"; backup_dir="$(cd -- "$backup_dir_value" && pwd -P)"
+umask 077
+[[ ! -L "$backup_dir_value" ]] || { printf 'Backup directory must not be a symlink.\n' >&2; exit 2; }
+mkdir -p -- "$backup_dir_value"
+backup_dir="$(cd -- "$backup_dir_value" && pwd -P)"
+[[ -d "$backup_dir" && ! -L "$backup_dir" ]] || { printf 'Backup directory is not a regular directory.\n' >&2; exit 2; }
+[[ "$(stat -c '%u' "$backup_dir")" == "$(id -u)" ]] || { printf 'Backup directory must be owned by the backup process user.\n' >&2; exit 2; }
+chmod 700 "$backup_dir"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 if repo_root="$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null)"; then
   repo_root="$(cd -- "$repo_root" && pwd -P)"

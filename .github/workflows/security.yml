@@ -65,10 +65,11 @@ jobs:
           --health-retries 20
     env:
       PGPASSWORD: postgres
+      TMPDIR: ${{ runner.temp }}
       IDENTITY_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_identity_backup_test
       IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity_backup_test
       IDENTITY_BACKUP_DATABASE_URL: postgresql://identity_backup@127.0.0.1:5432/tloomberg_identity_backup_test
-      IDENTITY_BACKUP_DIR: /tmp/identity-backups
+      IDENTITY_BACKUP_DIR: ${{ runner.temp }}/identity-backups
       IDENTITY_RESTORE_VERIFY_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_identity_restore_verify
       IDENTITY_RESTORE_VERIFY_EXPECTED_DB_NAME: tloomberg_identity_restore_verify
       IDENTITY_PRODUCTION_DB_NAME: tloomberg_identity_backup_test
@@ -76,7 +77,7 @@ jobs:
       CRM_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_crm_backup_test
       CRM_EXPECTED_DATABASE_NAME: tloomberg_crm_backup_test
       CRM_BACKUP_DATABASE_URL: postgresql://crm_backup@127.0.0.1:5432/tloomberg_crm_backup_test
-      CRM_BACKUP_DIR: /tmp/crm-backups
+      CRM_BACKUP_DIR: ${{ runner.temp }}/crm-backups
       CRM_RESTORE_VERIFY_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_crm_restore_verify
       CRM_RESTORE_VERIFY_EXPECTED_DB_NAME: tloomberg_crm_restore_verify
       CRM_PRODUCTION_DB_NAME: tloomberg_crm_backup_test
@@ -84,7 +85,7 @@ jobs:
       NOTIFICATION_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_notification_backup_test
       NOTIFICATION_EXPECTED_DATABASE_NAME: tloomberg_notification_backup_test
       NOTIFICATION_BACKUP_DATABASE_URL: postgresql://notification_backup@127.0.0.1:5432/tloomberg_notification_backup_test
-      NOTIFICATION_BACKUP_DIR: /tmp/notification-backups
+      NOTIFICATION_BACKUP_DIR: ${{ runner.temp }}/notification-backups
       NOTIFICATION_RESTORE_VERIFY_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_notification_restore_verify
       NOTIFICATION_RESTORE_VERIFY_EXPECTED_DB_NAME: tloomberg_notification_restore_verify
       NOTIFICATION_PRODUCTION_DB_NAME: tloomberg_notification_backup_test
