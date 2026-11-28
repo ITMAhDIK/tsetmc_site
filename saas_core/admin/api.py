@@ -285,7 +285,7 @@ def referrals(status:str|None=None,limit:int=Query(default=50,ge=1,le=100),
 
 
 class BackupRequestBody(BaseModel):
-    kind: str = Field(pattern="^(daily|migration)$")
+    kind: str = Field(pattern="^(daily|weekly|monthly|migration)$")
     migration_id: str | None = Field(default=None, min_length=3, max_length=80)
 
 
