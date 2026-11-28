@@ -38,7 +38,21 @@ class RoleBody(BaseModel):
 @router.get("/dashboard")
 def dashboard(user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"users.read")
-    summary = dict(dashboard_summary(conn))
+    from saas_core.auth.identity_client import (
+        IdentityUnavailable, identity_enabled, user_summary,
+    )
+    if identity_enabled():
+        try:
+            summary = user_summary()
+        except IdentityUnavailable:
+            raise HTTPException(
+                status_code=503,
+                detail="Identity user summary is temporarily unavailable",
+            ) from None
+    else:
+        # Local development fallback only; production config requires Identity.
+        summary = dict(dashboard_summary(conn))
+
     from saas_core.auth.commerce_client import (
         CommerceUnavailable, admin_financial_summary, commerce_enabled,
     )
