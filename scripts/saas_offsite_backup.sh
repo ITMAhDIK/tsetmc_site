@@ -119,7 +119,7 @@ if [[ "$backup_kind" != "migration" ]]; then
   # Pin the just-verified backup at index 0, independent of clock/PID ordering.
   local_dir="$(cd -- "$(dirname -- "$backup_file")" && pwd -P)"
   mapfile -t local_listed < <(
-    find "$local_dir" -maxdepth 1 -type f -name "tloomberg-saas-$backup_kind-*.dump.age" -printf '%f\n' | sort -r
+    find "$local_dir" -maxdepth 1 -type f -name "tloomberg-saas-$backup_kind-*.dump.age" -printf '%f\n' | sort
   )
   local_archives=("$backup_name")
   for old in "${local_listed[@]}"; do
