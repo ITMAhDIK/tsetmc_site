@@ -49,10 +49,9 @@ def list_wallet_ledger(conn, user_id: UUID, *, limit: int = 50):
         return cur.fetchall()
 
 
-def post_ledger_entry(conn, *, user_id: UUID, bucket: str, entry_type: str,
-                      amount_toman: int, idempotency_key: str,
-                      reference_type: str | None = None, reference_id: UUID | None = None,
-                      description: str | None = None):
+def _validate_ledger_entry(*, bucket: str, entry_type: str, amount_toman: int,
+                           idempotency_key: str) -> None:
+    """Enforce the ledger's accounting semantics before touching PostgreSQL."""
     if bucket not in {"cash", "gift"}:
         raise ValueError("invalid wallet bucket")
     if entry_type not in {"topup","referral_reward","purchase_debit","withdrawal_debit",
@@ -60,8 +59,29 @@ def post_ledger_entry(conn, *, user_id: UUID, bucket: str, entry_type: str,
         raise ValueError("invalid ledger entry type")
     if isinstance(amount_toman, bool) or not isinstance(amount_toman, int) or amount_toman == 0:
         raise ValueError("ledger amount must be a non-zero integer Toman")
-    if not idempotency_key or len(idempotency_key) > 120:
+
+    positive_types = {"topup", "referral_reward", "refund", "admin_credit"}
+    negative_types = {"purchase_debit", "withdrawal_debit", "admin_debit"}
+    if entry_type in positive_types and amount_toman < 0:
+        raise ValueError(f"{entry_type} ledger entries must be positive")
+    if entry_type in negative_types and amount_toman > 0:
+        raise ValueError(f"{entry_type} ledger entries must be negative")
+    if entry_type == "referral_reward" and bucket != "gift":
+        raise ValueError("referral rewards must be credited to the gift bucket")
+    if entry_type in {"topup", "withdrawal_debit"} and bucket != "cash":
+        raise ValueError(f"{entry_type} ledger entries must use the cash bucket")
+    if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 120:
         raise ValueError("valid idempotency key is required")
+
+
+def post_ledger_entry(conn, *, user_id: UUID, bucket: str, entry_type: str,
+                      amount_toman: int, idempotency_key: str,
+                      reference_type: str | None = None, reference_id: UUID | None = None,
+                      description: str | None = None):
+    _validate_ledger_entry(
+        bucket=bucket, entry_type=entry_type, amount_toman=amount_toman,
+        idempotency_key=idempotency_key,
+    )
     with conn.cursor() as cur:
         cur.execute(
             """INSERT INTO wallet_ledger_entries
