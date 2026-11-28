@@ -31,8 +31,9 @@ from .repository import (
 )
 from .service import AuthenticationError, ConfigurationError, normalize_phone
 from .identity_client import (
-    IdentityUnavailable, IdentityUnauthorized, identity_enabled,
+    IdentityUnavailable, IdentityUnauthorized, IdentityRequestError, identity_enabled,
     introspect as identity_introspect, project_identity_user,
+    identity_mfa_status, identity_mfa_setup, identity_mfa_confirm, identity_mfa_verify,
 )
 
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
@@ -618,6 +619,17 @@ def _require_privileged_account(conn, user_id, principal=None):
         raise HTTPException(status_code=403, detail="privileged account required")
 
 
+def _proxy_identity_mfa(action, **kwargs):
+    try:
+        return action(**kwargs)
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the MFA request") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity MFA service is temporarily unavailable") from None
+
+
 def require_crm_mfa(user=Depends(current_user), conn=Depends(get_conn)):
     """Require an enrolled TOTP device and a recent verification for CRM staff."""
     if user.get("mfa_verified_at") is None:
@@ -659,6 +671,10 @@ def require_admin_mfa(user=Depends(current_user), conn=Depends(get_conn)):
 @app.get("/auth/mfa/status")
 def mfa_status(user=Depends(current_user), conn=Depends(get_conn)):
     _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_status, user_token=user.get("_identity_token", ""),
+        )
     with conn.cursor() as cur:
         cur.execute("SELECT enabled_at FROM user_admin_mfa WHERE user_id=%s", (user["id"],))
         row = cur.fetchone()
@@ -671,7 +687,11 @@ def mfa_status(user=Depends(current_user), conn=Depends(get_conn)):
 @app.post("/auth/mfa/setup")
 def mfa_setup(user=Depends(current_user), conn=Depends(get_conn)):
     """Create a one-time enrollment secret; never returns an existing enabled secret."""
-    _require_privileged_account(conn, user["id"])
+    _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_setup, user_token=user.get("_identity_token", ""),
+        )
     secret = new_totp_secret()
     cipher = _admin_mfa_cipher()
     encrypted = cipher.encrypt(secret.encode("ascii")).decode("ascii")
@@ -748,7 +768,11 @@ def _consume_mfa_counter(conn, user, code: str, secret: str, previous_counter):
 
 @app.post("/auth/mfa/confirm")
 def mfa_confirm(body: MfaCodeBody, user=Depends(current_user), conn=Depends(get_conn)):
-    _require_privileged_account(conn, user["id"])
+    _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_confirm, user_token=user.get("_identity_token", ""), code=body.code,
+        )
     with conn.transaction():
         secret, row = _load_pending_mfa_secret(conn, user["id"], require_enabled=False)
         _consume_mfa_counter(conn, user, body.code, secret, row["last_verified_counter"])
@@ -762,7 +786,11 @@ def mfa_confirm(body: MfaCodeBody, user=Depends(current_user), conn=Depends(get_
 
 @app.post("/auth/mfa/verify")
 def mfa_verify(body: MfaCodeBody, user=Depends(current_user), conn=Depends(get_conn)):
-    _require_privileged_account(conn, user["id"])
+    _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_verify, user_token=user.get("_identity_token", ""), code=body.code,
+        )
     with conn.transaction():
         secret, row = _load_pending_mfa_secret(conn, user["id"], require_enabled=True)
         _consume_mfa_counter(conn, user, body.code, secret, row["last_verified_counter"])
