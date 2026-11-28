@@ -31,6 +31,9 @@ def connect(url_env: str, name_env: str):
     if actual != expected:
         conn.close()
         raise RuntimeError(f"Refusing {url_env}: connected database {actual!r} differs from expected name")
+    # End the identity-check transaction so the subsequent source transaction
+    # can be marked READ ONLY before its first data statement.
+    conn.commit()
     return conn
 
 
