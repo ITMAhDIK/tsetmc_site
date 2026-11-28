@@ -56,6 +56,11 @@ def checkout(
         raise HTTPException(status_code=404, detail="order not found")
     try:
         gateway = get_gateway(body.provider)
+        # Fail before writing a payment attempt when no merchant adapter is
+        # configured. No provider call can have happened in this state, so the
+        # customer may safely choose the wallet instead.
+        if not getattr(gateway, "configured", False):
+            raise PaymentNotConfigured("payment provider is not configured")
         callback_url = os.environ.get("COMMERCE_PAYMENT_CALLBACK_URL", "").strip()
         if not callback_url.startswith("https://"):
             raise PaymentNotConfigured("COMMERCE_PAYMENT_CALLBACK_URL must be configured with HTTPS")
