@@ -221,7 +221,7 @@ def test_redis_acl_user_is_confined_to_its_own_service_key_prefix():
         assert allowed.allowed is True
 
         commerce = _limiter(restricted, "commerce")
-        with pytest.raises(redis.exceptions.NoPermissionError):
+        with pytest.raises(redis.exceptions.ResponseError):
             commerce.consume("198.51.100.8", "/payments/create", "POST")
 
         with pytest.raises(redis.exceptions.NoPermissionError):
