@@ -6,6 +6,7 @@ from commerce_service.payments.domain import (
 )
 from commerce_service.payments.gateways import get_gateway
 from commerce_service.domain.wallet import WalletBalances, spend_buckets, validate_withdrawal
+from commerce_service.wallet.wallet_repository import _validate_ledger_entry
 
 
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "1000"])
@@ -50,3 +51,49 @@ def test_wallet_purchase_cannot_spend_cash_reserved_for_withdrawal():
     assert remaining.reserved_cash_toman == 200000
     with pytest.raises(ValueError, match="insufficient spendable wallet balance"):
         spend_buckets(balances, 300001)
+
+
+@pytest.mark.parametrize(
+    "bucket,entry_type,amount",
+    [
+        ("cash", "topup", -100),
+        ("gift", "topup", 100),
+        ("cash", "referral_reward", 100),
+        ("gift", "referral_reward", -100),
+        ("cash", "purchase_debit", 100),
+        ("gift", "withdrawal_debit", -100),
+        ("gift", "admin_debit", 100),
+        ("cash", "refund", -100),
+    ],
+)
+def test_wallet_ledger_rejects_invalid_sign_and_bucket_combinations(bucket, entry_type, amount):
+    with pytest.raises(ValueError):
+        _validate_ledger_entry(
+            bucket=bucket,
+            entry_type=entry_type,
+            amount_toman=amount,
+            idempotency_key="wallet-validation-test",
+        )
+
+
+@pytest.mark.parametrize(
+    "bucket,entry_type,amount",
+    [
+        ("cash", "topup", 100),
+        ("gift", "referral_reward", 100),
+        ("cash", "purchase_debit", -100),
+        ("cash", "withdrawal_debit", -100),
+        ("gift", "refund", 100),
+        ("cash", "admin_credit", 100),
+        ("cash", "admin_debit", -100),
+        ("gift", "reversal", -100),
+        ("cash", "reversal", 100),
+    ],
+)
+def test_wallet_ledger_accepts_valid_accounting_combinations(bucket, entry_type, amount):
+    _validate_ledger_entry(
+        bucket=bucket,
+        entry_type=entry_type,
+        amount_toman=amount,
+        idempotency_key="wallet-validation-test",
+    )
