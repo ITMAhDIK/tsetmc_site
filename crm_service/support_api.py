@@ -46,7 +46,7 @@ class FAQCreateBody(StrictBody):
     slug: str = Field(min_length=2, max_length=120, pattern=r"^[a-zA-Z0-9-]+$")
     question: str = Field(min_length=3, max_length=300)
     answer: str = Field(min_length=2, max_length=20000)
-    sort_order: int = Field(default=0, ge=-10000, le=10000)
+    sort_order: int = Field(default=0, ge=-10000, le=10000, strict=True)
     published: bool = False
 
 
@@ -54,7 +54,7 @@ class FAQUpdateBody(StrictBody):
     slug: str | None = Field(default=None, min_length=2, max_length=120, pattern=r"^[a-zA-Z0-9-]+$")
     question: str | None = Field(default=None, min_length=3, max_length=300)
     answer: str | None = Field(default=None, min_length=2, max_length=20000)
-    sort_order: int | None = Field(default=None, ge=-10000, le=10000)
+    sort_order: int | None = Field(default=None, ge=-10000, le=10000, strict=True)
     published: bool | None = None
 
 
@@ -377,17 +377,23 @@ def update_faq(article_id: UUID, body: FAQUpdateBody, user=Depends(current_user)
         raise HTTPException(422, detail="provide supported FAQ fields")
     normalized = {}
     for key, value in changes.items():
-        if key == "slug" and value is not None:
+        if value is None:
+            raise HTTPException(422, detail=f"{key} cannot be null")
+        if key == "slug":
             normalized[key] = value.strip().lower()
-        elif key in {"question", "answer"} and value is not None:
+        elif key in {"question", "answer"}:
             normalized[key] = _clean(value, key, 3 if key == "question" else 2,
                                      300 if key == "question" else 20000)
         elif key == "published":
             if not isinstance(value, bool):
                 raise HTTPException(422, detail="published must be boolean")
             normalized[key] = value
-        else:
+        elif key == "sort_order":
+            if isinstance(value, bool) or not isinstance(value, int) or not -10000 <= value <= 10000:
+                raise HTTPException(422, detail="sort_order is out of range")
             normalized[key] = value
+        else:
+            raise HTTPException(422, detail="unsupported FAQ fields")
     allowed = {"slug", "question", "answer", "sort_order", "published"}
     if set(normalized) - allowed:
         raise HTTPException(422, detail="unsupported FAQ fields")
