@@ -294,6 +294,10 @@ def test_crm_projects_identity_user_on_authenticated_request(support_context, mo
 
     app = support_context["app"]
     client = support_context["client"]
+    # The CRM adapter validates its private Identity origin/token before
+    # making the HTTP introspection request, even when urlopen is stubbed.
+    monkeypatch.setenv("IDENTITY_SERVICE_URL", "http://identity.test")
+    monkeypatch.setenv("IDENTITY_SERVICE_TOKEN", "identity-test-service-token-" + "x" * 24)
     get_conn = __import__("crm_service.db", fromlist=["get_conn"]).get_conn
     previous_user = app.dependency_overrides.pop(current_user, None)
     projected_id = uuid4()
