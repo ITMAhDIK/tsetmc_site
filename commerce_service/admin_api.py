@@ -80,6 +80,30 @@ class WithdrawalReviewBody(StrictBody):
     note: str = Field(min_length=3, max_length=500)
 
 
+@router.get("/dashboard")
+def dashboard(user=Depends(current_user), conn=Depends(get_conn)):
+    """Compose cross-service user totals with Commerce-owned financial KPIs."""
+    _require(user, "users.read")
+    try:
+        identity_summary = identity_client.get_identity_user_summary()
+    except identity_client.IdentityUnavailable:
+        raise HTTPException(503, detail="Identity service is temporarily unavailable") from None
+    financial = conn.execute(
+        """SELECT
+             (SELECT count(*)::bigint FROM subscriptions
+               WHERE status='active' AND starts_at<=now() AND ends_at>now()) AS active_subscriptions,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status IN ('created','pending')) AS pending_payment_orders,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS paid_orders_30d,
+             (SELECT COALESCE(sum(amount_toman),0)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS gross_paid_toman_30d,
+             (SELECT count(*)::bigint FROM withdrawal_requests WHERE status='requested') AS pending_withdrawals,
+             (SELECT count(*)::bigint FROM referrals WHERE status='pending') AS pending_referrals"""
+    ).fetchone()
+    return {"summary": {**identity_summary, **financial}}
+
+
 @router.get("/plans")
 def list_plans(user=Depends(current_user), conn=Depends(get_conn)):
     _require(user, "subscriptions.manage")
