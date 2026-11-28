@@ -53,13 +53,14 @@ Build the API image from `Dockerfile.saas` in a controlled CI/release pipeline, 
 
 The production Compose template is `docker-compose.saas.production.yml`. It requires immutable images for each independently deployed API/worker, including Identity, Commerce, CRM, Analytics, Notification, SaaS API and Edge, and uses the same service image digest for that service's migration and runtime jobs. Prefer an immutable registry reference such as `registry.example.com/tloomberg/saas-api@sha256:...`; do not use floating tags such as `latest` or `release-candidate` in production. Configure all required variables through a protected environment or secret manager, not a committed env file. Required values include:
 
-- `SAAS_API_IMAGE`: approved API image reference, ideally pinned by digest.
-- `SAAS_MIGRATION_DATABASE_URL`: privileged migration-owner connection to the dedicated SaaS DB.
-- `SAAS_DATABASE_URL`: separate low-privilege runtime role connection.
-- `SAAS_EXPECTED_DATABASE_NAME`: exact database name used by both processes.
-- `SAAS_APP_DATABASE_ROLE`: pre-created runtime role to receive grants.
+- Immutable image digests for each API/worker, including Identity, Commerce, CRM, Analytics, Notification, SaaS API and Edge.
+- A separate migration-owner DSN and runtime DSN for each database (Identity, Commerce, CRM, Analytics, Notification and SaaS); each service-specific migration runner checks its expected database and TLS configuration.
+- A read-only backup identity for each database and a separately scoped backup destination; do not reuse SaaS credentials for other service databases.
+- Identity-owned secrets: `IDENTITY_OTP_HMAC_SECRET`, `IDENTITY_OUTBOX_FERNET_KEY`, `IDENTITY_ADMIN_MFA_FERNET_KEY`, identity service credentials and provider credentials scoped to the Identity worker.
+- Commerce-owned provider signing keys, payment credentials and financial service credentials; do not reuse Identity secrets.
 - `SAAS_TRUSTED_HOSTS` and `SAAS_ALLOWED_ORIGINS`: explicit hostnames and HTTPS origins.
-- `SAAS_OTP_HMAC_SECRET` and `SAAS_OUTBOX_FERNET_KEY`: independent, randomly generated secrets. Never reuse the DB password or each other.
+- `SAAS_RELEASE_EVIDENCE_FILE`, `SAAS_ALERT_WEBHOOK_URL`, protected token files, `SAAS_ONCALL_OWNER` and `SAAS_ALERTING_CONFIG_HOST_DIR` as required by the production gate/monitoring renderer.
+- `SAAS_OTP_HMAC_SECRET` and `SAAS_OUTBOX_FERNET_KEY` are legacy SaaS fallback secrets for local development only. With Identity enabled in production, OTP HMAC and encrypted outbox secrets belong to Identity (`IDENTITY_OTP_HMAC_SECRET`, `IDENTITY_OUTBOX_FERNET_KEY`); do not provision new account OTP in the SaaS database.
 
 Example invocation after provisioning the database/roles and secrets:
 

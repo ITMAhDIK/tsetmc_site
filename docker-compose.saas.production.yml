@@ -517,7 +517,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ${SAAS_METRICS_TOKEN_FILE:?Provision a mode-0600 Prometheus token file}
+        source: ${SAAS_METRICS_TOKEN_FILE:?Provision an owner-10001/group-10001 mode-0440 Prometheus token file}
         target: /run/secrets/saas_metrics_token
         read_only: true
         bind:
