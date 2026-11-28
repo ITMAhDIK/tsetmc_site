@@ -14,6 +14,7 @@ from .service import (
     list_audit_logs, list_payment_orders, list_plans, list_referrals, list_roles,
     list_subscriptions, list_users, list_withdrawals, review_withdrawal,
     update_plan, adjust_wallet, list_reconciliation_notes,
+    list_backup_catalog, request_backup,
 )
 
 router=APIRouter(prefix="/admin",tags=["superadmin"],dependencies=[Depends(require_admin_mfa)])
@@ -280,6 +281,34 @@ def referrals(status:str|None=None,limit:int=Query(default=50,ge=1,le=100),
         return {"referrals":list_referrals(conn,status=status,limit=limit,offset=offset)}
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+
+class BackupRequestBody(BaseModel):
+    kind: str = Field(pattern="^(daily|migration)$")
+    migration_id: str | None = Field(default=None, min_length=3, max_length=80)
+
+
+@router.get("/backups")
+def backups(user=Depends(current_user), conn=Depends(get_conn)):
+    _require(conn, user, "backups.manage")
+    try:
+        return {"backups": list_backup_catalog()}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="backup storage is not configured") from exc
+
+
+@router.post("/backups", status_code=202)
+def create_backup(body: BackupRequestBody, user=Depends(current_user), conn=Depends(get_conn)):
+    _require(conn, user, "backups.manage")
+    try:
+        return request_backup(
+            conn, actor_id=user["id"], kind=body.kind, migration_id=body.migration_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="backup operation failed; inspect protected server logs") from exc
 
 
 @router.get("/audit-logs")
