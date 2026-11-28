@@ -350,6 +350,8 @@ def test_gateway_checkout_settlement_and_exact_callback_replay_are_idempotent(
     from commerce_service.payments.domain import PaymentStart, VerifiedPayment
 
     class FakeGateway:
+        configured = True
+
         def __init__(self):
             self.request = None
 
@@ -461,12 +463,12 @@ def test_wallet_fallback_is_allowed_after_adapter_is_known_unconfigured(
         json={"provider": "snappay"},
     )
     assert checkout.status_code == 503
+    # The adapter declares itself unconfigured, so checkout must stop before
+    # creating a DB attempt: there is no possible remote payment to reconcile.
     attempt = db.execute(
-        """SELECT status,failure_code FROM payment_attempts
-           WHERE order_id=%s""",
-        (order_id,),
+        "SELECT id FROM payment_attempts WHERE order_id=%s", (order_id,)
     ).fetchone()
-    assert attempt == {"status": "failed", "failure_code": "PaymentNotConfigured"}
+    assert attempt is None
 
     post_ledger_entry(
         db, user_id=USER_ID, bucket="gift", entry_type="referral_reward",
