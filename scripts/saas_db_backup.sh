@@ -7,6 +7,8 @@ set -Eeuo pipefail
 : "${SAAS_EXPECTED_DB_NAME:?Set SAAS_EXPECTED_DB_NAME to the expected SaaS database name}"
 : "${SAAS_BACKUP_DIR:?Set SAAS_BACKUP_DIR to a private directory outside the repository}"
 : "${SAAS_BACKUP_AGE_RECIPIENT:?Set the age public recipient; do not use a private identity here}"
+BACKUP_KIND="${SAAS_BACKUP_KIND:-daily}"
+case "$BACKUP_KIND" in daily|weekly|monthly|migration) ;; *) printf 'Invalid SAAS_BACKUP_KIND.\\n' >&2; exit 2 ;; esac
 
 for command_name in psql pg_dump pg_restore sha256sum awk age; do
   command -v "$command_name" >/dev/null 2>&1 || {
@@ -67,7 +69,7 @@ if [[ "$actual_db" != "$SAAS_EXPECTED_DB_NAME" ]]; then
 fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-base_name="tloomberg-saas-${timestamp}-$$"
+base_name="tloomberg-saas-${BACKUP_KIND}-${timestamp}-$"
 final_archive="$backup_dir/$base_name.dump.age"
 final_checksum="$final_archive.sha256"
 
@@ -102,6 +104,18 @@ mv -- "$tmp_checksum" "$final_checksum"
 tmp_checksum=""
 rm -f -- "$tmp_dump"
 tmp_dump=""
+
+# Daily rotation runs only after the new encrypted archive has been validated and published.
+# Weekly, monthly and migration classes are intentionally never touched here.
+if [[ "$BACKUP_KIND" == "daily" ]]; then
+  shopt -s nullglob
+  for old_archive in "$backup_dir"/tloomberg-saas-daily-*.dump.age; do
+    [[ "$old_archive" == "$final_archive" ]] && continue
+    [[ -f "$old_archive" && ! -L "$old_archive" ]] || continue
+    rm -f -- "$old_archive" "$old_archive.sha256"
+  done
+fi
+
 
 printf 'Backup created: %s\n' "$final_archive"
 printf 'SHA-256 file: %s\n' "$final_checksum"
