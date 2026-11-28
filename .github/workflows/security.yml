@@ -217,10 +217,6 @@ jobs:
           MARKET_REFRESH_MINUTES: "10"
           SAAS_TERMS_VERSION: ci-terms-review-version
           SAAS_PRIVACY_VERSION: ci-privacy-review-version
-          SAAS_SUPERADMIN_PHONE_E164: "+989000000001"
-          SMS_PROVIDER: kavenegar
-          SMS_API_KEY: ci-placeholder-kavenegar-key-123456789
-          SMS_SENDER: "10004346"
         run: |
           printf '%s' 'ci-placeholder-metrics-token-with-more-than-32-chars' > /tmp/saas_metrics_token
           touch /tmp/market-source.sqlite
