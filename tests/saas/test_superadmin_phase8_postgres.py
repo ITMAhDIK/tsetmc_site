@@ -13,7 +13,7 @@ DSN=os.getenv("SAAS_TEST_DATABASE_URL")
 pytestmark=pytest.mark.skipif(not DSN,reason="SAAS_TEST_DATABASE_URL is not configured")
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def phase8_schema():
     root=os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     schema=f"phase8_{uuid4().hex}"
@@ -66,6 +66,9 @@ def auth_headers(conn,user_id):
 
 @pytest.fixture
 def admin_context(phase8_schema, monkeypatch):
+    # These tests exercise the legacy SaaS adapter and its disposable schema;
+    # Identity integration is covered by tests/identity against its own database.
+    monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
     from saas_core.auth.api import app,get_conn
     from saas_core.auth.mfa import totp_code
     monkeypatch.setenv("SAAS_ADMIN_MFA_FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
@@ -170,7 +173,6 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
 
 
 def test_superadmin_gate_and_account_status_lifecycle(admin_context, monkeypatch):
-    monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
     c=admin_context
     client,conn=c["client"],c["conn"]
     assert client.get("/admin/dashboard").status_code==401
@@ -187,6 +189,14 @@ def test_superadmin_gate_and_account_status_lifecycle(admin_context, monkeypatch
         conn.execute("INSERT INTO role_permissions(role_id,permission_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                      (admin_role,permission["id"]))
     conn.commit()
+    active_superadmins=conn.execute(
+        """SELECT u.id FROM users u
+           JOIN user_roles ur ON ur.user_id=u.id
+           JOIN roles r ON r.id=ur.role_id
+           WHERE u.status='active' AND r.code='superadmin'"""
+    ).fetchall()
+    assert [row["id"] for row in active_superadmins] == [c["root"]]
+
     # The router enforces MFA before business authorization; enroll the admin
     # session too so this assertion reaches the last-superadmin domain guard.
     from saas_core.auth.mfa import totp_code
