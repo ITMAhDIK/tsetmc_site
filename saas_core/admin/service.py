@@ -726,6 +726,32 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
     if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest.hexdigest() != expected:
         raise RuntimeError("backup checksum verification failed")
 
+    # A backup is successful only after encrypted bytes are copied to the
+    # separate remote and read back for checksum verification.
+    remote_value = env.get("SAAS_OFFSITE_BACKUP_SCRIPT", "").strip()
+    remote_script = (
+        Path(remote_value).expanduser().resolve()
+        if remote_value
+        else Path(__file__).resolve().parents[2] / "scripts" / "saas_offsite_backup.sh"
+    )
+    if not remote_script.is_file():
+        raise RuntimeError("off-site backup script is unavailable")
+    try:
+        remote_result = subprocess.run(
+            ["bash", str(remote_script), str(archive)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=1800,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("off-site backup verification timed out") from exc
+    if remote_result.returncode != 0 or "uploaded and verified" not in remote_result.stdout:
+        raise RuntimeError("off-site upload/read-back verification failed")
+
     with conn.transaction():
         _audit(
             conn,
