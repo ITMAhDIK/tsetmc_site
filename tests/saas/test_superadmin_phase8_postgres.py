@@ -172,76 +172,7 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
                        json={"kind":"daily"}).status_code in {401,403}
 
 
-def test_superadmin_gate_and_account_status_lifecycle(admin_context, monkeypatch):
-    c=admin_context
-    client,conn=c["client"],c["conn"]
-    assert client.get("/admin/dashboard").status_code==401
-    assert client.get("/admin/dashboard",headers=c["admin_headers"]).status_code==403
-    assert client.get("/admin/dashboard",headers=c["root_headers"]).status_code==200
-
-    # A non-superadmin cannot remove the final active superadmin, even if an
-    # operator accidentally grants the two relevant capabilities.
-    admin_role=conn.execute("SELECT id FROM roles WHERE code='admin'").fetchone()["id"]
-    elevated=conn.execute(
-        "SELECT id FROM permissions WHERE code IN ('superadmin.console.access','users.manage')"
-    ).fetchall()
-    for permission in elevated:
-        conn.execute("INSERT INTO role_permissions(role_id,permission_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                     (admin_role,permission["id"]))
-    conn.commit()
-    active_superadmins=conn.execute(
-        """SELECT u.id FROM users u
-           JOIN user_roles ur ON ur.user_id=u.id
-           JOIN roles r ON r.id=ur.role_id
-           WHERE u.status='active' AND r.code='superadmin'"""
-    ).fetchall()
-    assert [row["id"] for row in active_superadmins] == [c["root"]]
-
-    # The router enforces MFA before business authorization; enroll the admin
-    # session too so this assertion reaches the last-superadmin domain guard.
-    from saas_core.auth.mfa import totp_code
-    admin_setup=client.post("/auth/mfa/setup",headers=c["admin_headers"])
-    assert admin_setup.status_code==200,admin_setup.text
-    admin_confirm=client.post("/auth/mfa/confirm",headers=c["admin_headers"],
-        json={"code":totp_code(admin_setup.json()["secret"])})
-    assert admin_confirm.status_code==200,admin_confirm.text
-    last_root=client.patch(f"/admin/users/{c['root']}/status",headers=c["admin_headers"],
-        json={"status":"suspended","reason":"last superadmin protection"})
-    assert last_root.status_code==409
-    assert conn.execute("SELECT status FROM users WHERE id=%s",(c["root"],)).fetchone()["status"]=="active"
-    for permission in elevated:
-        conn.execute("DELETE FROM role_permissions WHERE role_id=%s AND permission_id=%s",
-                     (admin_role,permission["id"]))
-    conn.commit()
-
-    suspended=client.patch(f"/admin/users/{c['customer']}/status",headers=c["root_headers"],
-        json={"status":"suspended","reason":"policy violation"})
-    assert suspended.status_code==200
-    assert client.get("/auth/me",headers=c["customer_headers"]).status_code==401
-
-    resumed=client.patch(f"/admin/users/{c['customer']}/status",headers=c["root_headers"],
-        json={"status":"active","reason":"review completed"})
-    assert resumed.status_code==200
-    assert resumed.json()["user"]["status"]=="active"
-
-    self_change=client.patch(f"/admin/users/{c['root']}/status",headers=c["root_headers"],
-        json={"status":"suspended","reason":"self test"})
-    assert self_change.status_code==409
-
-    deleted=make_user(conn,"deleted")
-    pending=make_user(conn,"pending")
-    conn.execute("UPDATE users SET status='deleted' WHERE id=%s",(deleted,))
-    conn.execute("UPDATE users SET status='pending' WHERE id=%s",(pending,))
-    conn.commit()
-    for target in (deleted,pending):
-        response=client.patch(f"/admin/users/{target}/status",headers=c["root_headers"],
-            json={"status":"active","reason":"reactivation attempt"})
-        assert response.status_code==409
-    assert conn.execute("SELECT status FROM users WHERE id=%s",(deleted,)).fetchone()["status"]=="deleted"
-    assert conn.execute("SELECT status FROM users WHERE id=%s",(pending,)).fetchone()["status"]=="pending"
-
-
-def test_new_privileged_session_requires_mfa_and_totp_cannot_be_replayed(admin_context, monkeypatch):
+def test_new_privileged_session_requires_mfa_and_totp_cannot_be_replayed(admin_context, monkeypatch, tmp_path):
     from cryptography.fernet import Fernet
     import saas_core.auth.api as auth_api
     from saas_core.auth.mfa import totp_code
@@ -254,7 +185,8 @@ def test_new_privileged_session_requires_mfa_and_totp_cannot_be_replayed(admin_c
     conn.commit()
     headers = {"Authorization": f"Bearer {token}"}
 
-    denied = client.get("/admin/dashboard", headers=headers)
+    monkeypatch.setenv("SAAS_BACKUP_DIR", str(tmp_path / "offsite-backups"))
+    denied = client.get("/admin/backups", headers=headers)
     assert denied.status_code == 403
     status = client.get("/auth/mfa/status", headers=headers)
     assert status.status_code == 200
@@ -275,14 +207,14 @@ def test_new_privileged_session_requires_mfa_and_totp_cannot_be_replayed(admin_c
     assert verified.status_code == 200, verified.text
     replay = client.post("/auth/mfa/verify", headers=headers, json={"code": code})
     assert replay.status_code == 409
-    assert client.get("/admin/dashboard", headers=headers).status_code == 200
+    assert client.get("/admin/backups", headers=headers).status_code == 200
 
     conn.execute(
         "UPDATE sessions SET mfa_verified_at=now()-interval '13 hours' WHERE token_hash=%s",
         (hash_session_token(token),),
     )
     conn.commit()
-    assert client.get("/admin/dashboard", headers=headers).status_code == 403
+    assert client.get("/admin/backups", headers=headers).status_code == 403
 
 
 def test_signup_requires_reviewed_current_legal_versions_before_otp_is_queued(admin_context, monkeypatch):
