@@ -19,7 +19,7 @@ def configure(tmp_path, monkeypatch):
     webhook.chmod(0o600)
     monkeypatch.setenv("SAAS_METRICS_TOKEN_FILE", str(metrics))
     monkeypatch.setenv("SAAS_ALERT_WEBHOOK_TOKEN_FILE", str(webhook))
-    monkeypatch.setenv("SAAS_ALERT_WEBHOOK_URL", "https://alerts.internal.example/hook")
+    monkeypatch.setenv("SAAS_ALERT_WEBHOOK_URL", "https://alerts.internal.company.net/hook")
     monkeypatch.setenv("SAAS_ONCALL_OWNER", "platform-oncall")
     return metrics, webhook
 
@@ -35,7 +35,7 @@ def test_monitoring_renderer_wires_prometheus_to_alertmanager_and_owned_receiver
         "saas-alertmanager:9093"
     ]
     receiver = alert_data["receivers"][0]["webhook_configs"][0]
-    assert receiver["url"] == "https://alerts.internal.example/hook"
+    assert receiver["url"] == "https://alerts.internal.company.net/hook"
     assert receiver["http_config"]["bearer_token_file"] == "/run/secrets/saas_alert_webhook_token"
     assert receiver["send_resolved"] is True
     assert not Path(receiver["http_config"]["bearer_token_file"]).exists()

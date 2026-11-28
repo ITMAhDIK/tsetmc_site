@@ -41,7 +41,9 @@ def _read_secret_file(name: str) -> str:
 def _webhook_url(value: str) -> str:
     parsed = urlsplit(value)
     if (parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password
-            or parsed.fragment):
+            or parsed.fragment or parsed.query
+            or parsed.hostname.lower().endswith((".example", ".invalid"))
+            or parsed.hostname.lower() in {"example.com", "example.net", "example.org", "localhost"}):
         raise MonitoringConfigError("SAAS_ALERT_WEBHOOK_URL must be an HTTPS URL without credentials or fragment")
     return value
 

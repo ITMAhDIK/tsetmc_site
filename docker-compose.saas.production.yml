@@ -1,4 +1,27 @@
 services:
+  saas-release-gate:
+    image: ${SAAS_API_IMAGE:?Set an immutable SaaS API image reference}
+    command: ["python","scripts/saas_production_preflight.py"]
+    environment:
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide the completed production release evidence JSON}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 30
+    network_mode: none
+
   identity-migrate:
     image: ${IDENTITY_API_IMAGE:?Set an immutable Identity API image reference}
     command:
@@ -11,6 +34,9 @@ services:
       APP_ENV: production
       IDENTITY_MIGRATION_DATABASE_URL: ${IDENTITY_MIGRATION_DATABASE_URL:?Set the dedicated Identity migration-owner connection}
       IDENTITY_EXPECTED_DATABASE_NAME: ${IDENTITY_EXPECTED_DATABASE_NAME:?Set the dedicated Identity database name}
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
     restart: "no"
     read_only: true
     tmpfs:
@@ -98,6 +124,9 @@ services:
       APP_ENV: production
       COMMERCE_MIGRATION_DATABASE_URL: ${COMMERCE_MIGRATION_DATABASE_URL:?Set the dedicated Commerce migration-owner connection}
       COMMERCE_EXPECTED_DATABASE_NAME: ${COMMERCE_EXPECTED_DATABASE_NAME:?Set the dedicated Commerce database name}
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
     restart: "no"
     read_only: true
     tmpfs:
@@ -187,6 +216,9 @@ services:
       ANALYTICS_IMPORT_SOURCE_DATABASE_URL: ${ANALYTICS_IMPORT_SOURCE_DATABASE_URL:-}
       ANALYTICS_IMPORT_SOURCE_DATABASE_NAME: ${ANALYTICS_IMPORT_SOURCE_DATABASE_NAME:-}
       ANALYTICS_IMPORT_TARGET_DATABASE_URL: ${ANALYTICS_IMPORT_TARGET_DATABASE_URL:-}
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
     restart: "no"
     read_only: true
     tmpfs:
@@ -313,6 +345,9 @@ services:
       APP_ENV: production
       SAAS_MIGRATION_DATABASE_URL: ${SAAS_MIGRATION_DATABASE_URL:?Set a dedicated migration-owner connection string}
       SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set the expected SaaS PostgreSQL database name}
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
     restart: "no"
     read_only: true
     tmpfs:
@@ -457,20 +492,90 @@ services:
     networks:
       - saas-backend
 
+  saas-alerting-config:
+    image: ${SAAS_API_IMAGE:?Set an immutable SaaS API image reference}
+    command: ["python","scripts/render_saas_monitoring_config.py"]
+    environment:
+      SAAS_ALERT_WEBHOOK_URL: ${SAAS_ALERT_WEBHOOK_URL:?Set the HTTPS on-call webhook URL}
+      SAAS_ONCALL_OWNER: ${SAAS_ONCALL_OWNER:?Set the accountable on-call owner}
+      SAAS_ALERT_WEBHOOK_TOKEN_FILE: /run/secrets/saas_alert_webhook_token
+      SAAS_METRICS_TOKEN_FILE: /run/secrets/saas_metrics_token
+      SAAS_ALERTING_CONFIG_DIR: /etc/saas-alerting
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
+    volumes:
+      - alerting_config:/etc/saas-alerting
+      - type: bind
+        source: ${SAAS_ALERT_WEBHOOK_TOKEN_FILE:?Provision a mode-0600 on-call webhook token file}
+        target: /run/secrets/saas_alert_webhook_token
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SAAS_METRICS_TOKEN_FILE:?Provision a mode-0600 Prometheus token file}
+        target: /run/secrets/saas_metrics_token
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 30
+    network_mode: none
+
+  saas-alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/config/alertmanager.json
+      - --storage.path=/alertmanager
+      - --web.listen-address=0.0.0.0:9093
+    depends_on:
+      saas-alerting-config:
+        condition: service_completed_successfully
+    volumes:
+      - alerting_config:/etc/alertmanager/config:ro
+      - alertmanager_data:/alertmanager
+      - type: bind
+        source: ${SAAS_ALERT_WEBHOOK_TOKEN_FILE:?Provision a mode-0600 on-call webhook token file}
+        target: /run/secrets/saas_alert_webhook_token
+        read_only: true
+        bind:
+          create_host_path: false
+    expose:
+      - "9093"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 100
+    networks:
+      - saas-backend
+
   saas-prometheus:
     image: prom/prometheus:v3.2.1
-    profiles:
-      - monitoring
     command:
-      - --config.file=/etc/prometheus/prometheus.yml
+      - --config.file=/etc/prometheus/generated/prometheus.json
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d
       - --web.listen-address=0.0.0.0:9090
     volumes:
-      - ./deploy/monitoring/prometheus.saas.yml:/etc/prometheus/prometheus.yml:ro
+      - alerting_config:/etc/prometheus/generated:ro
       - ./deploy/monitoring/alerts.saas.yml:/etc/prometheus/alerts.yml:ro
       - ${SAAS_METRICS_TOKEN_FILE:-/etc/tloomberg-saas/secrets/prometheus_token}:/run/secrets/saas_metrics_token:ro
       - prometheus_data:/prometheus
+    depends_on:
+      saas-alertmanager:
+        condition: service_started
     expose:
       - "9090"
     restart: unless-stopped
@@ -578,6 +683,9 @@ services:
       APP_ENV: production
       CRM_MIGRATION_DATABASE_URL: ${CRM_MIGRATION_DATABASE_URL:?Set CRM migration-owner connection}
       CRM_EXPECTED_DATABASE_NAME: ${CRM_EXPECTED_DATABASE_NAME:?Set CRM database name}
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
     restart: "no"
     read_only: true
     tmpfs:
@@ -642,6 +750,9 @@ services:
       APP_ENV: production
       NOTIFICATION_MIGRATION_DATABASE_URL: ${NOTIFICATION_MIGRATION_DATABASE_URL:?Set Notification migration-owner connection}
       NOTIFICATION_EXPECTED_DATABASE_NAME: ${NOTIFICATION_EXPECTED_DATABASE_NAME:?Set Notification database name}
+    depends_on:
+      saas-release-gate:
+        condition: service_completed_successfully
     restart: "no"
     read_only: true
     tmpfs:
@@ -754,6 +865,8 @@ volumes:
   caddy_data:
   caddy_config:
   prometheus_data:
+  alerting_config:
+  alertmanager_data:
 
 networks:
   saas-backend:
