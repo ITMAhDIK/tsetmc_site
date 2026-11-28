@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - refactor/architecture-stabilization-phase0
+      - fix/superadmin-backup-ci
 
 concurrency:
   group: python-tests-${{ github.event.pull_request.head.ref || github.ref_name }}
