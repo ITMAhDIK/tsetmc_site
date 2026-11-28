@@ -63,6 +63,8 @@ permission check itself; a caller-supplied UUID or role is never sufficient.
 - `GET /internal/sessions`, `DELETE /internal/sessions/{id}`, `POST /internal/sessions/revoke-others`: session-owner scoped operations.
 - `PATCH /internal/users/me/profile`: update the current user's display name.
 - `POST /internal/users/{id}/status`, `PUT /internal/users/{id}/roles/{role}`: admin changes authorized by Identity permissions and recent session-bound MFA.
+- `GET /internal/users/{id}/authorization`: minimal active/role projection used by CRM to verify a support assignee.
+- `GET /internal/users/{id}/commerce-projection`: minimal account and verified-phone projection used by Commerce financial administration.
 
 SaaS calls introspection on each authenticated request. If Identity is
 unavailable, SaaS returns 503; it never silently falls back to its old local
