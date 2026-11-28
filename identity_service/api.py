@@ -763,3 +763,19 @@ def permission_catalog(conn=Depends(get_conn)):
     with conn.cursor() as cur:
         cur.execute("SELECT code,description FROM permissions ORDER BY code")
         return {"permissions":cur.fetchall()}
+
+
+@app.get("/internal/users/{user_id}/authorization", dependencies=[Depends(_service_auth)])
+def internal_user_authorization(user_id: UUID, conn=Depends(get_conn)):
+    """Return only the active flag and role codes needed for internal staff assignment.
+
+    This is a private service-to-service contract. Credentials and user profile
+    data are never exposed through this endpoint.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM users WHERE id=%s", (user_id,))
+        user = cur.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="user not found")
+        roles, _permissions = _user_roles_permissions(conn, user_id)
+    return {"active": user["status"] == "active", "roles": roles}
