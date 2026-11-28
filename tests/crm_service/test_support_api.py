@@ -208,7 +208,7 @@ def test_support_faq_published_visibility_and_admin_audit(support_context):
     create = client.post(
         "/support/manage/faq",
         json={
-            "slug": "wallet-withdrawal",
+            "slug": f"wallet-withdrawal-{uuid4().hex[:12]}",
             "question": "How are withdrawals reviewed?",
             "answer": "A verified bank account is required before a withdrawal can proceed.",
             "published": False,
