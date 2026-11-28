@@ -163,6 +163,7 @@ def test_saas_identity_authorization_fails_closed_when_claims_are_missing(monkey
 
     monkeypatch.setenv("IDENTITY_SERVICE_URL", "http://identity-api:8000")
     assert has_permission(None, uuid4(), "users.manage", principal={"roles": ["superadmin"]}) is False
+    assert has_permission(None, uuid4(), "users.manage", principal=None) is False
     assert has_entitlement(
         None, uuid4(), "premium_analytics", principal={"permissions": ["users.manage"]},
     ) is False

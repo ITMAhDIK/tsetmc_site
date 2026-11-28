@@ -857,7 +857,7 @@ def internal_admin_users(
     with conn.cursor() as cur:
         cur.execute(
             f"""SELECT u.id,u.public_id,u.username,u.display_name,u.account_type,u.status,
-                       u.phone_e164,u.email,u.created_at,u.last_login_at,
+                       u.phone_e164,u.created_at,u.last_login_at,
                        COALESCE((SELECT array_agg(r.code ORDER BY r.code)
                                  FROM user_roles ur JOIN roles r ON r.id=ur.role_id
                                  WHERE ur.user_id=u.id),'{}') AS roles

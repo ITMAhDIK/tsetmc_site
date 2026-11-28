@@ -14,9 +14,9 @@ def has_permission(conn, user_id: UUID, permission: str, principal: dict | None 
         permissions = principal.get("permissions")
         if isinstance(permissions, list):
             return permission in permissions
-        from .identity_client import identity_enabled
-        if identity_enabled():
-            return False
+    from .identity_client import identity_enabled
+    if identity_enabled():
+        return False
     with conn.cursor() as cur:
         cur.execute(
             """SELECT EXISTS(

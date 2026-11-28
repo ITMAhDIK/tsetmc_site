@@ -218,9 +218,9 @@
           box.append(node('pre',JSON.stringify(detail.user||detail,null,2)));
           box.append(button('بازگشت',refresh));show(box);
         }));
-        return [u.public_id,u.display_name||u.username,u.phone_e164||u.email,u.status,(u.roles||[]).join('، '),actions];
+        return [u.public_id,u.display_name||u.username,u.phone_e164||'—',u.status,(u.roles||[]).join('، '),actions];
       });
-      results.replaceChildren(table(['شناسه','نام','موبایل / ایمیل','وضعیت','نقش‌ها','عملیات'],rows));
+      results.replaceChildren(table(['شناسه','نام','موبایل','وضعیت','نقش‌ها','عملیات'],rows));
       pager.replaceChildren(
         node('span','مجموع: '+total+' · '+(total?offset+1:0)+' تا '+Math.min(offset+users.length,total)),
         button('قبلی',async()=>{offset=Math.max(0,offset-pageSize);await refresh();}),
