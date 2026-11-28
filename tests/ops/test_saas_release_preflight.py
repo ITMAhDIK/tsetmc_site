@@ -55,12 +55,12 @@ def test_release_preflight_rejects_stale_evidence_and_future_verification():
     document = evidence_document(now)
     document["gates"]["public_dns_and_tls"]["expires_at"] = (now - timedelta(seconds=1)).isoformat()
     with pytest.raises(ReleaseGateError, match="expired"):
-        validate_evidence(document)
+        validate_evidence(document, now=now)
 
     document = evidence_document(now)
     document["gates"]["public_dns_and_tls"]["verified_at"] = (now + timedelta(hours=1)).isoformat()
     with pytest.raises(ReleaseGateError, match="future"):
-        validate_evidence(document)
+        validate_evidence(document, now=now)
 
 
 def test_release_preflight_rejects_wrong_version_and_local_time_without_timezone():

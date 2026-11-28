@@ -78,7 +78,7 @@ def _validate_output_directory(path: Path) -> None:
     permissions = stat.S_IMODE(metadata.st_mode)
     if metadata.st_uid != os.geteuid() or permissions & 0o027 or not permissions & 0o200:
         raise MonitoringConfigError(
-            "SAAS_ALERTING_CONFIG_DIR must be owned by the renderer and not group-writable or accessible by others"
+            "SAAS_ALERTING_CONFIG_DIR output directory must be owned by the renderer and not group-writable or accessible by others"
         )
 
 
