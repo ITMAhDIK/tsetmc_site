@@ -414,6 +414,13 @@ def test_superadmin_directory_rejects_non_superadmin_even_with_users_read_and_mf
         "INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='admin'",
         (actor_id,),
     )
+    # Model a misconfigured administrator role that was accidentally granted
+    # the console permission; the explicit Super Admin role check must still deny it.
+    db.execute(
+        """INSERT INTO role_permissions(role_id,permission_id)
+           SELECT r.id,p.id FROM roles r JOIN permissions p ON p.code='superadmin.console.access'
+           WHERE r.code='admin' ON CONFLICT DO NOTHING"""
+    )
     encrypted_secret = _mfa_cipher().encrypt(b"JBSWY3DPEHPK3PXP").decode("ascii")
     db.execute(
         """INSERT INTO user_admin_mfa(user_id,encrypted_secret,enabled_at,last_verified_counter)
@@ -438,6 +445,9 @@ def test_superadmin_directory_rejects_non_superadmin_even_with_users_read_and_mf
     )
     assert principal.status_code == 200, principal.text
     assert "users.read" in principal.json()["principal"]["permissions"]
+    assert "superadmin.console.access" in principal.json()["principal"]["permissions"]
+    assert "admin" in principal.json()["principal"]["roles"]
+    assert "superadmin" not in principal.json()["principal"]["roles"]
     assert principal.json()["principal"]["mfa_enabled"] is True
     assert principal.json()["principal"]["mfa_verified_at"] is not None
 

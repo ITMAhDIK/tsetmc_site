@@ -317,7 +317,10 @@ def _superadmin_principal(conn, actor_token: str | None, permission: str) -> dic
     value = _principal(conn, actor_token or "")
     if not value:
         raise HTTPException(status_code=401, detail="acting user session is invalid")
+    roles = value.get("roles")
     permissions = value.get("permissions")
+    if not isinstance(roles, list) or "superadmin" not in roles:
+        raise HTTPException(status_code=403, detail="superadmin role required")
     if not isinstance(permissions, list) or (
         "superadmin.console.access" not in permissions or permission not in permissions
     ):
