@@ -83,9 +83,10 @@ def test_offsite_backup_prunes_old_daily_only_after_remote_readback(tmp_path):
     assert calls[6] == "lsf s3:private-bucket/tloomberg/daily"
     assert calls[7].startswith("deletefile s3:private-bucket/tloomberg/daily/tloomberg-saas-daily-20261127")
     assert calls[8].endswith("tloomberg-saas-daily-20261127T020000Z-122.dump.age.sha256")
+    # The local recovery copy is retained; remote pruning follows verified upload.
     assert archive.exists()
-    assert not old_archive.exists()
-    assert not Path(str(old_archive) + ".sha256").exists()
+    assert old_archive.exists()
+    assert Path(str(old_archive) + ".sha256").exists()
     assert "Off-host encrypted backup uploaded and verified:" in result.stdout
 
 
