@@ -566,7 +566,7 @@ def _make_superadmin(monkeypatch):
         "roles": ["superadmin"],
         "permissions": [
             "superadmin.console.access", "users.read", "subscriptions.manage",
-            "payments.read", "wallet.read", "wallet.adjust", "withdrawals.review", "audit.read",
+            "payments.read", "wallet.read", "wallet.adjust", "withdrawals.review", "audit.read", "audit.read",
         ],
         "mfa_enabled": True,
         "mfa_verified_at": datetime.now(timezone.utc).isoformat(),
