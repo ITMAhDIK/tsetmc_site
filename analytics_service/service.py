@@ -210,7 +210,7 @@ def record_events(
     # alias or suppress a different event. Detect conflicts inside this batch.
     batch_by_id = {}
     for event in clean:
-        event_id = str(event["client_event_id"])
+        event_id = event["client_event_id"]
         previous = batch_by_id.get(event_id)
         if previous is not None and _event_payload_signature(previous) != _event_payload_signature(event):
             raise ValueError("client_event_id was reused with different event data")
@@ -247,7 +247,7 @@ def record_events(
                 (user_id, client_ids),
             )
             existing_rows = cur.fetchall()
-            existing_by_id = {str(row["client_event_id"]): row for row in existing_rows}
+            existing_by_id = {row["client_event_id"]: row for row in existing_rows}
             for event_id, existing in existing_by_id.items():
                 if _event_payload_signature(existing) != _event_payload_signature(batch_by_id[event_id]):
                     raise ValueError("client_event_id was reused with different event data")
