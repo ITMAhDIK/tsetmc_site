@@ -25,16 +25,16 @@ def _required(name: str) -> str:
 def _read_secret_file(name: str) -> str:
     path = Path(_required(name))
     try:
-        metadata = path.stat()
+        metadata = path.lstat()
         value = path.read_text(encoding="utf-8").strip()
     except OSError as exc:
         raise MonitoringConfigError(f"{name} cannot be read") from exc
-    if not stat.S_ISREG(metadata.st_mode):
-        raise MonitoringConfigError(f"{name} must reference a regular file")
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise MonitoringConfigError(f"{name} must reference a regular, non-symlink file")
     permissions = stat.S_IMODE(metadata.st_mode)
-    if not permissions & 0o400 or permissions & 0o027:
+    if metadata.st_uid != os.geteuid() or not permissions & 0o400 or permissions & 0o027:
         raise MonitoringConfigError(
-            f"{name} must be owner-readable, not group-writable, and not accessible by other users"
+            f"{name} must be owned by the renderer user, owner-readable, not group-writable, and not accessible by other users"
         )
     if len(value) < 32 or "\n" in value or "\r" in value:
         raise MonitoringConfigError(f"{name} must contain a single secret of at least 32 characters")

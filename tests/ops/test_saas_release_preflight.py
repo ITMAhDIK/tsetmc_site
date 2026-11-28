@@ -5,6 +5,7 @@ import pytest
 from scripts.saas_production_preflight import (
     REQUIRED_GATES,
     ReleaseGateError,
+    _read_evidence_file,
     validate_evidence,
 )
 
@@ -69,3 +70,19 @@ def test_release_preflight_rejects_wrong_version_and_local_time_without_timezone
     document["gates"]["privacy_and_legal_review"]["verified_at"] = "2026-11-29T10:00:00"
     with pytest.raises(ReleaseGateError, match="UTC timezone"):
         validate_evidence(document)
+
+
+def test_release_gate_file_must_be_private_regular_and_non_symlink(tmp_path):
+    path = tmp_path / "release-evidence.json"
+    path.write_text('{"version":1,"gates":{}}', encoding="utf-8")
+    path.chmod(0o440)
+    assert _read_evidence_file(path)["version"] == 1
+
+    alias = tmp_path / "release-evidence-link.json"
+    alias.symlink_to(path)
+    with pytest.raises(ReleaseGateError, match="non-symlink"):
+        _read_evidence_file(alias)
+
+    path.chmod(0o644)
+    with pytest.raises(ReleaseGateError, match="world-accessible"):
+        _read_evidence_file(path)

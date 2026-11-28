@@ -48,13 +48,29 @@ def test_monitoring_renderer_fails_closed_when_no_https_receiver(tmp_path, monke
         render_config(tmp_path / "output")
 
 
-def test_monitoring_renderer_requires_private_token_files_and_owner(tmp_path, monkeypatch):
+def test_monitoring_renderer_accepts_group_read_only_secrets(tmp_path, monkeypatch):
+    metrics, webhook = configure(tmp_path, monkeypatch)
+    metrics.chmod(0o440)
+    webhook.chmod(0o440)
+    prom, alert = render_config(tmp_path / "output")
+    assert prom.is_file() and alert.is_file()
+
+
+def test_monitoring_renderer_rejects_world_readable_or_symlinked_secrets(tmp_path, monkeypatch):
     metrics, webhook = configure(tmp_path, monkeypatch)
     metrics.chmod(0o644)
     with pytest.raises(MonitoringConfigError, match="other users"):
         render_config(tmp_path / "output")
-
     metrics.chmod(0o600)
+    alias = tmp_path / "metrics-link"
+    alias.symlink_to(metrics)
+    monkeypatch.setenv("SAAS_METRICS_TOKEN_FILE", str(alias))
+    with pytest.raises(MonitoringConfigError, match="non-symlink"):
+        render_config(tmp_path / "output")
+
+
+def test_monitoring_renderer_requires_oncall_owner(tmp_path, monkeypatch):
+    configure(tmp_path, monkeypatch)
     monkeypatch.delenv("SAAS_ONCALL_OWNER")
     with pytest.raises(MonitoringConfigError, match="SAAS_ONCALL_OWNER"):
         render_config(tmp_path / "output")

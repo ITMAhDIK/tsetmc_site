@@ -109,6 +109,24 @@ def validate_evidence(document: Any, *, now: datetime | None = None) -> tuple[Ga
     return tuple(accepted)
 
 
+def _read_evidence_file(path: Path) -> Any:
+    try:
+        metadata = path.lstat()
+    except OSError as exc:
+        raise ReleaseGateError("release evidence file cannot be read") from exc
+    if not path.is_file() or path.is_symlink():
+        raise ReleaseGateError("release evidence must be a regular, non-symlink file")
+    permissions = metadata.st_mode & 0o777
+    if metadata.st_uid != os.geteuid() or not permissions & 0o400 or permissions & 0o027:
+        raise ReleaseGateError(
+            "release evidence must be owned by the container user, owner-readable, and not group-writable or world-accessible"
+        )
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ReleaseGateError("release evidence file is not readable valid JSON") from exc
+
+
 def main() -> int:
     path_value = os.getenv("SAAS_RELEASE_EVIDENCE_FILE", "").strip()
     if not path_value:
@@ -116,7 +134,7 @@ def main() -> int:
         return 2
     path = Path(path_value)
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = _read_evidence_file(path)
         accepted = validate_evidence(document)
     except (OSError, json.JSONDecodeError, ReleaseGateError) as exc:
         print(f"Production release blocked: {exc}", file=sys.stderr)
