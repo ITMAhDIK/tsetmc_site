@@ -5,6 +5,7 @@ from datetime import datetime
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError,URLError
 from uuid import UUID
+from datetime import datetime, timezone
 from fastapi import Depends,HTTPException,Request as FastAPIRequest
 from crm_service.db import get_conn
 from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
