@@ -285,3 +285,69 @@ def test_support_assignment_uses_identity_role_check(support_context, monkeypatc
         json={"assigned_to": str(uuid4())},
     )
     assert denied.status_code == 422
+
+
+def test_crm_projects_identity_user_on_authenticated_request(support_context, monkeypatch):
+    import json
+    from crm_service import identity as crm_identity
+    from crm_service.identity import current_user
+
+    app = support_context["app"]
+    client = support_context["client"]
+    get_conn = __import__("crm_service.db", fromlist=["get_conn"]).get_conn
+    previous_user = app.dependency_overrides.pop(current_user, None)
+    projected_id = uuid4()
+    timestamp = datetime.now(timezone.utc).isoformat()
+    principal = {
+        "principal": {
+            "user": {
+                "id": str(projected_id),
+                "username": "identity_projection_user",
+                "display_name": "Identity Projected Customer",
+                "status": "active",
+                "phone_e164": None,
+                "phone_verified_at": None,
+                "email_verified_at": None,
+                "created_at": timestamp,
+            },
+            "roles": ["admin"],
+            "permissions": ["crm.read"],
+            "mfa_enabled": True,
+            "mfa_verified_at": timestamp,
+        }
+    }
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return json.dumps(principal).encode("utf-8")
+
+    monkeypatch.setattr(crm_identity, "urlopen", lambda _request, timeout: Response())
+    try:
+        response = client.get(
+            f"/crm/customers/{projected_id}",
+            headers={"Authorization": "Bearer identity-session-token"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["customer"]["username"] == "identity_projection_user"
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
+            projection = conn.execute(
+                """SELECT username,display_name,account_status,phone_verified,email_verified
+                   FROM crm_customers WHERE user_id=%s""",
+                (projected_id,),
+            ).fetchone()
+        assert projection == {
+            "username": "identity_projection_user",
+            "display_name": "Identity Projected Customer",
+            "account_status": "active",
+            "phone_verified": False,
+            "email_verified": False,
+        }
+    finally:
+        if previous_user is not None:
+            app.dependency_overrides[current_user] = previous_user
+        else:
+            app.dependency_overrides.pop(current_user, None)
