@@ -583,13 +583,14 @@ def test_commerce_owns_superadmin_financial_routes_and_requires_privileged_mfa(c
         if getattr(route, "path", None)
     }
     assert {
-        "/admin/dashboard", "/admin/plans", "/admin/plans/{plan_id}",
+        "/admin/plans", "/admin/plans/{plan_id}",
         "/admin/subscriptions", "/admin/payments/orders",
         "/admin/users/{user_id}/wallet",
         "/admin/users/{user_id}/wallet/adjustments",
         "/admin/withdrawals", "/admin/withdrawals/{withdrawal_id}/review",
-        "/admin/referrals",
+        "/admin/referrals", "/admin/commerce-audit-logs",
     } <= routes
+    assert "/admin/dashboard" not in routes
 
     from commerce_service import identity as identity_module
     denied_principal = {
@@ -600,7 +601,7 @@ def test_commerce_owns_superadmin_financial_routes_and_requires_privileged_mfa(c
         "mfa_enabled": False, "mfa_verified_at": None,
     }
     monkeypatch.setattr(identity_module, "_request_identity", lambda _token: denied_principal)
-    denied = client.get("/admin/dashboard", headers=auth_headers())
+    denied = client.get("/admin/plans", headers=auth_headers())
     assert denied.status_code == 403
 
 
@@ -693,21 +694,26 @@ def test_commerce_admin_plan_and_withdrawal_workflows_write_only_commerce(client
     ).fetchone()["status"] == "approved"
 
 
-def test_commerce_dashboard_aggregates_identity_and_financial_metrics(client, db, monkeypatch):
-    _make_superadmin(monkeypatch)
-    from commerce_service import identity as identity_module
-    monkeypatch.setattr(
-        identity_module, "get_identity_user_summary",
-        lambda: {"total_users": 25, "active_users": 20, "new_users_30d": 4},
+def test_internal_commerce_summary_requires_service_token_and_returns_financial_metrics(
+    client, db,
+):
+    missing = client.get("/internal/admin/summary")
+    assert missing.status_code == 401
+    valid = client.get(
+        "/internal/admin/summary",
+        headers={"X-Commerce-Service-Token": "commerce-test-service-token-" + "c" * 32},
     )
-    response = client.get("/admin/dashboard", headers=auth_headers())
-    assert response.status_code == 200, response.text
-    summary = response.json()["summary"]
-    assert summary["total_users"] == 25
-    assert summary["active_users"] == 20
-    assert summary["new_users_30d"] == 4
-    assert "pending_payment_orders" in summary
-    assert "gross_paid_toman_30d" in summary
+    assert valid.status_code == 200, valid.text
+    summary = valid.json()["summary"]
+    assert {
+        "active_subscriptions",
+        "pending_payment_orders",
+        "paid_orders_30d",
+        "gross_paid_toman_30d",
+        "pending_withdrawals",
+        "pending_referrals",
+    } <= set(summary)
+    assert all(type(value) is int and value >= 0 for value in summary.values())
 
 
 def test_commerce_audit_log_endpoint_returns_financial_audit_records(client, db, monkeypatch):
