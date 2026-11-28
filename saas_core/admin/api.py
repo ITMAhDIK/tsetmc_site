@@ -38,7 +38,19 @@ class RoleBody(BaseModel):
 @router.get("/dashboard")
 def dashboard(user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"users.read")
-    return {"summary":dashboard_summary(conn)}
+    summary = dict(dashboard_summary(conn))
+    from saas_core.auth.commerce_client import (
+        CommerceUnavailable, admin_financial_summary, commerce_enabled,
+    )
+    if commerce_enabled():
+        try:
+            summary.update(admin_financial_summary())
+        except CommerceUnavailable:
+            raise HTTPException(
+                status_code=503,
+                detail="Commerce financial summary is temporarily unavailable",
+            ) from None
+    return {"summary": summary}
 
 
 @router.get("/users")
