@@ -95,7 +95,7 @@ def test_weekly_retention_keeps_newest_four_local_and_remote_archives(tmp_path):
     backup_dir = tmp_path / "backups" / "weekly"
     backup_dir.mkdir(parents=True)
     current = backup_dir / "tloomberg-saas-weekly-20261128T030000Z-999.dump.age"
-    _write_archive(current, b"age-encryption.org/v1\\ncurrent-weekly-payload")
+    _write_archive(current, b"age-encryption.org/v1\ncurrent-weekly-payload")
 
     old_names = [
         f"tloomberg-saas-weekly-202611{day:02d}T030000Z-{day}.dump.age"
@@ -104,33 +104,33 @@ def test_weekly_retention_keeps_newest_four_local_and_remote_archives(tmp_path):
     old_archives = []
     for name in old_names:
         archive = backup_dir / name
-        _write_archive(archive, b"age-encryption.org/v1\\n" + name.encode("ascii"))
+        _write_archive(archive, b"age-encryption.org/v1\n" + name.encode("ascii"))
         old_archives.append(archive)
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     capture = tmp_path / "rclone-calls.txt"
-    remote_names = "\\n".join(old_names)
+    remote_names = "\n".join(old_names)
     fake = bin_dir / "rclone"
-    fake.write_text(
-        "#!/usr/bin/env bash\\n"
-        "set -e\\n"
-        "printf '%s\\\\n' \"$*\" >> \"$RCLONE_CAPTURE\"\\n"
-        "case \"$1\" in\\n"
-        "  copyto) exit 0 ;;\\n"
-        "  lsf)\\n"
-        "    if [[ \"$2\" == */weekly ]]; then printf '%s\\\\n' \"$RCLONE_REMOTE_LIST\";\\n"
-        "    else printf 'object\\\\n'; fi\\n"
-        "    exit 0 ;;\\n"
-        "  cat)\\n"
-        "    if [[ \"$2\" == *.sha256 ]]; then cat \"$RCLONE_LOCAL_CHECKSUM\";\\n"
-        "    elif [[ \"$2\" == *.dump.age ]]; then cat \"$RCLONE_LOCAL_ARCHIVE\";\\n"
-        "    else exit 3; fi; exit 0 ;;\\n"
-        "  deletefile) exit 0 ;;\\n"
-        "esac\\n"
-        "exit 2\\n",
-        encoding="utf-8",
-    )
+    script = "\n".join([
+        "#!/usr/bin/env bash",
+        "set -e",
+        "printf '%s\\n' \"$*\" >> \"$RCLONE_CAPTURE\"",
+        "case \"$1\" in",
+        "  copyto) exit 0 ;;",
+        "  lsf)",
+        "    if [[ \"$2\" == */weekly ]]; then printf '%s\\n' \"$RCLONE_REMOTE_LIST\";",
+        "    else printf 'object\\n'; fi",
+        "    exit 0 ;;",
+        "  cat)",
+        "    if [[ \"$2\" == *.sha256 ]]; then cat \"$RCLONE_LOCAL_CHECKSUM\";",
+        "    elif [[ \"$2\" == *.dump.age ]]; then cat \"$RCLONE_LOCAL_ARCHIVE\";",
+        "    else exit 3; fi; exit 0 ;;",
+        "  deletefile) exit 0 ;;",
+        "esac",
+        "exit 2",
+    ])
+    fake.write_text(script + "\n", encoding="utf-8")
     fake.chmod(0o700)
 
     env = os.environ.copy()
