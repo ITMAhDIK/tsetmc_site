@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly Tloomberg SaaS encrypted off-host backup schedule
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00 UTC
+RandomizedDelaySec=20m
+Persistent=true
+Unit=tloomberg-saas-offsite-backup-weekly.service
+
+[Install]
+WantedBy=timers.target
