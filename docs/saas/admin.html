@@ -331,6 +331,22 @@
         x.integrity==='verified'?'سالم و تأییدشده':'نامعتبر'
       ]);
       p.append(table(key==='migration'?['شناسه Migration','زمان','سلامت']:['زمان','حجم','سلامت'],rows));
+      if(key==='migration'){
+        for(const item of (d.backups?.migration||[])){
+          const row=node('div');
+          row.append(node('span',(item.migration_id||'—')+' · '+item.created_at));
+          row.append(button('حذف پس از تأیید Migration',async()=>{
+            const first=window.prompt('پس از اطمینان از تکمیل Migration، شناسه را وارد کنید:');
+            if(first!==item.migration_id || !first)throw new Error('شناسه Migration مطابقت ندارد.');
+            const second=window.prompt('برای تأیید نهایی، شناسه را دوباره وارد کنید:');
+            if(second!==item.migration_id)throw new Error('تأیید دوم انجام نشد.');
+            const result=await api('/admin/backups/migration','DELETE',{migration_id:item.migration_id,confirmed:true});
+            notice('نسخهٔ Migration از مقصد جداگانه و نسخهٔ محلی حذف شد: '+result.migration_id,'success');
+            await loadBackups();
+          },'danger'));
+          p.append(row);
+        }
+      }
     }
     p.append(node('p','نسخه‌های روزانه، هفتگی، ماهانه و Migration در پوشه‌ها و چرخه‌های نگهداری جدا هستند. حذف روزانه به آرشیوهای دیگر دست نمی‌زند.','muted'));
     show(p);
