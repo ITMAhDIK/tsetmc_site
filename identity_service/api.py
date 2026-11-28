@@ -620,6 +620,56 @@ def mfa_verify(body:MfaCodeBody,principal=Depends(_current_user),conn=Depends(ge
     _mfa_change(conn,principal,body.code,False)
     return {"verified":True,"verified_at":"session-bound"}
 
+
+def _internal_mfa_actor(conn, actor_token: str | None) -> dict:
+    actor = _principal(conn, actor_token or "")
+    if not actor:
+        raise HTTPException(status_code=401, detail="acting user session is invalid")
+    _privileged(actor)
+    return actor
+
+
+@app.get("/internal/mfa/status", dependencies=[Depends(_service_auth)])
+def internal_mfa_status(
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return {
+        "enabled": bool(actor["mfa_enabled"]),
+        "verified_for_session": actor.get("mfa_verified_at") is not None,
+    }
+
+
+@app.post("/internal/mfa/setup", dependencies=[Depends(_service_auth)])
+def internal_mfa_setup(
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return mfa_setup(principal=actor, conn=conn)
+
+
+@app.post("/internal/mfa/confirm", dependencies=[Depends(_service_auth)])
+def internal_mfa_confirm(
+    body: MfaCodeBody,
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return mfa_confirm(body=body, principal=actor, conn=conn)
+
+
+@app.post("/internal/mfa/verify", dependencies=[Depends(_service_auth)])
+def internal_mfa_verify(
+    body: MfaCodeBody,
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return mfa_verify(body=body, principal=actor, conn=conn)
+
+
 @app.post("/internal/introspect",dependencies=[Depends(_service_auth)])
 def introspect(body:InternalTokenBody,conn=Depends(get_conn)):
     with conn.transaction():
