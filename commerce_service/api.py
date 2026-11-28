@@ -149,6 +149,25 @@ def _service_auth(x_commerce_service_token: str | None = Header(default=None, al
         raise HTTPException(status_code=401, detail="Commerce service authentication required")
 
 
+@app.get("/internal/admin/summary", dependencies=[Depends(_service_auth)])
+def internal_admin_summary(conn=Depends(get_conn)):
+    """Minimal Commerce-owned KPIs for the SaaS admin dashboard aggregator."""
+    row = conn.execute(
+        """SELECT
+             (SELECT count(*)::bigint FROM subscriptions
+               WHERE status='active' AND starts_at<=now() AND ends_at>now()) AS active_subscriptions,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status IN ('created','pending')) AS pending_payment_orders,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS paid_orders_30d,
+             (SELECT COALESCE(sum(amount_toman),0)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS gross_paid_toman_30d,
+             (SELECT count(*)::bigint FROM withdrawal_requests WHERE status='requested') AS pending_withdrawals,
+             (SELECT count(*)::bigint FROM referrals WHERE status='pending') AS pending_referrals"""
+    ).fetchone()
+    return {"summary": row}
+
+
 @app.get("/internal/users/{user_id}/subscriptions", dependencies=[Depends(_service_auth)])
 def internal_subscriptions(user_id: UUID, conn=Depends(get_conn)):
     with conn.cursor() as cur:
