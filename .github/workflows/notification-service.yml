@@ -71,6 +71,13 @@ jobs:
           SAAS_TRUSTED_HOSTS: saas.example.com
           SAAS_ALLOWED_ORIGINS: https://saas.example.com
           SAAS_EXPECTED_DATABASE_NAME: tloomberg_saas
+          SAAS_BACKUP_DATABASE_URL: postgresql://saas_backup@db.internal:5432/tloomberg_saas?sslmode=verify-full
+          SAAS_EXPECTED_DB_NAME: tloomberg_saas
+          SAAS_BACKUP_AGE_RECIPIENT: age1ci-placeholder-public-recipient
+          SAAS_BACKUP_REMOTE: ci-backup:tloomberg-saas
+          SAAS_BACKUP_HOST_DIR: /tmp/tloomberg-saas-backups
+          SAAS_BACKUP_PGPASS_FILE: /tmp/saas-backup.pgpass
+          SAAS_RCLONE_CONFIG_FILE: /tmp/rclone.conf
           IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity
           COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce
           ANALYTICS_EXPECTED_DATABASE_NAME: tloomberg_analytics
