@@ -16,6 +16,9 @@ def connect(name_env,url_env):
     conn=psycopg.connect(dsn,row_factory=dict_row,connect_timeout=5)
     actual=conn.execute("SELECT current_database() AS name").fetchone()["name"]
     if actual!=expected: conn.close(); raise RuntimeError(f"Refusing connection: {actual!r} != expected database")
+    # Finish the identity-check transaction before the read-only import snapshot
+    # or the target write transaction begins.
+    conn.commit()
     return conn
 
 def main():
