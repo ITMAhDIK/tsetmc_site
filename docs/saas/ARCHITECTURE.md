@@ -53,9 +53,10 @@ The same-origin Edge in `Caddyfile.saas` is the public API router:
 - Commerce-owned financial admin paths under `/api/v1/admin/*` →
   Commerce (plans, subscriptions, payment reconciliation, wallet, withdrawals,
   referrals and Commerce audit logs)
-- `/api/v1/admin/dashboard` → SaaS. The SaaS dashboard BFF combines SaaS-owned
-  user KPIs with the private `GET /internal/admin/summary` contract from
-  Commerce; it does not query or join Commerce tables
+- `/api/v1/admin/dashboard` → SaaS. The SaaS dashboard BFF combines user KPIs
+  from Identity's private `GET /internal/users/summary` contract with financial
+  KPIs from Commerce's private `GET /internal/admin/summary` contract. It does
+  not query or join either service database
 - `/api/v1/crm/*` and `/api/v1/support/*` → CRM
 - Remaining account/profile and SaaS user/role/backup admin APIs → SaaS
 
@@ -81,8 +82,10 @@ payout execution remain unavailable until approved integrations exist.
 
 Commerce owns all Super Admin financial APIs and the append-only financial
 audit log. SaaS no longer reads or writes Commerce tables. SaaS retains only
-account/user/role/backup operations and the dashboard composition endpoint;
-financial KPIs are fetched over Commerce's private service-token contract.
+account/user/role/backup operations and the dashboard composition endpoint.
+The BFF fetches user aggregates from Identity and financial aggregates from
+Commerce over separate private service-token contracts; it does not store or
+recalculate those service-owned metrics.
 SaaS can manage Identity-owned account roles/status through Identity's private
 contract.
 
