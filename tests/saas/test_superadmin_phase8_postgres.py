@@ -372,6 +372,14 @@ def test_signup_requires_reviewed_current_legal_versions_before_otp_is_queued(ad
         "privacy_version": privacy_v1,
         "source": "phone_otp_signup",
     }
+    phone_user_id = conn.execute(
+        "SELECT id FROM users WHERE phone_e164=%s", (phone,)
+    ).fetchone()["id"]
+    legacy_wallet_rows = conn.execute(
+        "SELECT COUNT(*) AS n FROM wallet_accounts WHERE user_id=%s",
+        (phone_user_id,),
+    ).fetchone()["n"]
+    assert legacy_wallet_rows == 0
 
 
 def test_password_signup_stores_legal_versions_and_issues_secure_same_origin_session(admin_context, monkeypatch):
@@ -403,6 +411,12 @@ def test_password_signup_stores_legal_versions_and_issues_secure_same_origin_ses
         me = client.get("/auth/me")
         assert me.status_code == 200
         user_id = me.json()["user"]["id"]
+
+    legacy_wallet_rows = conn.execute(
+        "SELECT COUNT(*) AS n FROM wallet_accounts WHERE user_id=%s",
+        (user_id,),
+    ).fetchone()["n"]
+    assert legacy_wallet_rows == 0
 
     acceptance = conn.execute(
         """SELECT terms_version,privacy_version,source
