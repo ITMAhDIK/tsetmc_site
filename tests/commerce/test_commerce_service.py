@@ -617,7 +617,7 @@ def test_commerce_admin_wallet_adjustment_is_idempotent_audited_and_respects_res
     from commerce_service.wallet.wallet_repository import post_ledger_entry
     post_ledger_entry(
         db, user_id=target, bucket="cash", entry_type="topup",
-        amount_toman=100000, idempotency_key="admin-wallet-seed-cash-001",
+        amount_toman=150000, idempotency_key="admin-wallet-seed-cash-001",
     )
     db.execute(
         """INSERT INTO withdrawal_requests(user_id,amount_toman,status,bank_account_token,idempotency_key)
@@ -638,13 +638,13 @@ def test_commerce_admin_wallet_adjustment_is_idempotent_audited_and_respects_res
     reserved_cash_debit = client.post(
         url,
         headers={**auth_headers(), "Idempotency-Key": "commerce-admin-wallet-adjust-002"},
-        json={"bucket": "cash", "amount_toman": -1, "reason": "cannot use reserved cash"},
+        json={"bucket": "cash", "amount_toman": -50001, "reason": "cannot use reserved cash"},
     )
     assert reserved_cash_debit.status_code == 409
 
     summary = client.get(f"/admin/users/{target}/wallet", headers=auth_headers())
     assert summary.status_code == 200
-    assert summary.json()["balances"]["cash_toman"] == 60000
+    assert summary.json()["balances"]["cash_toman"] == 110000
     audit = db.execute(
         """SELECT action,target_id FROM commerce_admin_audit_logs
            WHERE actor_user_id=%s ORDER BY created_at DESC LIMIT 1""",
