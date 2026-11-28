@@ -67,12 +67,12 @@ def test_phase8_admin_domains_are_mounted_only_on_their_canonical_services():
 
     # Product analytics and privacy administration belong exclusively to Analytics.
     analytics_admin = {
-        "/admin/overview",
-        "/admin/pages",
-        "/admin/heatmap",
-        "/admin/funnel",
-        "/admin/retention",
-        "/admin/paths",
+        "/analytics/admin/overview",
+        "/analytics/admin/pages",
+        "/analytics/admin/heatmap",
+        "/analytics/admin/funnel",
+        "/analytics/admin/retention",
+        "/analytics/admin/paths",
     }
     assert analytics_admin <= analytics
     assert not (analytics_admin & saas)
