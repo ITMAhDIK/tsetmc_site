@@ -69,7 +69,7 @@ if [[ "$actual_db" != "$SAAS_EXPECTED_DB_NAME" ]]; then
 fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-base_name="tloomberg-saas-${BACKUP_KIND}-${timestamp}-$"
+base_name="tloomberg-saas-${BACKUP_KIND}-${timestamp}-$$"
 final_archive="$backup_dir/$base_name.dump.age"
 final_checksum="$final_archive.sha256"
 
