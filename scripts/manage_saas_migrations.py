@@ -35,6 +35,7 @@ LEGACY_SERVICE_OWNED_TABLES = frozenset({
     "payment_attempts",
     "gateway_events",
     "payment_refunds",
+    "payment_reconciliation_notes",
     "wallet_accounts",
     "wallet_ledger_entries",
     "wallet_bank_accounts",
