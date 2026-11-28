@@ -5,13 +5,12 @@ from pydantic import BaseModel, Field
 from saas_core.auth.api import current_user, get_conn, require_admin_mfa
 from saas_core.auth.authorization import AuthorizationDenied, require_permission
 from saas_core.auth.identity_client import (
-    identity_enabled, user_action, sync_target_projection, IdentityUnauthorized,
-    IdentityUnavailable, IdentityRequestError,
+    identity_enabled, user_action, sync_target_projection, user_summary,
+    admin_users, admin_user_detail, admin_roles, admin_audit_logs,
+    IdentityUnauthorized, IdentityUnavailable, IdentityRequestError,
 )
 from .service import (
-    change_user_role, change_user_status, dashboard_summary, get_user_detail,
-    list_audit_logs, list_roles, list_users,
-    list_backup_catalog, request_backup, delete_migration_backup,
+    list_audit_logs, list_backup_catalog, request_backup, delete_migration_backup,
 )
 
 router=APIRouter(prefix="/admin",tags=["superadmin"],dependencies=[Depends(require_admin_mfa)])
@@ -19,6 +18,8 @@ router=APIRouter(prefix="/admin",tags=["superadmin"],dependencies=[Depends(requi
 
 def _require(conn, principal, permission):
     user_id = principal["id"]
+    if identity_enabled() and not isinstance(principal.get("permissions"), list):
+        raise HTTPException(status_code=503, detail="Identity authorization claims are unavailable")
     try:
         require_permission(conn, user_id, "superadmin.console.access", principal=principal)
         require_permission(conn,user_id,permission,principal=principal)
@@ -38,32 +39,22 @@ class RoleBody(BaseModel):
 @router.get("/dashboard")
 def dashboard(user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"users.read")
-    from saas_core.auth.identity_client import (
-        IdentityUnavailable, identity_enabled, user_summary,
-    )
-    if identity_enabled():
-        try:
-            summary = user_summary()
-        except IdentityUnavailable:
-            raise HTTPException(
-                status_code=503,
-                detail="Identity user summary is temporarily unavailable",
-            ) from None
-    else:
-        # Local development fallback only; production config requires Identity.
-        summary = dict(dashboard_summary(conn))
-
     from saas_core.auth.commerce_client import (
         CommerceUnavailable, admin_financial_summary, commerce_enabled,
     )
-    if commerce_enabled():
-        try:
-            summary.update(admin_financial_summary())
-        except CommerceUnavailable:
-            raise HTTPException(
-                status_code=503,
-                detail="Commerce financial summary is temporarily unavailable",
-            ) from None
+    if not identity_enabled() or not commerce_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="Identity and Commerce services must both be configured for the admin dashboard",
+        )
+    try:
+        summary = user_summary()
+        summary.update(admin_financial_summary())
+    except (IdentityUnavailable, CommerceUnavailable):
+        raise HTTPException(
+            status_code=503,
+            detail="An authoritative admin dashboard service is temporarily unavailable",
+        ) from None
     return {"summary": summary}
 
 
@@ -73,74 +64,92 @@ def users(q:str|None=None,status:str|None=None,
           offset:int=Query(default=0,ge=0,le=10_000),
           user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"users.read")
+    if not identity_enabled():
+        raise HTTPException(status_code=503, detail="Identity service is not configured")
     try:
-        return list_users(conn,query=q,status=status,limit=limit,offset=offset)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc))
+        return admin_users(
+            user_token=user.get("_identity_token", ""), query=q, status=status,
+            limit=limit, offset=offset,
+        )
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the user search") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity user directory is temporarily unavailable") from None
 
 
 @router.get("/users/{user_id}")
 def user_detail(user_id:UUID,user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"users.read")
-    row=get_user_detail(conn,user_id=user_id)
-    if not row:
-        raise HTTPException(status_code=404,detail="user not found")
-    return {"user":row}
+    if not identity_enabled():
+        raise HTTPException(status_code=503, detail="Identity service is not configured")
+    try:
+        return admin_user_detail(user_token=user.get("_identity_token", ""), user_id=user_id)
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the user detail request") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity user detail is temporarily unavailable") from None
 
 
 @router.patch("/users/{user_id}/status")
 def user_status(user_id:UUID,body:UserStatusBody,user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"users.manage")
-    if identity_enabled():
-        try:
-            result = user_action(f"/internal/users/{user_id}/status", user_token=user.get("_identity_token", ""),
-                                 payload=body.model_dump())
-            sync_target_projection(conn, result)
-            return {"user": result.get("principal", {}).get("user")}
-        except IdentityUnauthorized:
-            raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
-        except IdentityRequestError as exc:
-            raise HTTPException(status_code=exc.status_code, detail="Identity rejected the status change") from None
-        except IdentityUnavailable:
-            raise HTTPException(status_code=503, detail="Identity service is temporarily unavailable") from None
+    if not identity_enabled():
+        raise HTTPException(status_code=503, detail="Identity service is not configured")
     try:
-        return {"user":change_user_status(conn,actor_id=user["id"],user_id=user_id,
-                                             status=body.status,reason=body.reason)}
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc))
-    except LookupError as exc:
-        raise HTTPException(status_code=404,detail=str(exc))
+        result = user_action(
+            f"/internal/users/{user_id}/status",
+            user_token=user.get("_identity_token", ""),
+            payload=body.model_dump(),
+        )
+        sync_target_projection(conn, result)
+        return {"user": result.get("principal", {}).get("user")}
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the status change") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity service is temporarily unavailable") from None
 
 
 @router.get("/roles")
 def roles(user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"roles.manage")
-    return {"roles":list_roles(conn)}
+    if not identity_enabled():
+        raise HTTPException(status_code=503, detail="Identity service is not configured")
+    try:
+        return admin_roles(user_token=user.get("_identity_token", ""))
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the role catalogue request") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity role catalogue is temporarily unavailable") from None
 
 
 @router.put("/users/{user_id}/roles/{role_code}")
 def user_role(user_id:UUID,role_code:str,body:RoleBody,
               user=Depends(current_user),conn=Depends(get_conn)):
     _require(conn, user,"roles.manage")
-    if identity_enabled():
-        try:
-            result = user_action(f"/internal/users/{user_id}/roles/{role_code}", user_token=user.get("_identity_token", ""),
-                                 payload=body.model_dump(), method="PUT")
-            sync_target_projection(conn, result)
-            return {"user_id": user_id, "role": role_code, "granted": body.grant}
-        except IdentityUnauthorized:
-            raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
-        except IdentityRequestError as exc:
-            raise HTTPException(status_code=exc.status_code, detail="Identity rejected the role change") from None
-        except IdentityUnavailable:
-            raise HTTPException(status_code=503, detail="Identity service is temporarily unavailable") from None
+    if not identity_enabled():
+        raise HTTPException(status_code=503, detail="Identity service is not configured")
     try:
-        return change_user_role(conn,actor_id=user["id"],user_id=user_id,
-                                role_code=role_code,grant=body.grant)
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc))
-    except LookupError as exc:
-        raise HTTPException(status_code=404,detail=str(exc))
+        result = user_action(
+            f"/internal/users/{user_id}/roles/{role_code}",
+            user_token=user.get("_identity_token", ""),
+            payload=body.model_dump(), method="PUT",
+        )
+        sync_target_projection(conn, result)
+        return {"user_id": user_id, "role": role_code, "granted": body.grant}
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the role change") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity service is temporarily unavailable") from None
 
 
 class BackupRequestBody(BaseModel):
@@ -201,3 +210,26 @@ def audit_logs(actor_id:UUID|None=None,action:str|None=None,target_type:str|None
     _require(conn, user,"audit.read")
     return {"logs":list_audit_logs(conn,actor_id=actor_id,action=action,
                                    target_type=target_type,limit=limit,offset=offset)}
+
+
+@router.get("/identity-audit-logs")
+def identity_audit_logs(
+    actor_id: UUID | None = None, action: str | None = None, target_type: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10_000),
+    user=Depends(current_user), conn=Depends(get_conn),
+):
+    _require(conn, user, "audit.read")
+    if not identity_enabled():
+        raise HTTPException(status_code=503, detail="Identity service is not configured")
+    try:
+        return admin_audit_logs(
+            user_token=user.get("_identity_token", ""), actor_id=actor_id, action=action,
+            target_type=target_type, limit=limit, offset=offset,
+        )
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the audit request") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity audit history is temporarily unavailable") from None
