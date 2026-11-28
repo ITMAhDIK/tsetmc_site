@@ -255,3 +255,33 @@ def test_password_registration_persists_immutable_legal_acceptance_and_starts_se
     assert acceptance=={"terms_version":"terms-2026-01","privacy_version":"privacy-2026-01"}
     with pytest.raises(psycopg.errors.RaiseException):
         db.execute("UPDATE legal_acceptances SET terms_version='tampered' WHERE user_id=%s",(user_id,))
+
+
+def test_private_user_authorization_returns_minimal_active_role_projection(client,db):
+    user_id,token=create_user(db,"identity_support_assignee")
+    db.execute("DELETE FROM user_roles WHERE user_id=%s",(user_id,))
+    db.execute(
+        """INSERT INTO user_roles(user_id,role_id)
+           SELECT %s,id FROM roles WHERE code='support'""",
+        (user_id,),
+    )
+    db.commit()
+    service="identity-test-service-token-"+"x"*24
+    response=client.get(
+        f"/internal/users/{user_id}/authorization",
+        headers={"X-Identity-Service-Token":service},
+    )
+    assert response.status_code==200,response.text
+    assert response.json()=={"active":True,"roles":["support"]}
+
+    forbidden=client.get(f"/internal/users/{user_id}/authorization")
+    assert forbidden.status_code==401
+
+    db.execute("UPDATE users SET status='suspended' WHERE id=%s",(user_id,))
+    db.commit()
+    suspended=client.get(
+        f"/internal/users/{user_id}/authorization",
+        headers={"X-Identity-Service-Token":service},
+    )
+    assert suspended.status_code==200
+    assert suspended.json()=={"active":False,"roles":["support"]}
