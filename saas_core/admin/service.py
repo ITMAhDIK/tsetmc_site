@@ -583,3 +583,105 @@ def list_audit_logs(conn, *, actor_id: UUID | None, action: str | None,
             (*params,limit,offset),
         )
         return cur.fetchall()
+
+
+def list_backup_catalog():
+    """Return only safe backup metadata; never expose local paths or raw secrets."""
+    import os
+    import re
+    from pathlib import Path
+
+    root_value = os.getenv("SAAS_BACKUP_DIR", "").strip()
+    if not root_value:
+        raise RuntimeError("SAAS_BACKUP_DIR is not configured")
+    root = Path(root_value).expanduser().resolve()
+    if not root.is_dir():
+        return {"daily": [], "weekly": [], "monthly": [], "migration": []}
+
+    records = []
+    pattern = re.compile(r"^tloomberg-saas-(\d{8}T\d{6}Z)-\d+\.dump\.age$")
+    for archive in root.glob("tloomberg-saas-*.dump.age"):
+        match = pattern.match(archive.name)
+        if not match or archive.is_symlink() or not archive.is_file():
+            continue
+        checksum = Path(str(archive) + ".sha256")
+        if checksum.is_symlink() or not checksum.is_file():
+            continue
+        try:
+            import hashlib
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            expected = checksum.read_text(encoding="ascii").strip()
+            stat = archive.stat()
+            if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest != expected:
+                integrity = "invalid"
+            else:
+                integrity = "checksum_verified"
+            from datetime import datetime, timezone
+            created = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            records.append({
+                "id": archive.name,
+                "created_at": created.isoformat(),
+                "size_bytes": stat.st_size,
+                "integrity": integrity,
+            })
+        except (OSError, ValueError):
+            continue
+
+    records.sort(key=lambda item: item["created_at"], reverse=True)
+    latest_daily = records[:1]
+    weekly = records[::7][:4]
+    monthly = records[::30][:12]
+    return {"daily": latest_daily, "weekly": weekly, "monthly": monthly, "migration": []}
+
+
+def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None = None):
+    """Launch the preconfigured server-side encrypted backup routine."""
+    import os
+    import re
+    import subprocess
+    from pathlib import Path
+
+    if kind not in {"daily", "migration"}:
+        raise ValueError("backup kind must be daily or migration")
+    if kind == "migration":
+        migration_id = (migration_id or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,79}", migration_id):
+            raise ValueError("migration_id must be 3-80 safe characters")
+    elif migration_id is not None:
+        raise ValueError("migration_id is only valid for migration backups")
+
+    script_value = os.getenv("SAAS_BACKUP_SCRIPT", "").strip()
+    if not script_value:
+        raise RuntimeError("SAAS_BACKUP_SCRIPT is not configured")
+    script = Path(script_value).resolve()
+    if not script.is_file() or not os.access(script, os.X_OK):
+        raise RuntimeError("configured backup script is unavailable")
+    env = os.environ.copy()
+    # Migration snapshots are written to a separate, non-rotating subdirectory.
+    if kind == "migration":
+        root = Path(env.get("SAAS_BACKUP_DIR", "")).resolve()
+        env["SAAS_BACKUP_DIR"] = str(root / "migration" / migration_id)
+    result = subprocess.run(
+        [str(script)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=1800,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("backup command failed; inspect protected server logs")
+    # The script must have completed its own pg_restore archive verification,
+    # age encryption and checksum publication before this audit is written.
+    with conn.transaction():
+        _audit(
+            conn,
+            actor_id=actor_id,
+            action="superadmin.backup.create",
+            target_type="backup",
+            target_id=kind if kind == "daily" else f"migration:{migration_id}",
+            after={"kind": kind, "migration_id": migration_id, "result": "created"},
+        )
+    return {"kind": kind, "status": "created", "migration_id": migration_id}
