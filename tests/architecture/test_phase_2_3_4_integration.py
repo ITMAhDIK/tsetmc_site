@@ -309,15 +309,22 @@ def test_identity_signup_account_api_projection_and_commerce_entitlements_work_t
     assert updated_profile.status_code == 200, updated_profile.text
     assert updated_profile.json()["profile"]["display_name"] == "Phase 2 and 3 Integrated"
 
-    # The Identity profile endpoint intentionally returns only the user
-    # document. The SaaS projection must preserve roles already synchronized
-    # from the authoritative introspection response.
+    # Roles and permissions remain solely Identity-owned. SaaS stores only
+    # non-secret account/profile projections and must not create a second RBAC
+    # authority, even when a profile-only Identity response omits role claims.
+    identity_roles = identity_db.execute(
+        """SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+           WHERE ur.user_id=%s ORDER BY r.code""",
+        (user_id,),
+    ).fetchall()
+    assert {row["code"] for row in identity_roles} >= {"user", "admin"}
+
     mirrored_roles = saas_db.execute(
         """SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
            WHERE ur.user_id=%s ORDER BY r.code""",
         (user_id,),
     ).fetchall()
-    assert {row["code"] for row in mirrored_roles} >= {"user", "admin"}
+    assert mirrored_roles == []
 
     sessions = saas_client.get(
         "/account/sessions", headers={"Authorization": f"Bearer {session_token}"}
