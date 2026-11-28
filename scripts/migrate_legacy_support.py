@@ -69,8 +69,8 @@ def _verify_rows(conn, table: str, key: str, rows: list[dict], columns: tuple[st
 
 
 def run(*, apply: bool) -> int:
-    source = connect("SUPPORT_IMPORT_SOURCE_DATABASE_URL", "SUPPORT_IMPORT_SOURCE_DATABASE_NAME")
-    target = connect("SUPPORT_IMPORT_TARGET_DATABASE_URL", "SUPPORT_IMPORT_TARGET_DATABASE_NAME")
+    source = connect("CRM_IMPORT_SOURCE_DATABASE_URL", "CRM_IMPORT_SOURCE_DATABASE_NAME")
+    target = connect("CRM_MIGRATION_DATABASE_URL", "CRM_EXPECTED_DATABASE_NAME")
     try:
         if source.info.dbname == target.info.dbname or os.getenv("SUPPORT_IMPORT_SOURCE_DATABASE_URL") == os.getenv("SUPPORT_IMPORT_TARGET_DATABASE_URL"):
             raise RuntimeError("Support source and CRM target must be different databases")
