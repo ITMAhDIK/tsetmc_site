@@ -189,3 +189,33 @@ def get_identity_user_projection(user_id: UUID) -> dict | None:
         }
     except (KeyError, TypeError, ValueError):
         raise IdentityUnavailable("Identity returned an invalid user projection") from None
+
+
+def get_identity_user_summary() -> dict:
+    """Fetch aggregate user KPIs from Identity for the Commerce admin dashboard."""
+    base = os.getenv("IDENTITY_SERVICE_URL", "").strip().rstrip("/")
+    service_token = os.getenv("IDENTITY_SERVICE_TOKEN", "").strip()
+    if not base or len(service_token) < 32:
+        raise IdentityUnavailable("Identity service is not configured")
+    request = Request(
+        base + "/internal/users/summary",
+        headers={
+            "Accept": "application/json",
+            "X-Identity-Service-Token": service_token,
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=3.0) as response:
+            payload = json.loads(response.read(65537).decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError):
+        raise IdentityUnavailable("Identity user summary is unavailable") from None
+    if not isinstance(payload, dict):
+        raise IdentityUnavailable("Identity returned an invalid aggregate summary")
+    summary = {}
+    for key in ("total_users", "active_users", "new_users_30d"):
+        value = payload.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise IdentityUnavailable("Identity returned an invalid aggregate summary")
+        summary[key] = value
+    return summary
