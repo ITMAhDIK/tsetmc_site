@@ -31,7 +31,8 @@ def verify_commerce_database():
             """SELECT count(*) AS n FROM unnest(%s::text[]) t(name)
                WHERE to_regclass('public.'||t.name) IS NULL""",
             (["users", "plans", "payment_orders", "subscriptions",
-              "wallet_ledger_entries", "withdrawal_requests", "referrals", "wallet_order_payments"],),
+              "wallet_ledger_entries", "withdrawal_requests", "referrals", "wallet_order_payments",
+              "payment_reconciliation_notes", "commerce_admin_audit_logs"],),
         ).fetchone()["n"]
         if missing:
             pytest.fail("Commerce migrations are incomplete")
@@ -551,3 +552,135 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
         headers={**auth_headers(), "Idempotency-Key": "commerce-timeout-wallet-001"},
     )
     assert fallback.status_code == 409
+
+
+def _make_superadmin(monkeypatch):
+    from datetime import datetime, timezone
+    principal = {
+        "user": {
+            "id": str(USER_ID),
+            "status": "active",
+            "phone_e164": "+989121234567",
+            "phone_verified_at": datetime.now(timezone.utc).isoformat(),
+        },
+        "roles": ["superadmin"],
+        "permissions": [
+            "superadmin.console.access", "users.read", "subscriptions.manage",
+            "payments.read", "wallet.read", "wallet.adjust", "withdrawals.review",
+        ],
+        "mfa_enabled": True,
+        "mfa_verified_at": datetime.now(timezone.utc).isoformat(),
+    }
+    monkeypatch.setattr(identity, "_request_identity", lambda _token: principal)
+    return principal
+
+
+def test_commerce_owns_superadmin_financial_routes_and_requires_privileged_mfa(client, db, monkeypatch):
+    _make_superadmin(monkeypatch)
+
+    routes = {
+        route.path for route in client.app.routes
+        if getattr(route, "path", None)
+    }
+    assert {
+        "/admin/dashboard", "/admin/plans", "/admin/plans/{plan_id}",
+        "/admin/subscriptions", "/admin/payments/orders",
+        "/admin/users/{user_id}/wallet",
+        "/admin/users/{user_id}/wallet/adjustments",
+        "/admin/withdrawals", "/admin/withdrawals/{withdrawal_id}/review",
+        "/admin/referrals",
+    } <= routes
+
+    from commerce_service import identity as identity_module
+    denied_principal = {
+        "user": {"id": str(USER_ID), "status": "active",
+                 "phone_e164": "+989121234567",
+                 "phone_verified_at": datetime.now(timezone.utc).isoformat()},
+        "roles": ["admin"], "permissions": ["wallet.adjust"],
+        "mfa_enabled": False, "mfa_verified_at": None,
+    }
+    monkeypatch.setattr(identity_module, "_request_identity", lambda _token: denied_principal)
+    denied = client.get("/admin/dashboard", headers=auth_headers())
+    assert denied.status_code == 403
+
+
+def test_commerce_admin_wallet_adjustment_is_idempotent_audited_and_respects_reservations(
+    client, db, monkeypatch,
+):
+    _make_superadmin(monkeypatch)
+    target = uuid4()
+    db.execute(
+        "INSERT INTO users(id,status) VALUES(%s,'active')",
+        (target,),
+    )
+    db.execute("INSERT INTO wallet_accounts(user_id) VALUES(%s)", (target,))
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+    post_ledger_entry(
+        db, user_id=target, bucket="cash", entry_type="topup",
+        amount_toman=100000, idempotency_key="admin-wallet-seed-cash-001",
+    )
+    db.execute(
+        """INSERT INTO withdrawal_requests(user_id,amount_toman,status,bank_account_token,idempotency_key)
+           VALUES(%s,70000,'requested','vault-reference:test','admin-wallet-reserve-001')""",
+        (target,),
+    )
+    db.commit()
+
+    url = f"/admin/users/{target}/wallet/adjustments"
+    headers = {**auth_headers(), "Idempotency-Key": "commerce-admin-wallet-adjust-001"}
+    payload = {"bucket": "cash", "amount_toman": -40000, "reason": "approved cash correction"}
+    first = client.post(url, headers=headers, json=payload)
+    assert first.status_code == 201, first.text
+    replay = client.post(url, headers=headers, json=payload)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["already_processed"] is True
+
+    reserved_cash_debit = client.post(
+        url,
+        headers={**auth_headers(), "Idempotency-Key": "commerce-admin-wallet-adjust-002"},
+        json={"bucket": "cash", "amount_toman": -1, "reason": "cannot use reserved cash"},
+    )
+    assert reserved_cash_debit.status_code == 409
+
+    summary = client.get(f"/admin/users/{target}/wallet", headers=auth_headers())
+    assert summary.status_code == 200
+    assert summary.json()["balances"]["cash_toman"] == 60000
+    audit = db.execute(
+        """SELECT action,target_id FROM commerce_admin_audit_logs
+           WHERE actor_user_id=%s ORDER BY created_at DESC LIMIT 1""",
+        (USER_ID,),
+    ).fetchone()
+    assert audit["action"] == "commerce.wallet.adjust"
+    assert audit["target_id"] == str(target)
+
+
+def test_commerce_admin_plan_and_withdrawal_workflows_write_only_commerce(client, db, monkeypatch):
+    _make_superadmin(monkeypatch)
+    plan = db.execute("SELECT id FROM plans WHERE code='premium_monthly'").fetchone()
+    changed = client.patch(
+        f"/admin/plans/{plan['id']}", headers=auth_headers(),
+        json={"price_toman": 950000},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["plan"]["price_toman"] == 950000
+
+    target = uuid4()
+    db.execute("INSERT INTO users(id,status) VALUES(%s,'active')", (target,))
+    withdrawal = db.execute(
+        """INSERT INTO withdrawal_requests
+           (user_id,amount_toman,status,bank_account_token,idempotency_key)
+           VALUES(%s,25000,'requested','vault-reference:test','commerce-admin-review-001')
+           RETURNING id""",
+        (target,),
+    ).fetchone()["id"]
+    db.commit()
+    reviewed = client.post(
+        f"/admin/withdrawals/{withdrawal}/review",
+        headers=auth_headers(),
+        json={"decision": "approved", "note": "bank ownership review completed"},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["withdrawal"]["status"] == "approved"
+    assert db.execute(
+        "SELECT status FROM withdrawal_requests WHERE id=%s", (withdrawal,)
+    ).fetchone()["status"] == "approved"
