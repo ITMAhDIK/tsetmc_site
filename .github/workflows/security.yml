@@ -2,12 +2,10 @@ name: SaaS security checks
 
 on:
   pull_request:
-  workflow_call:
   push:
     branches:
       - main
       - refactor/architecture-stabilization-phase0
-      - fix/superadmin-backup-ci
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
