@@ -87,7 +87,7 @@ if TRUSTED_HOSTS:
 if ALLOWED_ORIGINS:
     app.add_middleware(
         CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
         max_age=600,
     )
@@ -182,3 +182,7 @@ def internal_entitlements(user_id: UUID, conn=Depends(get_conn)):
 
 app.include_router(payments_router)
 app.include_router(wallet_router)
+
+
+from commerce_service.admin_api import router as admin_router
+app.include_router(admin_router)
