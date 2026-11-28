@@ -303,3 +303,21 @@ def test_private_commerce_projection_exposes_only_required_user_fields(client,db
     assert "email" not in user
     assert "roles" not in response.json()
     assert client.get(f"/internal/users/{user_id}/commerce-projection").status_code==401
+
+
+def test_private_identity_summary_exposes_only_aggregate_user_metrics(client,db):
+    create_user(db,"identity_summary_customer")
+    service="identity-test-service-token-"+"x"*24
+    response=client.get(
+        "/internal/users/summary",
+        headers={"X-Identity-Service-Token":service},
+    )
+    assert response.status_code==200,response.text
+    summary=response.json()
+    assert summary["total_users"]==1
+    assert summary["active_users"]==1
+    assert summary["new_users_30d"]==1
+    assert "users" not in summary
+
+    denied=client.get("/internal/users/summary")
+    assert denied.status_code==401
