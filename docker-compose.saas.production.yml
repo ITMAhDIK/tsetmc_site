@@ -496,6 +496,8 @@ services:
         condition: service_healthy
       commerce-api:
         condition: service_healthy
+      crm-api:
+        condition: service_healthy
       analytics-api:
         condition: service_healthy
       notification-api:
