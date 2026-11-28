@@ -298,7 +298,7 @@ def backups(user=Depends(current_user), conn=Depends(get_conn)):
         raise HTTPException(status_code=503, detail="backup storage is not configured") from exc
 
 
-@router.post("/backups", status_code=202)
+@router.post("/backups", status_code=201)
 def create_backup(body: BackupRequestBody, user=Depends(current_user), conn=Depends(get_conn)):
     _require(conn, user, "backups.manage")
     try:
