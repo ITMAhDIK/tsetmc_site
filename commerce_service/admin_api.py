@@ -472,34 +472,3 @@ def commerce_audit_logs(
         (*params, limit, offset),
     ).fetchall()
     return {"logs": rows, "limit": limit, "offset": offset}
-
-
-@router.get("/commerce/audit-logs")
-def list_commerce_audit_logs(
-    actor_id: UUID | None = None,
-    action: str | None = Query(default=None, min_length=1, max_length=100),
-    target_type: str | None = Query(default=None, min_length=1, max_length=60),
-    limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0, le=10000),
-    user=Depends(current_user),
-    conn=Depends(get_conn),
-):
-    _require(user, "audit.read")
-    clauses, params = [], []
-    if actor_id is not None:
-        clauses.append("actor_user_id=%s")
-        params.append(actor_id)
-    if action is not None:
-        clauses.append("action=%s")
-        params.append(action)
-    if target_type is not None:
-        clauses.append("target_type=%s")
-        params.append(target_type)
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    rows = conn.execute(
-        f"""SELECT id,actor_user_id,action,target_type,target_id,metadata,created_at
-            FROM commerce_admin_audit_logs {where}
-            ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s""",
-        (*params, limit, offset),
-    ).fetchall()
-    return {"items": rows, "limit": limit, "offset": offset}
