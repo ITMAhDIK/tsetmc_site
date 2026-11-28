@@ -10,8 +10,13 @@ class AuthorizationDenied(Exception):
 
 def has_permission(conn, user_id: UUID, permission: str, principal: dict | None = None) -> bool:
     """Resolve permission claims from Identity; local projection is a dev/test fallback."""
-    if principal is not None and isinstance(principal.get("permissions"), list):
-        return permission in principal["permissions"]
+    if principal is not None:
+        permissions = principal.get("permissions")
+        if isinstance(permissions, list):
+            return permission in permissions
+        from .identity_client import identity_enabled
+        if identity_enabled():
+            return False
     with conn.cursor() as cur:
         cur.execute(
             """SELECT EXISTS(
@@ -37,18 +42,23 @@ def has_entitlement(conn, user_id: UUID, entitlement: str, principal: dict | Non
     if entitlement not in {"premium_analytics", "ownership_graphs", "investor_history"}:
         raise ValueError("unknown entitlement")
 
-    if principal is not None and isinstance(principal.get("roles"), list):
-        is_superadmin = "superadmin" in principal["roles"]
+    roles = principal.get("roles") if principal is not None else None
+    if isinstance(roles, list):
+        is_superadmin = "superadmin" in roles
     else:
-        with conn.cursor() as cur:
-            cur.execute(
-                """SELECT EXISTS(
-                    SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-                    WHERE ur.user_id=%s AND r.code='superadmin'
-                ) AS allowed""",
-                (user_id,),
-            )
-            is_superadmin = bool(cur.fetchone()["allowed"])
+        from .identity_client import identity_enabled
+        if identity_enabled():
+            is_superadmin = False
+        else:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT EXISTS(
+                        SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                        WHERE ur.user_id=%s AND r.code='superadmin'
+                    ) AS allowed""",
+                    (user_id,),
+                )
+                is_superadmin = bool(cur.fetchone()["allowed"])
     if is_superadmin:
         return True
 
