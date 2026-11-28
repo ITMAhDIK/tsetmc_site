@@ -170,6 +170,7 @@ def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monk
 
 
 def test_superadmin_gate_and_account_status_lifecycle(admin_context, monkeypatch):
+    monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
     c=admin_context
     client,conn=c["client"],c["conn"]
     assert client.get("/admin/dashboard").status_code==401
