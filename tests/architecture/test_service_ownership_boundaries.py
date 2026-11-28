@@ -66,6 +66,10 @@ def test_saas_superadmin_directory_and_rbac_are_owned_by_identity():
     assert "admin_user_detail(" in saas_admin
     assert "admin_roles(" in saas_admin
     assert "admin_audit_logs(" in saas_admin
+    auth_api = read("saas_core/auth/api.py")
+    for operation in ("identity_mfa_status", "identity_mfa_setup",
+                      "identity_mfa_confirm", "identity_mfa_verify"):
+        assert operation in auth_api
     assert "change_user_status" not in saas_admin
     assert "change_user_role" not in saas_admin
     assert "def list_users(" not in saas_admin_service

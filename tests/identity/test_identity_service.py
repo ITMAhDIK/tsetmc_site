@@ -352,15 +352,19 @@ def test_superadmin_directory_requires_identity_service_token_superadmin_and_rec
     response = client.get("/internal/admin/users", headers=headers)
     assert response.status_code == 403, response.text
 
-    session_headers = {"Authorization": "Bearer " + actor_token}
-    enrolled = client.post("/auth/mfa/setup", headers=session_headers)
+    assert client.get("/internal/mfa/status", headers=headers).status_code == 200
+    assert client.post("/internal/mfa/setup").status_code == 401
+    enrolled = client.post("/internal/mfa/setup", headers=headers)
     assert enrolled.status_code == 200, enrolled.text
     confirmed = client.post(
-        "/auth/mfa/confirm",
-        headers=session_headers,
+        "/internal/mfa/confirm",
+        headers=headers,
         json={"code": totp_code(enrolled.json()["secret"])},
     )
     assert confirmed.status_code == 200, confirmed.text
+    mfa_status = client.get("/internal/mfa/status", headers=headers)
+    assert mfa_status.status_code == 200, mfa_status.text
+    assert mfa_status.json() == {"enabled": True, "verified_for_session": True}
 
     directory = client.get("/internal/admin/users?limit=10&offset=0", headers=headers)
     assert directory.status_code == 200, directory.text

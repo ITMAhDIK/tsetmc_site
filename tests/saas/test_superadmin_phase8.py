@@ -227,3 +227,45 @@ def test_saas_admin_audit_bff_reads_identity_owned_audit_stream(monkeypatch):
     assert result["total"] == 1
     assert calls[0]["user_token"] == "session"
     assert calls[0]["action"] == "identity.user.status"
+
+
+def test_saas_mfa_bff_uses_identity_for_status_setup_confirm_and_verify(monkeypatch):
+    from uuid import uuid4
+    from saas_core.auth import api as auth_api
+
+    calls = []
+    principal = {
+        "id": uuid4(),
+        "_identity_token": "identity-browser-session",
+        "permissions": ["superadmin.console.access"],
+        "roles": ["superadmin"],
+        "mfa_enabled": False,
+        "mfa_verified_at": None,
+    }
+    monkeypatch.setattr(auth_api, "identity_enabled", lambda: True)
+    monkeypatch.setattr(auth_api, "_require_privileged_account", lambda *a, **k: None)
+    monkeypatch.setattr(auth_api, "identity_mfa_status", lambda **kwargs: calls.append(("status", kwargs)) or {
+        "enabled": False, "verified_for_session": False,
+    })
+    monkeypatch.setattr(auth_api, "identity_mfa_setup", lambda **kwargs: calls.append(("setup", kwargs)) or {
+        "secret": "ONE_TIME_SECRET", "otpauth_uri": "otpauth://totp/test", "issuer": "Tloomberg",
+    })
+    monkeypatch.setattr(auth_api, "identity_mfa_confirm", lambda **kwargs: calls.append(("confirm", kwargs)) or {
+        "enabled": True, "verified_for_session": True,
+    })
+    monkeypatch.setattr(auth_api, "identity_mfa_verify", lambda **kwargs: calls.append(("verify", kwargs)) or {
+        "verified": True, "verified_at": "session-bound",
+    })
+
+    assert auth_api.mfa_status(user=principal, conn=object())["enabled"] is False
+    assert auth_api.mfa_setup(user=principal, conn=object())["secret"] == "ONE_TIME_SECRET"
+    assert auth_api.mfa_confirm(
+        body=auth_api.MfaCodeBody(code="123456"), user=principal, conn=object(),
+    )["enabled"] is True
+    assert auth_api.mfa_verify(
+        body=auth_api.MfaCodeBody(code="654321"), user=principal, conn=object(),
+    )["verified"] is True
+    assert [name for name, _ in calls] == ["status", "setup", "confirm", "verify"]
+    assert all(kwargs["user_token"] == "identity-browser-session" for _, kwargs in calls)
+    assert calls[2][1]["code"] == "123456"
+    assert calls[3][1]["code"] == "654321"
