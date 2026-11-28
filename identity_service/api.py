@@ -794,3 +794,18 @@ def internal_commerce_projection(user_id: UUID, conn=Depends(get_conn)):
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
     return {"user": user}
+
+
+@app.get("/internal/users/summary", dependencies=[Depends(_service_auth)])
+def internal_user_summary(conn=Depends(get_conn)):
+    """Return minimal aggregate user KPIs to authorized internal dashboards."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT COUNT(*)::bigint AS total_users,
+                      COUNT(*) FILTER (WHERE status='active')::bigint AS active_users,
+                      COUNT(*) FILTER (
+                        WHERE created_at >= now()-interval '30 days'
+                      )::bigint AS new_users_30d
+               FROM users"""
+        )
+        return cur.fetchone()
