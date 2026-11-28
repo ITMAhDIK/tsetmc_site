@@ -834,16 +834,25 @@ def delete_migration_backup(conn, *, actor_id: UUID, migration_id: str, confirme
         rf"^tloomberg-saas-migration-\d{{8}}T\d{{6}}Z-\d+\.dump\.age$"
     )
     archives = []
-    for archive in target.iterdir():
-        if archive.is_symlink() or archive.parent.is_symlink():
+    for entry in target.iterdir():
+        if entry.is_symlink() or entry.parent.is_symlink():
             raise RuntimeError("migration snapshot contains an unsafe symlink")
-        if archive.is_file() and pattern.fullmatch(archive.name):
-            checksum = Path(str(archive) + ".sha256")
+        if entry.is_file() and pattern.fullmatch(entry.name):
+            checksum = Path(str(entry) + ".sha256")
             if checksum.is_symlink() or not checksum.is_file():
                 raise RuntimeError("migration snapshot checksum is missing or unsafe")
-            archives.append((archive, checksum))
-        elif archive.is_file():
-            raise RuntimeError("migration snapshot contains an unexpected file")
+            archives.append((entry, checksum))
+            continue
+        if entry.is_file() and entry.name.endswith(".dump.age.sha256"):
+            archive = Path(str(entry)[:-len(".sha256")])
+            if (
+                not pattern.fullmatch(archive.name)
+                or archive.is_symlink()
+                or not archive.is_file()
+            ):
+                raise RuntimeError("migration snapshot contains an orphaned checksum")
+            continue
+        raise RuntimeError("migration snapshot contains an unexpected file")
     if not archives:
         raise ValueError("migration snapshot has no verified archive")
 
