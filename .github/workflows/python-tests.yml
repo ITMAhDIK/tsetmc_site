@@ -94,6 +94,19 @@ jobs:
         run: |
           python scripts/manage_analytics_migrations.py --apply
           python scripts/manage_analytics_migrations.py --check
+      - name: Create separate disposable CRM database
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres", autocommit=True) as conn:
+              conn.execute("CREATE DATABASE tloomberg_crm_test")
+          PY
+      - name: Apply and verify independent CRM migrations
+        run: |
+          python scripts/manage_crm_migrations.py --apply
+          python scripts/manage_crm_migrations.py --check
+      - name: Run CRM and Support API/PostgreSQL tests
+        run: python -m pytest -q tests/crm_service
       - name: Run Analytics unit and PostgreSQL integration tests
         run: python -m pytest -q tests/analytics_service tests/architecture/test_analytics_microservice.py
       - name: Run Commerce service PostgreSQL/API tests
@@ -114,9 +127,8 @@ jobs:
             tests/saas/test_phase9_load_probe.py \
             tests/saas/test_phase9_security_baseline.py \
             tests/test_portfolio_service.py::test_phase_9_cross_platform_end_to_end_smoke \
-            tests/saas/test_crm_phase10.py \
-            tests/saas/test_crm_phase10_postgres.py \
-            tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
+            tests/crm_service \
+            tests/test_portfolio_service.py::test_phase_10_crm_and_support_run_alongside_market_without_cross_database_access
       - name: Run Phases 2–4 Identity, Account and Commerce integration
         run: python -m pytest -q tests/architecture/test_phase_2_3_4_integration.py
       - name: Run complete test suite (including PostgreSQL integration tests)
