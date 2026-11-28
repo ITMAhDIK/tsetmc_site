@@ -211,7 +211,7 @@
   }
   async function loadSubscriptions(){
     const d=await api('/admin/subscriptions'),p=panel('اشتراک‌ها');
-    const rows=(d.subscriptions||[]).map(s=>[s.public_id,s.plan_title,s.price_toman,s.status,s.starts_at,s.ends_at,
+    const rows=(d.subscriptions||[]).map(s=>[s.public_id||s.user_id,s.plan_title,s.price_toman,s.status,s.starts_at,s.ends_at,
       ['pending','active'].includes(s.status)?button('لغو',async()=>{
         const reason=window.prompt('دلیل لغو را وارد کن:','درخواست کاربر');if(!reason)return;
         await api('/admin/subscriptions/'+s.id+'/cancel','POST',{reason});await loadSubscriptions();
@@ -247,7 +247,7 @@
   }
   async function loadWithdrawals(){
     const d=await api('/admin/withdrawals'),p=panel('درخواست‌های برداشت');
-    const rows=(d.withdrawals||[]).map(w=>[w.public_id,w.amount_toman,w.status,w.requested_at,
+    const rows=(d.withdrawals||[]).map(w=>[w.public_id||w.user_id,w.amount_toman,w.status,w.requested_at,
       ['requested','approved'].includes(w.status)?button('تأیید',async()=>review(w,'approved'),'good'):'—',
       ['requested','approved'].includes(w.status)?button('رد',async()=>review(w,'rejected'),'danger'):'—']);
     async function review(w,decision){
@@ -264,7 +264,7 @@
   }
   async function loadTickets(){
     const d=await api('/support/manage/tickets'),p=panel('صف پشتیبانی');
-    const rows=(d.tickets||[]).map(t=>[t.ticket_number,t.subject,t.status,t.priority,t.user_public_id,
+    const rows=(d.tickets||[]).map(t=>[t.ticket_number,t.subject,t.status,t.priority,t.username||t.user_id,
       button('مشاهده',()=>ticketDetail(t.id))]);
     p.append(table(['شماره','موضوع','وضعیت','اولویت','کاربر','عملیات'],rows));show(p);
   }
@@ -297,8 +297,16 @@
     show(p);
   }
   async function loadAudit(){
-    const d=await api('/admin/audit-logs'),p=panel('گزارش حسابرسی');
-    p.append(table(['زمان','اقدام','هدف','شناسه'],(d.logs||[]).map(x=>[x.created_at,x.action,x.target_type,x.target_id])));
+    const [saas,commerce]=await Promise.all([
+      api('/admin/audit-logs'),
+      api('/admin/commerce-audit-logs')
+    ]);
+    const rows=[
+      ...(saas.logs||[]).map(x=>[x.created_at,'SaaS',x.action,x.target_type,x.target_id]),
+      ...(commerce.logs||[]).map(x=>[x.created_at,'Commerce',x.action,x.target_type,x.target_id])
+    ].sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+    const p=panel('گزارش حسابرسی');
+    p.append(table(['زمان','سرویس','اقدام','هدف','شناسه'],rows));
     show(p);
   }
   async function loadBackups(){
