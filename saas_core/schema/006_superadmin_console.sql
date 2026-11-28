@@ -44,3 +44,12 @@ DROP TRIGGER IF EXISTS trg_reconciliation_notes_immutable ON payment_reconciliat
 CREATE TRIGGER trg_reconciliation_notes_immutable
  BEFORE UPDATE OR DELETE ON payment_reconciliation_notes
  FOR EACH ROW EXECUTE FUNCTION reject_reconciliation_note_mutation();
+
+-- Phase 10: superadmin-only backup lifecycle control.
+INSERT INTO permissions(code,description)
+VALUES ('backups.manage','Create and inspect encrypted off-host SaaS backups')
+ON CONFLICT(code) DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
+WHERE r.code='superadmin' AND p.code='backups.manage'
+ON CONFLICT DO NOTHING;
