@@ -65,6 +65,11 @@ def checkout(
         if not callback_url.startswith("https://"):
             raise PaymentNotConfigured("COMMERCE_PAYMENT_CALLBACK_URL must be configured with HTTPS")
         attempt = create_payment_attempt(conn, order_id=order_id, provider=body.provider)
+        # Persist the in-flight attempt before making a network call. If the
+        # provider accepts the request but the response times out, the API may
+        # return 502; the attempt must survive dependency teardown so another
+        # payment method or a duplicate checkout cannot be started blindly.
+        conn.commit()
         try:
             started = gateway.initiate(PaymentRequest(
                 order_id=order_id,
@@ -84,6 +89,9 @@ def checkout(
                 failure_code=type(exc).__name__,
                 failure_message="Gateway initiation failed",
             )
+            # mark_attempt_failed commits its transaction; this explicit
+            # commit also closes any transaction left by a failed adapter call.
+            conn.commit()
             raise
         return {
             "checkout_url": started.redirect_url,
