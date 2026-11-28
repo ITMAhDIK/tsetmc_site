@@ -32,3 +32,35 @@ def current_user(request:FastAPIRequest,credentials:HTTPAuthorizationCredentials
     try: return _introspect(token)
     except PermissionError: raise HTTPException(401,detail="invalid session") from None
     except RuntimeError: raise HTTPException(503,detail="Identity service unavailable") from None
+
+
+def user_has_staff_role(user_id: UUID) -> bool:
+    """Ask Identity whether a UUID is an active support/admin assignee."""
+    base=os.getenv("IDENTITY_SERVICE_URL","").strip().rstrip("/")
+    secret=os.getenv("IDENTITY_SERVICE_TOKEN","").strip()
+    if not base or len(secret)<32:
+        raise RuntimeError("Identity unavailable")
+    req=Request(
+        base+f"/internal/users/{user_id}/authorization",
+        headers={"X-Identity-Service-Token":secret},
+        method="GET",
+    )
+    try:
+        with urlopen(req,timeout=3) as response:
+            raw=response.read(65537)
+    except HTTPError as exc:
+        if exc.code==404:
+            return False
+        raise RuntimeError("Identity unavailable") from None
+    except (URLError,TimeoutError,OSError):
+        raise RuntimeError("Identity unavailable") from None
+    if len(raw)>65536:
+        raise RuntimeError("Identity response too large")
+    try:
+        payload=json.loads(raw)
+        roles=payload["roles"]
+        if not isinstance(payload["active"],bool) or not isinstance(roles,list):
+            raise ValueError()
+        return payload["active"] and bool({"support","admin","superadmin"} & set(roles))
+    except (KeyError,TypeError,ValueError):
+        raise RuntimeError("Invalid Identity role response") from None
