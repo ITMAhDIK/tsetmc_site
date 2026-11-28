@@ -39,7 +39,7 @@
     }
 
     # Commerce owns financial administration as well as customer payments and Wallet.
-    @commerce_admin path /api/v1/admin/dashboard /api/v1/admin/commerce-audit-logs /api/v1/admin/plans /api/v1/admin/plans/* /api/v1/admin/subscriptions /api/v1/admin/subscriptions/* /api/v1/admin/payments/orders /api/v1/admin/payments/orders/* /api/v1/admin/users/*/wallet /api/v1/admin/users/*/wallet/* /api/v1/admin/withdrawals /api/v1/admin/withdrawals/* /api/v1/admin/referrals /api/v1/admin/commerce/audit-logs
+    @commerce_admin path /api/v1/admin/plans /api/v1/admin/plans/* /api/v1/admin/subscriptions /api/v1/admin/subscriptions/* /api/v1/admin/payments/orders /api/v1/admin/payments/orders/* /api/v1/admin/users/*/wallet /api/v1/admin/users/*/wallet/* /api/v1/admin/withdrawals /api/v1/admin/withdrawals/* /api/v1/admin/referrals /api/v1/admin/commerce-audit-logs
     handle @commerce_admin {
         uri strip_prefix /api/v1
         reverse_proxy commerce-api:8000
