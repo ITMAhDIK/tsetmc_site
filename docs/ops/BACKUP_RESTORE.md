@@ -1,10 +1,8 @@
-# Tloomberg SaaS PostgreSQL backup, retention and restore
+# Tloomberg Platform PostgreSQL backup, retention and restore
 
 ## Scope and security boundary
 
-These backup tools operate **only on the dedicated SaaS PostgreSQL database**.
-They must never target the Market Data, Collector, TSETMC, shareholder or
-investor-holdings databases.
+The Super Admin backup catalog currently manages only the dedicated SaaS PostgreSQL database. The platform also has separate encrypted scripts for Commerce and Analytics, plus service-scoped backup/restore tools for Identity, CRM and Notification. Every tool uses only its service-owned database credentials; none may target Market Data, Collector, TSETMC, shareholder or investor-holdings databases.
 
 Backup management in the SaaS Admin Console is available only to the
 Super Admin role. The API enforces both `superadmin.console.access`,
@@ -155,6 +153,18 @@ sudo systemctl enable --now tloomberg-saas-offsite-backup-monthly.timer
 
 The scheduled service and the Super Admin API use the same filesystem lock so
 they cannot race each other's retention operations.
+
+## Identity, CRM and Notification backups
+
+The Super Admin catalog does not imply that one SaaS dump contains the other service stores. Use the service-scoped tools from a protected operations host or approved backup runner:
+
+- `scripts/service_db_backup.sh identity|crm|notification` creates a custom-format dump through that service's SELECT-only PostgreSQL role, checks the database name and remote `sslmode=verify-full`, age-encrypts it, writes a SHA-256 sidecar and publishes atomically outside the Git checkout.
+- `scripts/service_db_restore_verify.sh identity|crm|notification <archive.dump.age>` verifies checksum and encryption, decrypts with a protected private identity, checks target database identity and emptiness, restores in a single transaction and verifies service-specific required tables.
+- `scripts/service_offsite_backup.sh identity|crm|notification <archive.dump.age>` uploads the immutable archive and checksum to that service's rclone remote, reads both back and verifies their content.
+
+Provision distinct read-only DB logins, protected PGPASSFILE credentials, private directories, age recipients and off-host remotes for each service. Do not share service backup passwords or age keys. Private restore identities belong in a separate recovery vault. Schedules, object-lock retention and failure alerts must be configured on the actual host/provider.
+
+The Phase 9 CI job creates disposable PostgreSQL databases for Identity, CRM and Notification, applies each service's migrations, seeds owned records, verifies read-only backup roles, creates encrypted archives, restores into isolated databases and checks the restored data. This validates tooling against ephemeral PostgreSQL only; it does not prove production off-site retention, key custody or measured RPO/RTO.
 
 ## Isolated restore drill
 

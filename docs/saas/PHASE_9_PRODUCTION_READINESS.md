@@ -105,11 +105,13 @@ Identity OTP and notification delivery code paths can be exercised with test fak
 
 ### WAF and distributed request limiting
 
-The application has targeted OTP abuse controls, but the current stack does not provision a managed WAF or a shared distributed rate-limit service for all public APIs. Per-process or per-phone checks must not be described as a global WAF. Configure and test the selected edge WAF and a distributed limiter at the actual deployment boundary; attach their policy and bypass-test evidence to the release register.
+The application limiter is implemented across Identity, Commerce, CRM, Analytics, Notification and the SaaS BFF using atomic Redis counters shared by all workers and replicas. Production still requires six external TLS Redis ACL accounts and the exact per-service key permissions documented in `ops/redis/rate-limit-users.acl.example`; CI exercises Redis ACL key/command boundaries against a real Redis server. This is a distributed application rate limiter, not a WAF.
+
+The managed WAF, bot rules, origin lockdown and bypass protection remain external controls. This repository does not provision the hosting provider's WAF. Verify that direct-origin traffic cannot bypass the WAF and attach its policy/bypass report to the separate `web_application_firewall_and_origin_lockdown` release gate.
 
 ### Backups and recovery
 
-The repository contains encrypted backup, off-site transfer and restore-verification scripts, but the CI rclone/remote is disposable test infrastructure. It does not establish real off-site storage, object-lock retention, production key custody, cross-region recovery or an achieved RPO/RTO. Execute and record a real isolated restore and the payment/wallet reconciliation procedure before release.
+Encrypted backup/restore scripts now cover all six independent SaaS databases: SaaS, Identity, Commerce, CRM, Analytics and Notification. CI exercises ephemeral PostgreSQL backup/restore for all six stores, but its local/fake remote is not a production object store. It does not establish real off-site storage, object-lock retention, production key custody, cross-region recovery or an achieved RPO/RTO. Execute and record real remote read-back and isolated restore drills for every owner database, including payment/wallet reconciliation, before release.
 
 ### Staging, security and legal
 

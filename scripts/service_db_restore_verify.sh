@@ -45,6 +45,6 @@ case "$service" in
 esac
 sql_array=""
 for table in $required; do sql_array="${sql_array:+$sql_array,}'$table'"; done
-tables_ok="$(psql "$restore_url" -X -A -t -q -c "SELECT bool_and(to_regclass('public.' || name) IS NOT NULL) FROM unnest(ARRAY[$sql_array]::text[]) AS name")"
+tables_ok="$(psql "$restore_url" -X -A -t -q -c "SELECT bool_and(to_regclass('public.' || name) IS NOT NULL) FROM unnest(ARRAY[$sql_array]::text[]) AS required(name)")"
 [[ "$tables_ok" == "t" ]] || { printf 'Restore completed but required %s tables are missing.\n' "$service" >&2; exit 8; }
 printf 'Restore verification passed: service=%s database=%s\n' "$service" "$actual_db"

@@ -80,7 +80,7 @@ Caddy terminates TLS on host ports 80/443 and reverse-proxies to the independent
 
 Caddy is assigned static bridge IP `172.31.240.10`; the API is `172.31.240.20`. Uvicorn trusts forwarded headers only from the exact Caddy address, so do not change that IP without updating both the network and Uvicorn allow-list. Confirm that `172.31.240.0/24` does not overlap any host, VPN, cloud VPC or container network. The host firewall should expose only 80/443 (and administrative access from trusted networks), never PostgreSQL or the API container port. The Caddy admin API remains container-local.
 
-The template does not provision your host, DNS records, public TLS validation, managed databases, production secret manager, WAF, provider accounts, independent penetration test, real off-site backup retention, Staging load/DR, or legal review. The edge reverse proxy and application rate controls are not a substitute for a managed WAF or a cross-instance distributed limiter. These items remain explicit release gates until verified in the target environment.
+The template does not provision your host, DNS records, public TLS validation, managed databases, production secret manager, WAF, provider accounts, independent penetration test, real off-site backup retention, Staging load/DR, or legal review. The application includes a Redis-backed cross-instance distributed limiter, but six managed TLS Redis ACL accounts still require provisioning and verification; the limiter is not a substitute for a managed WAF. These items remain explicit release gates until verified in the target environment.
 
 ### Mandatory Production release evidence and monitoring
 
