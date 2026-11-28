@@ -52,14 +52,14 @@
         reverse_proxy notification-api:8000
     }
 
-    # CRM APIs are routed to the isolated CRM service.
-    @crm path /api/v1/crm /api/v1/crm/*
+    # CRM and customer Support APIs are owned by the isolated CRM service.
+    @crm path /api/v1/crm /api/v1/crm/* /api/v1/support /api/v1/support/*
     handle @crm {
         uri strip_prefix /api/v1
         reverse_proxy crm-api:8000
     }
 
-    # Remaining account, support and admin APIs stay in SaaS.
+    # Only account composition and the admin console remain in SaaS.
     handle_path /api/v1/* {
         reverse_proxy saas-api:8000
     }
