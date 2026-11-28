@@ -142,6 +142,37 @@ def admin_audit_logs(*, user_token: str, actor_id: UUID | None, action: str | No
     return payload
 
 
+def identity_mfa_status(*, user_token: str) -> dict:
+    payload = _admin_get("/internal/mfa/status", user_token=user_token)
+    if not isinstance(payload.get("enabled"), bool) or not isinstance(payload.get("verified_for_session"), bool):
+        raise IdentityUnavailable("Identity returned an invalid MFA status")
+    return payload
+
+
+def identity_mfa_setup(*, user_token: str) -> dict:
+    payload = _request("/internal/mfa/setup", user_token=user_token, method="POST")
+    for key in ("secret", "otpauth_uri", "issuer"):
+        if not isinstance(payload.get(key), str) or not payload[key]:
+            raise IdentityUnavailable("Identity returned invalid MFA enrollment data")
+    return payload
+
+
+def identity_mfa_confirm(*, user_token: str, code: str) -> dict:
+    payload = _request("/internal/mfa/confirm", payload={"code": code},
+                       user_token=user_token, method="POST")
+    if payload.get("enabled") is not True or payload.get("verified_for_session") is not True:
+        raise IdentityUnavailable("Identity returned an invalid MFA confirmation")
+    return payload
+
+
+def identity_mfa_verify(*, user_token: str, code: str) -> dict:
+    payload = _request("/internal/mfa/verify", payload={"code": code},
+                       user_token=user_token, method="POST")
+    if payload.get("verified") is not True:
+        raise IdentityUnavailable("Identity returned an invalid MFA verification")
+    return payload
+
+
 def project_identity_user(conn, principal: dict) -> dict:
     """Synchronize non-secret user facts for SaaS-owned projections and preferences only."""
     user = principal.get("user")
