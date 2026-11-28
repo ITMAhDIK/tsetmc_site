@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from psycopg.errors import UniqueViolation
 
 from crm_service.db import get_conn
 from crm_service.identity import current_user, user_has_staff_role
@@ -399,19 +400,22 @@ def update_faq(article_id: UUID, body: FAQUpdateBody, user=Depends(current_user)
         raise HTTPException(422, detail="unsupported FAQ fields")
     columns = sorted(normalized)
     assignments = ", ".join(f"{name}=%s" for name in columns)
-    with conn.transaction():
-        before = conn.execute(
-            "SELECT slug,published FROM crm_support_faq_articles WHERE id=%s FOR UPDATE",
-            (article_id,),
-        ).fetchone()
-        if not before:
-            raise HTTPException(404, detail="FAQ article not found")
-        row = conn.execute(
-            f"""UPDATE crm_support_faq_articles SET {assignments},updated_at=now()
-                WHERE id=%s
-                RETURNING id,slug,question,answer,sort_order,published,updated_at""",
-            (*[normalized[name] for name in columns], article_id),
-        ).fetchone()
-        _audit(conn, user["id"], "support.faq.update", "faq_article", article_id,
-               {"slug": row["slug"], "published": row["published"]})
-        return {"article": row}
+    try:
+        with conn.transaction():
+            before = conn.execute(
+                "SELECT slug,published FROM crm_support_faq_articles WHERE id=%s FOR UPDATE",
+                (article_id,),
+            ).fetchone()
+            if not before:
+                raise HTTPException(404, detail="FAQ article not found")
+            row = conn.execute(
+                f"""UPDATE crm_support_faq_articles SET {assignments},updated_at=now()
+                    WHERE id=%s
+                    RETURNING id,slug,question,answer,sort_order,published,updated_at""",
+                (*[normalized[name] for name in columns], article_id),
+            ).fetchone()
+            _audit(conn, user["id"], "support.faq.update", "faq_article", article_id,
+                   {"slug": row["slug"], "published": row["published"]})
+            return {"article": row}
+    except UniqueViolation:
+        raise HTTPException(409, detail="FAQ slug is already in use") from None
