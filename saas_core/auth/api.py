@@ -490,9 +490,9 @@ def register(body: RegisterBody, response: Response, conn=Depends(get_conn)):
         body.terms_accepted, body.terms_version, body.privacy_version
     )
     try:
-        # The user row, initial role, wallet/preferences, legal acceptance,
-        # and session are one transaction. A failed consent write cannot leave
-        # behind an account that was registered without accepted legal text.
+        # The SaaS account projection, initial role, preferences, legal
+        # acceptance and session are one transaction. Commerce creates and owns
+        # wallet records; account registration must not write Commerce tables.
         with conn.transaction():
             user = register_password_user(conn, body.username, body.password, body.display_name)
             with conn.cursor() as cur:

@@ -29,7 +29,6 @@ def register_password_user(conn, username: str, password: str, display_name: str
             _ensure_user_role(cur, user["id"])
             cur.execute("INSERT INTO auth_identities(user_id,provider,provider_subject) VALUES (%s,'password',%s)", (user["id"], username))
             cur.execute("INSERT INTO user_preferences(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user["id"],))
-            cur.execute("INSERT INTO wallet_accounts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user["id"],))
     return user
 
 def create_session(conn, user_id: UUID):
@@ -222,7 +221,6 @@ def consume_phone_otp(conn, phone: str, otp: str, purpose: str = "login", *,
                         user_id = cur.fetchone()["id"]
                         cur.execute("INSERT INTO auth_identities(user_id,provider,provider_subject) VALUES (%s,'phone_otp',%s)", (user_id,phone))
                         cur.execute("INSERT INTO user_preferences(user_id) VALUES (%s)", (user_id,))
-                        cur.execute("INSERT INTO wallet_accounts(user_id) VALUES (%s)", (user_id,))
                         cur.execute(
                             """INSERT INTO legal_acceptances
                                (user_id,terms_version,privacy_version,source)
