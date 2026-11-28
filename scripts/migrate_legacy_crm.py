@@ -25,9 +25,13 @@ def main():
     p=argparse.ArgumentParser()
     mode=p.add_mutually_exclusive_group(required=True); mode.add_argument("--dry-run",action="store_true"); mode.add_argument("--apply",action="store_true")
     a=p.parse_args()
+    source_url=os.getenv("CRM_IMPORT_SOURCE_DATABASE_URL","").strip()
+    target_url=os.getenv("CRM_MIGRATION_DATABASE_URL","").strip()
     source=connect("CRM_IMPORT_SOURCE_DATABASE_NAME","CRM_IMPORT_SOURCE_DATABASE_URL")
     target=connect("CRM_MIGRATION_DATABASE_NAME","CRM_MIGRATION_DATABASE_URL")
     try:
+        if source.info.dbname == target.info.dbname or source_url == target_url:
+            raise RuntimeError("CRM import source and target must be different databases")
         with source.transaction():
             source.execute("SET TRANSACTION READ ONLY")
             users=source.execute("""SELECT id,username,COALESCE(display_name,'') AS display_name,status,
