@@ -63,12 +63,8 @@ _HTTP_REQUEST_DURATION = Histogram(
 )
 _REQUIRED_SCHEMA_TABLES = (
     "users", "sessions", "roles", "permissions", "role_permissions",
-    "plans", "subscriptions", "payment_orders", "payment_attempts",
-    "wallet_accounts", "wallet_ledger_entries", "wallet_bank_accounts",
-    "withdrawal_requests", "referrals", "tickets", "ticket_messages", "notification_outbox",
-    "admin_audit_logs",
-    "payment_reconciliation_notes", "user_admin_mfa", "legal_acceptances",
-    "crm_customer_profiles", "crm_interactions", "crm_followups",
+    "notification_outbox", "admin_audit_logs",
+    "user_admin_mfa", "legal_acceptances",
 )
 _REQUIRED_SCHEMA_COLUMNS = (
     "sessions.mfa_verified_at",
@@ -787,17 +783,10 @@ def logout(
 
 
 from saas_core.account.api import router as account_router
-from saas_core.support.api import router as support_router
-if APP_ENV not in {"prod", "production"}:
-    from saas_core.analytics.api import router as analytics_router
 from saas_core.admin.api import router as admin_router
-from saas_core.crm.api import router as crm_router
 
-# Payment/Wallet and Product Analytics are independent services in production.
-# The legacy Analytics router remains a development-only compatibility path.
+# Business capabilities are served by their owning microservices:
+# Commerce owns payments/wallet, CRM owns CRM/support, Analytics owns events/reports.
+# SaaS composes account/profile and its administrative console only.
 app.include_router(account_router)
-app.include_router(support_router)
-if APP_ENV not in {"prod", "production"}:
-    app.include_router(analytics_router)
 app.include_router(admin_router)
-app.include_router(crm_router)
