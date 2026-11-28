@@ -585,64 +585,86 @@ def list_audit_logs(conn, *, actor_id: UUID | None, action: str | None,
         return cur.fetchall()
 
 
-def list_backup_catalog():
-    """Return only safe backup metadata; never expose local paths or raw secrets."""
+def _backup_dirs():
+    """Resolve disjoint backup classes, never following symlinks."""
     import os
-    import re
     from pathlib import Path
 
     root_value = os.getenv("SAAS_BACKUP_DIR", "").strip()
     if not root_value:
         raise RuntimeError("SAAS_BACKUP_DIR is not configured")
     root = Path(root_value).expanduser().resolve()
-    if not root.is_dir():
-        return {"daily": [], "weekly": [], "monthly": [], "migration": []}
+    return {
+        "daily": root / "daily",
+        "weekly": root / "weekly",
+        "monthly": root / "monthly",
+        "migration": root / "migration",
+    }
 
-    records = []
-    pattern = re.compile(r"^tloomberg-saas-(\d{8}T\d{6}Z)-\d+\.dump\.age$")
-    for archive in root.glob("tloomberg-saas-*.dump.age"):
-        match = pattern.match(archive.name)
-        if not match or archive.is_symlink() or not archive.is_file():
-            continue
-        checksum = Path(str(archive) + ".sha256")
-        if checksum.is_symlink() or not checksum.is_file():
-            continue
-        try:
-            import hashlib
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-            expected = checksum.read_text(encoding="ascii").strip()
-            stat = archive.stat()
-            if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest != expected:
-                integrity = "invalid"
-            else:
-                integrity = "checksum_verified"
-            from datetime import datetime, timezone
-            created = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-            records.append({
-                "id": archive.name,
-                "created_at": created.isoformat(),
-                "size_bytes": stat.st_size,
-                "integrity": integrity,
-            })
-        except (OSError, ValueError):
-            continue
 
-    records.sort(key=lambda item: item["created_at"], reverse=True)
-    latest_daily = records[:1]
-    weekly = records[::7][:4]
-    monthly = records[::30][:12]
-    return {"daily": latest_daily, "weekly": weekly, "monthly": monthly, "migration": []}
+def list_backup_catalog():
+    """Return safe archive metadata, verifying age header and SHA-256."""
+    import hashlib
+    import re
+    from datetime import datetime, timezone
+
+    dirs = _backup_dirs()
+    pattern = re.compile(
+        r"^tloomberg-saas-(daily|weekly|monthly|migration)-(\\d{8}T\\d{6}Z)-\\d+\\.dump\\.age$"
+    )
+    catalog = {key: [] for key in dirs}
+    for kind, root in dirs.items():
+        if not root.is_dir():
+            continue
+        for archive in root.glob("*.dump.age"):
+            match = pattern.match(archive.name)
+            if not match or match.group(1) != kind or archive.is_symlink() or not archive.is_file():
+                continue
+            checksum = Path(str(archive) + ".sha256")
+            if checksum.is_symlink() or not checksum.is_file():
+                continue
+            try:
+                with archive.open("rb") as stream:
+                    header = stream.read(21)
+                expected = checksum.read_text(encoding="ascii").strip()
+                digest = hashlib.sha256()
+                with archive.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                stat = archive.stat()
+                integrity = "verified" if (
+                    header == b"age-encryption.org/v1"
+                    and re.fullmatch(r"[0-9a-f]{64}", expected)
+                    and digest.hexdigest() == expected
+                ) else "invalid"
+                created = datetime.strptime(match.group(2), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                catalog[kind].append({
+                    "id": archive.name,
+                    "created_at": created.isoformat(),
+                    "size_bytes": stat.st_size,
+                    "integrity": integrity,
+                })
+            except (OSError, ValueError, UnicodeError):
+                continue
+        catalog[kind].sort(key=lambda item: item["created_at"], reverse=True)
+
+    # Apply declared retention policies in memory, never mixing categories.
+    catalog["daily"] = catalog["daily"][:1]
+    catalog["weekly"] = catalog["weekly"][:4]
+    catalog["monthly"] = catalog["monthly"][:12]
+    # Migration entries are retained without automatic expiration.
+    return catalog
 
 
 def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None = None):
-    """Launch the preconfigured server-side encrypted backup routine."""
+    """Create and verify a server-side encrypted backup; no archive bytes leave the host."""
     import os
     import re
     import subprocess
     from pathlib import Path
 
-    if kind not in {"daily", "migration"}:
-        raise ValueError("backup kind must be daily or migration")
+    if kind not in {"daily", "weekly", "monthly", "migration"}:
+        raise ValueError("unsupported backup kind")
     if kind == "migration":
         migration_id = (migration_id or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,79}", migration_id):
@@ -650,38 +672,104 @@ def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None 
     elif migration_id is not None:
         raise ValueError("migration_id is only valid for migration backups")
 
-    script_value = os.getenv("SAAS_BACKUP_SCRIPT", "").strip()
-    if not script_value:
-        raise RuntimeError("SAAS_BACKUP_SCRIPT is not configured")
-    script = Path(script_value).resolve()
-    if not script.is_file() or not os.access(script, os.X_OK):
-        raise RuntimeError("configured backup script is unavailable")
+    dirs = _backup_dirs()
+    target_dir = dirs[kind]
+    target_dir.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    # Migration snapshots are written to a separate, non-rotating subdirectory.
-    if kind == "migration":
-        root = Path(env.get("SAAS_BACKUP_DIR", "")).resolve()
-        env["SAAS_BACKUP_DIR"] = str(root / "migration" / migration_id)
-    result = subprocess.run(
-        [str(script)],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=1800,
-        check=False,
-    )
+    env["SAAS_BACKUP_DIR"] = str(target_dir)
+    env["SAAS_BACKUP_KIND"] = kind
+
+    script_value = env.get("SAAS_BACKUP_SCRIPT", "").strip()
+    if not script_value:
+        # Default to the checked-in script relative to this service module.
+        script = Path(__file__).resolve().parents[2] / "scripts" / "saas_db_backup.sh"
+    else:
+        script = Path(script_value).expanduser().resolve()
+    if not script.is_file():
+        raise RuntimeError("configured backup script is unavailable")
+
+    try:
+        result = subprocess.run(
+            ["bash", str(script)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=1800,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("backup operation timed out") from exc
     if result.returncode != 0:
         raise RuntimeError("backup command failed; inspect protected server logs")
-    # The script must have completed its own pg_restore archive verification,
-    # age encryption and checksum publication before this audit is written.
+
+    match = re.search(r"^Backup created: (.+)$", result.stdout, flags=re.MULTILINE)
+    if not match:
+        raise RuntimeError("backup command did not publish a recognized archive")
+    archive = Path(match.group(1)).resolve()
+    if archive.parent != target_dir.resolve() or archive.is_symlink() or not archive.is_file():
+        raise RuntimeError("backup script returned an archive outside the configured category")
+    checksum_path = Path(str(archive) + ".sha256")
+    if checksum_path.is_symlink() or not checksum_path.is_file():
+        raise RuntimeError("backup checksum was not published")
+
+    # Re-check the output before audit publication; the UI never gets filesystem paths.
+    with archive.open("rb") as stream:
+        if stream.read(21) != b"age-encryption.org/v1":
+            raise RuntimeError("backup archive is not age-encrypted")
+    digest = __import__("hashlib").sha256()
+    with archive.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    expected = checksum_path.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest.hexdigest() != expected:
+        raise RuntimeError("backup checksum verification failed")
+
     with conn.transaction():
         _audit(
             conn,
             actor_id=actor_id,
             action="superadmin.backup.create",
             target_type="backup",
-            target_id=kind if kind == "daily" else f"migration:{migration_id}",
-            after={"kind": kind, "migration_id": migration_id, "result": "created"},
+            target_id=f"{kind}:{archive.name}",
+            after={"kind": kind, "result": "archive_and_checksum_verified"},
         )
-    return {"kind": kind, "status": "created", "migration_id": migration_id}
+    return {
+        "kind": kind,
+        "status": "created_and_verified",
+        "created_at": archive.name,
+        "size_bytes": archive.stat().st_size,
+    }
+
+
+def prune_backup_catalog():
+    """Prune daily/weekly/monthly classes only; never delete migration archives."""
+    import re
+    from pathlib import Path
+
+    dirs = _backup_dirs()
+    limits = {"daily": 1, "weekly": 4, "monthly": 12}
+    removed = []
+    pattern = re.compile(
+        r"^tloomberg-saas-(daily|weekly|monthly|migration)-\\d{8}T\\d{6}Z-\\d+\\.dump\\.age$"
+    )
+    for kind, keep_count in limits.items():
+        root = dirs[kind]
+        if not root.is_dir():
+            continue
+        candidates = []
+        for archive in root.glob("*.dump.age"):
+            if archive.is_symlink() or not archive.is_file() or not pattern.match(archive.name):
+                continue
+            checksum = Path(str(archive) + ".sha256")
+            if checksum.is_symlink() or not checksum.is_file():
+                continue
+            candidates.append(archive)
+        candidates.sort(key=lambda path: path.name, reverse=True)
+        for archive in candidates[keep_count:]:
+            # Never delete a file without validating it belongs to this category.
+            archive.unlink()
+            Path(str(archive) + ".sha256").unlink()
+            removed.append({"kind": kind, "archive": archive.name})
+    return {"removed": removed}
