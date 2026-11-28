@@ -335,7 +335,7 @@
         for(const item of (d.backups?.migration||[])){
           const row=node('div');
           row.append(node('span',(item.migration_id||'—')+' · '+item.created_at));
-          row.append(button('حذف پس از تأیید Migration',async()=>{
+          const deleteButton=button('حذف پس از تأیید Migration',async()=>{
             const first=window.prompt('پس از اطمینان از تکمیل Migration، شناسه را وارد کنید:');
             if(first!==item.migration_id || !first)throw new Error('شناسه Migration مطابقت ندارد.');
             const second=window.prompt('برای تأیید نهایی، شناسه را دوباره وارد کنید:');
@@ -343,7 +343,10 @@
             const result=await api('/admin/backups/migration','DELETE',{migration_id:item.migration_id,confirmed:true});
             notice('نسخهٔ Migration از مقصد جداگانه و نسخهٔ محلی حذف شد: '+result.migration_id,'success');
             await loadBackups();
-          },'danger'));
+          },'danger');
+          deleteButton.disabled=item.integrity!=='verified';
+          if(deleteButton.disabled) deleteButton.title='حذف فقط برای نسخهٔ رمزگذاری‌شده با checksum معتبر فعال است.';
+          row.append(deleteButton);
           p.append(row);
         }
       }
