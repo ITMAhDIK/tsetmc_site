@@ -93,7 +93,15 @@ def test_edge_and_compose_keep_business_services_separate():
         ("analytics-api", "ANALYTICS_DATABASE_URL", "ANALYTICS_EXPECTED_DATABASE_NAME"),
     ):
         assert f"  {service}:" in compose
-        section = compose.split(f"  {service}:", 1)[1].split("\n  ", 1)[0]
+        lines = compose.splitlines()
+        start = next(i for i, line in enumerate(lines) if line == f"  {service}:")
+        end = next(
+            (i for i in range(start + 1, len(lines))
+             if lines[i].startswith("  ") and not lines[i].startswith("    ")
+             and lines[i].endswith(":")),
+            len(lines),
+        )
+        section = "\n".join(lines[start + 1:end])
         assert f"{database_url}:" in section
         assert f"{expected_name}:" in section
 
