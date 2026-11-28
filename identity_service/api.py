@@ -779,3 +779,18 @@ def internal_user_authorization(user_id: UUID, conn=Depends(get_conn)):
             raise HTTPException(status_code=404, detail="user not found")
         roles, _permissions = _user_roles_permissions(conn, user_id)
     return {"active": user["status"] == "active", "roles": roles}
+
+
+@app.get("/internal/users/{user_id}/commerce-projection", dependencies=[Depends(_service_auth)])
+def internal_commerce_projection(user_id: UUID, conn=Depends(get_conn)):
+    """Return only fields Commerce needs to create a non-secret user projection."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT id,status,phone_e164,phone_verified_at,created_at,updated_at
+               FROM users WHERE id=%s""",
+            (user_id,),
+        )
+        user=cur.fetchone()
+    if not user:
+        raise HTTPException(status_code=404, detail="user not found")
+    return {"user": user}
