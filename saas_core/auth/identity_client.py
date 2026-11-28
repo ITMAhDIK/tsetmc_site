@@ -63,6 +63,22 @@ def _request(path: str, *, payload: dict | None = None, user_token: str | None =
 def identity_health() -> dict:
     return _request("/health", method="GET")
 
+
+def user_summary() -> dict[str, int]:
+    """Read aggregate user KPIs from Identity, their authoritative owner."""
+    try:
+        payload = _request("/internal/users/summary", method="GET")
+    except (IdentityUnauthorized, IdentityRequestError, IdentityUnavailable):
+        raise IdentityUnavailable("Identity user summary is unavailable") from None
+    fields = ("total_users", "active_users", "new_users_30d")
+    normalized: dict[str, int] = {}
+    for field in fields:
+        value = payload.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise IdentityUnavailable("Identity returned invalid user summary values")
+        normalized[field] = value
+    return normalized
+
 def introspect(token: str) -> dict:
     if not token or len(token) > 256:
         raise IdentityUnauthorized("Authentication required")
