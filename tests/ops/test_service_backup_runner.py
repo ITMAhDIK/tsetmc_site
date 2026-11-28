@@ -56,3 +56,12 @@ def test_offsite_runner_routes_each_service_to_its_own_backup_and_upload_scripts
         assert script in content
     assert 'backup_script="service_db_backup.sh"' in content
     assert 'upload_script="service_offsite_backup.sh"' in content
+
+
+def test_each_scheduled_service_has_independent_backup_remote_in_environment_example():
+    env = (ROOT / ".env.saas.example").read_text()
+    for service in ("COMMERCE", "ANALYTICS", "IDENTITY", "CRM", "NOTIFICATION"):
+        assert f"{service}_BACKUP_DATABASE_URL=" in env
+        assert f"{service}_BACKUP_DIR=" in env
+        assert f"{service}_BACKUP_AGE_RECIPIENT=" in env
+        assert f"{service}_BACKUP_REMOTE=" in env
