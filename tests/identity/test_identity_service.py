@@ -366,6 +366,11 @@ def test_superadmin_directory_requires_identity_service_token_superadmin_and_rec
     assert mfa_status.status_code == 200, mfa_status.text
     assert mfa_status.json() == {"enabled": True, "verified_for_session": True}
 
+    # Invalid pagination is rejected at the Identity HTTP contract.
+    for query in ("limit=0", "limit=101", "offset=-1", "offset=10001"):
+        invalid_page = client.get("/internal/admin/users?" + query, headers=headers)
+        assert invalid_page.status_code == 422, (query, invalid_page.text)
+
     directory = client.get("/internal/admin/users?limit=10&offset=0", headers=headers)
     assert directory.status_code == 200, directory.text
     payload = directory.json()
@@ -386,6 +391,28 @@ def test_superadmin_directory_requires_identity_service_token_superadmin_and_rec
     assert catalogue["admin"]["manageable"] is True
     assert catalogue["support"]["manageable"] is True
     assert catalogue["superadmin"]["manageable"] is False
+
+    # The role editor cannot grant the Super Admin role even to another user.
+    prohibited = client.put(
+        f"/internal/users/{target_id}/roles/superadmin",
+        headers=headers,
+        json={"grant": True},
+    )
+    assert prohibited.status_code == 409, prohibited.text
+    assert db.execute(
+        """SELECT count(*) AS n FROM user_roles ur
+           JOIN roles r ON r.id=ur.role_id
+           WHERE ur.user_id=%s AND r.code='superadmin'""",
+        (target_id,),
+    ).fetchone()["n"] == 0
+
+    # A Super Admin cannot edit their own role set through this endpoint.
+    self_change = client.put(
+        f"/internal/users/{actor_id}/roles/admin",
+        headers=headers,
+        json={"grant": True},
+    )
+    assert self_change.status_code == 409, self_change.text
 
     changed = client.post(
         f"/internal/users/{target_id}/status",

@@ -269,3 +269,53 @@ def test_saas_mfa_bff_uses_identity_for_status_setup_confirm_and_verify(monkeypa
     assert all(kwargs["user_token"] == "identity-browser-session" for _, kwargs in calls)
     assert calls[2][1]["code"] == "123456"
     assert calls[3][1]["code"] == "654321"
+
+
+
+def test_commerce_plan_update_rejects_boolean_integer_fields():
+    from pydantic import ValidationError
+    from commerce_service.admin_api import PlanUpdateBody
+
+    with pytest.raises(ValidationError):
+        PlanUpdateBody(price_toman=True)
+    with pytest.raises(ValidationError):
+        PlanUpdateBody(duration_days=False)
+
+
+def test_commerce_plan_update_rejects_fields_outside_the_allowlist():
+    from pydantic import ValidationError
+    from commerce_service.admin_api import PlanUpdateBody
+
+    with pytest.raises(ValidationError):
+        PlanUpdateBody(created_at="2026-01-01T00:00:00Z")
+
+
+def test_saas_owned_audit_pagination_is_bounded():
+    from saas_core.admin.service import list_audit_logs
+
+    with pytest.raises(ValueError, match="pagination"):
+        list_audit_logs(
+            None, actor_id=None, action=None, target_type=None, limit=101, offset=0,
+        )
+    with pytest.raises(ValueError, match="pagination"):
+        list_audit_logs(
+            None, actor_id=None, action=None, target_type=None, limit=20, offset=10001,
+        )
+
+
+def test_identity_user_directory_and_audit_routes_are_mounted_on_owners():
+    from identity_service.api import app as identity_app
+    from commerce_service.api import app as commerce_app
+    from saas_core.auth.api import app as saas_app
+
+    identity_paths = set(identity_app.openapi()["paths"])
+    commerce_paths = set(commerce_app.openapi()["paths"])
+    saas_paths = set(saas_app.openapi()["paths"])
+    assert {
+        "/internal/admin/users", "/internal/admin/users/{user_id}",
+        "/internal/admin/roles", "/internal/admin/audit-logs",
+        "/internal/users/{user_id}/roles/{role_code}",
+    } <= identity_paths
+    assert "/admin/plans/{plan_id}" in commerce_paths
+    assert "/admin/audit-logs" in saas_paths
+    assert "/admin/identity-audit-logs" in saas_paths
