@@ -405,7 +405,8 @@ def test_superadmin_directory_requires_identity_service_token_superadmin_and_rec
 
 
 def test_superadmin_directory_rejects_non_superadmin_even_with_users_read_and_mfa(client,db):
-    from saas_core.auth.mfa import totp_code
+    from identity_service.api import _mfa_cipher
+    from saas_core.auth.service import hash_session_token
 
     actor_id, actor_token = create_user(db, "identity_admin_directory_regular_admin")
     db.execute("DELETE FROM user_roles WHERE user_id=%s", (actor_id,))
@@ -413,21 +414,32 @@ def test_superadmin_directory_rejects_non_superadmin_even_with_users_read_and_mf
         "INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='admin'",
         (actor_id,),
     )
+    encrypted_secret = _mfa_cipher().encrypt(b"JBSWY3DPEHPK3PXP").decode("ascii")
+    db.execute(
+        """INSERT INTO user_admin_mfa(user_id,encrypted_secret,enabled_at,last_verified_counter)
+           VALUES (%s,%s,now(),100)""",
+        (actor_id, encrypted_secret),
+    )
+    db.execute(
+        "UPDATE sessions SET mfa_verified_at=now() WHERE token_hash=%s",
+        (hash_session_token(actor_token),),
+    )
     db.commit()
+
     service_token = "identity-test-service-token-" + "x" * 24
     headers = {
         "X-Identity-Service-Token": service_token,
         "X-Identity-User-Token": actor_token,
     }
-    enrolled = client.post("/auth/mfa/setup", headers={"Authorization": "Bearer " + actor_token})
-    # Admin may have users.read but cannot enroll privileged superadmin MFA via
-    # the public privileged endpoint unless it is also granted console access.
-    if enrolled.status_code == 200:
-        confirmed = client.post(
-            "/auth/mfa/confirm",
-            headers={"Authorization": "Bearer " + actor_token},
-            json={"code": totp_code(enrolled.json()["secret"])},
-        )
-        assert confirmed.status_code == 200, confirmed.text
+    principal = client.post(
+        "/internal/introspect",
+        headers={"X-Identity-Service-Token": service_token},
+        json={"token": actor_token},
+    )
+    assert principal.status_code == 200, principal.text
+    assert "users.read" in principal.json()["principal"]["permissions"]
+    assert principal.json()["principal"]["mfa_enabled"] is True
+    assert principal.json()["principal"]["mfa_verified_at"] is not None
+
     response = client.get("/internal/admin/users", headers=headers)
     assert response.status_code == 403
