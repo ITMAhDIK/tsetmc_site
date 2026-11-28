@@ -619,6 +619,8 @@ def test_commerce_admin_wallet_adjustment_is_idempotent_audited_and_respects_res
             "phone_verified_at": now, "created_at": now, "updated_at": now,
         },
     )
+    projected = client.get(f"/admin/users/{target}/wallet", headers=auth_headers())
+    assert projected.status_code == 200, projected.text
     from commerce_service.wallet.wallet_repository import post_ledger_entry
     post_ledger_entry(
         db, user_id=target, bucket="cash", entry_type="topup",
