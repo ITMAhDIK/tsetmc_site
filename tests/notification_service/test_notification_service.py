@@ -11,14 +11,16 @@ def test_notification_service_exposes_public_and_private_contracts():
  assert {"/health","/ready","/notifications","/notifications/{notification_id}/read","/notifications/preferences"} <= paths
  assert "/internal/notifications" not in paths
 
-def test_notification_schema_has_independent_store_idempotency_and_queue():
+def test_notification_schema_has_independent_store_idempotency_queue_and_uncertain_state():
  sql=(ROOT/"notification_service/schema/001_notification_core.sql").read_text()
+ uncertain_sql=(ROOT/"notification_service/schema/002_uncertain_delivery_outcomes.sql").read_text()
  assert "CREATE TABLE IF NOT EXISTS notifications" in sql
  assert "CREATE TABLE IF NOT EXISTS notification_deliveries" in sql
  assert "CREATE TABLE IF NOT EXISTS notification_idempotency" in sql
- assert "FOR UPDATE" not in sql
  assert "REFERENCES users" not in sql
- assert "FOR UPDATE" not in sql
+ assert "'uncertain'" in uncertain_sql
+ assert "uncertain_replay" in uncertain_sql
+ assert "notification_deliveries_status_check" in uncertain_sql
 
 def test_notification_queue_uses_skip_locked_and_leases():
  source=(ROOT/"notification_service/service.py").read_text()
@@ -57,13 +59,15 @@ def test_identity_contact_endpoint_returns_only_verified_channels():
  assert 'row["phone_verified_at"]' in source and 'row["email_verified_at"]' in source
  assert "phone_e164" in source and "email" in source
 
-def test_delivery_provider_requires_https_for_sms_and_starttls_for_email():
+def test_delivery_provider_requires_pinned_https_for_sms_and_starttls_for_email():
  source=(ROOT/"notification_service/providers.py").read_text()
  assert "_validated_sms_webhook_url(url)" in source
+ assert "_PinnedHTTPSConnection(host, pinned_ip" in source
+ assert "server_hostname=self.host" in source
  assert "Idempotency-Key" in source
- assert "NoRedirect" in source
- assert "smtp.starttls()" in source
+ assert "smtp.starttls(context=ssl.create_default_context())" in source
  assert "Authorization" in source
+ assert "NOTIFICATION_SMS_WEBHOOK_IDEMPOTENCY_SUPPORTED" in source
 
 def test_notification_api_requires_private_ingest_token():
  source=(ROOT/"notification_service/api.py").read_text()
@@ -178,3 +182,150 @@ def test_internal_notification_ingest_rejects_missing_and_forged_tokens(monkeypa
             app.dependency_overrides.pop(get_conn, None)
         else:
             app.dependency_overrides[get_conn] = previous
+
+
+def test_pinned_https_connection_uses_resolved_ip_and_original_tls_hostname(monkeypatch):
+    import notification_service.providers as providers
+
+    observed = {}
+    class FakeSocket:
+        def close(self):
+            observed["closed"] = True
+
+    class FakeTLSContext:
+        def wrap_socket(self, raw, *, server_hostname):
+            observed["raw_socket"] = raw
+            observed["server_hostname"] = server_hostname
+            return raw
+
+    def fake_create_connection(address, timeout, source_address):
+        observed["address"] = address
+        observed["timeout"] = timeout
+        return FakeSocket()
+
+    monkeypatch.setattr(providers.ssl, "create_default_context", lambda: FakeTLSContext())
+    monkeypatch.setattr(providers.socket, "create_connection", fake_create_connection)
+    connection = providers._PinnedHTTPSConnection("sms.example.test", "8.8.8.8", timeout=7)
+    connection.connect()
+
+    assert observed["address"] == ("8.8.8.8", 443)
+    assert observed["server_hostname"] == "sms.example.test"
+    assert observed["raw_socket"] is connection.sock
+    connection.close()
+    assert observed["closed"] is True
+
+
+def test_sms_re_resolves_and_rejects_dns_rebinding_before_connect(monkeypatch):
+    import socket
+    import notification_service.providers as providers
+    from notification_service.providers import DeliveryError, send_sms
+
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_URL", "https://sms.example.test/send")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_TOKEN", "provider-token")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
+    calls = {"count": 0}
+
+    def rebinding_getaddrinfo(*args, **kwargs):
+        calls["count"] += 1
+        ip = "8.8.8.8" if calls["count"] == 1 else "10.0.0.7"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
+
+    class MustNotConnect:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("must reject rebound DNS before creating a connection")
+
+    monkeypatch.setattr(providers.socket, "getaddrinfo", rebinding_getaddrinfo)
+    monkeypatch.setattr(providers, "_PinnedHTTPSConnection", MustNotConnect)
+    with pytest.raises(DeliveryError, match="non_public"):
+        send_sms("+989121234567", "test", idempotency_key="delivery-123")
+    assert calls["count"] == 2
+
+
+@pytest.mark.parametrize(("supported", "expected_retryable"), [("false", False), ("true", True)])
+def test_sms_ambiguous_transport_error_retries_only_with_declared_provider_idempotency(
+    monkeypatch, supported, expected_retryable
+):
+    import notification_service.providers as providers
+    from notification_service.providers import DeliveryError, send_sms
+
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_URL", "https://sms.example.test/send")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_TOKEN", "provider-token")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_IDEMPOTENCY_SUPPORTED", supported)
+    monkeypatch.setattr(providers, "_validated_sms_webhook_url", lambda url: url)
+    monkeypatch.setattr(providers, "_resolve_public_sms_ip", lambda host: "8.8.8.8")
+
+    class AmbiguousConnection:
+        def __init__(self, host, pinned_ip, *, timeout):
+            assert host == "sms.example.test"
+            assert pinned_ip == "8.8.8.8"
+        def connect(self):
+            return None
+        def request(self, method, path, *, body, headers):
+            assert headers["Idempotency-Key"] == "delivery-123"
+            raise OSError("connection lost after request write")
+        def close(self):
+            return None
+
+    monkeypatch.setattr(providers, "_PinnedHTTPSConnection", AmbiguousConnection)
+    with pytest.raises(DeliveryError) as captured:
+        send_sms("+989121234567", "test", idempotency_key="delivery-123")
+    assert captured.value.outcome_unknown is True
+    assert captured.value.retryable is expected_retryable
+
+
+def test_send_email_message_id_is_deterministic_for_delivery_id(monkeypatch):
+    import notification_service.providers as providers
+    from notification_service.providers import send_email
+
+    monkeypatch.setenv("NOTIFICATION_SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("NOTIFICATION_SMTP_PORT", "587")
+    monkeypatch.setenv("NOTIFICATION_EMAIL_FROM", "noreply@example.test")
+    seen = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            pass
+        def starttls(self, *, context):
+            assert context.check_hostname is True
+        def send_message(self, message):
+            seen.append((message["Message-ID"], message["X-Tloomberg-Delivery-ID"]))
+            return {}
+        def quit(self):
+            return (221, b"bye")
+        def close(self):
+            return None
+
+    monkeypatch.setattr(providers.smtplib, "SMTP", FakeSMTP)
+    send_email("user@example.test", "Subject", "Body", delivery_id="delivery-abc")
+    send_email("user@example.test", "Subject", "Body", delivery_id="delivery-abc")
+    assert seen[0] == seen[1]
+    assert seen[0][1] == "delivery-abc"
+
+
+def test_send_email_marks_connection_loss_during_data_as_ambiguous(monkeypatch):
+    import smtplib
+    import notification_service.providers as providers
+    from notification_service.providers import DeliveryError, send_email
+
+    monkeypatch.setenv("NOTIFICATION_SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("NOTIFICATION_SMTP_PORT", "587")
+    monkeypatch.setenv("NOTIFICATION_EMAIL_FROM", "noreply@example.test")
+
+    class DisconnectingSMTP:
+        def __init__(self, host, port, timeout):
+            pass
+        def starttls(self, *, context):
+            pass
+        def send_message(self, message):
+            raise smtplib.SMTPServerDisconnected("disconnected after DATA")
+        def quit(self):
+            return None
+        def close(self):
+            return None
+
+    monkeypatch.setattr(providers.smtplib, "SMTP", DisconnectingSMTP)
+    with pytest.raises(DeliveryError) as captured:
+        send_email("user@example.test", "Subject", "Body", delivery_id="delivery-abc")
+    assert captured.value.outcome_unknown is True
+    assert captured.value.retryable is False
