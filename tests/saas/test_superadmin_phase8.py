@@ -319,3 +319,29 @@ def test_identity_user_directory_and_audit_routes_are_mounted_on_owners():
     assert "/admin/plans/{plan_id}" in commerce_paths
     assert "/admin/audit-logs" in saas_paths
     assert "/admin/identity-audit-logs" in saas_paths
+
+
+
+def test_saas_admin_requires_explicit_superadmin_role_even_with_root_permissions(monkeypatch):
+    from fastapi import HTTPException
+    from saas_core.admin import api as admin_api
+
+    monkeypatch.setattr(admin_api, "identity_enabled", lambda: True)
+    # Simulate accidental permission assignment to an ordinary admin. Both
+    # permission strings and MFA are present, but the role boundary is not.
+    principal = {
+        "id": uuid4(),
+        "roles": ["admin"],
+        "permissions": ["superadmin.console.access", "users.read"],
+        "mfa_enabled": True,
+        "mfa_verified_at": "2026-11-29T09:00:00+00:00",
+    }
+    with pytest.raises(HTTPException) as error:
+        admin_api._require(object(), principal, "users.read")
+    assert error.value.status_code == 403
+
+    # Missing authoritative role claims are an availability/security failure,
+    # not a reason to fall back to local SaaS permission tables.
+    with pytest.raises(HTTPException) as missing:
+        admin_api._require(object(), {**principal, "roles": None}, "users.read")
+    assert missing.value.status_code == 503
