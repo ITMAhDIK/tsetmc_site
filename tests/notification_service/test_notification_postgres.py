@@ -91,6 +91,7 @@ def test_provider_retry_backoff_then_success_is_recorded_once(monkeypatch):
 
     user = uuid4()
     key = "retry-integration-" + uuid4().hex
+    monkeypatch.setenv("NOTIFICATION_DESTINATION_HMAC_SECRET", "retry-destination-hmac-secret-" + "h" * 32)
     monkeypatch.setattr(service, "verified_contact", lambda _user: {
         "email": "verified@example.test", "email_verified": True
     })
