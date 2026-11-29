@@ -205,6 +205,75 @@ def list_payment_orders(
     return {"orders": rows}
 
 
+@router.post("/payments/orders/{order_id}/reconcile")
+def reconcile_payment_order(
+    order_id: UUID,
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    """Resolve an ambiguous payment only from a fresh provider server-to-server query."""
+    _require(user, "payments.read")
+    import hashlib
+    import json
+    from commerce_service.payments.domain import PaymentNotConfigured, PaymentRejected
+    from commerce_service.payments.gateways import get_gateway
+    from commerce_service.payments.repository import (
+        get_unresolved_payment_attempt, record_verified_payment_failure,
+        settle_verified_payment,
+    )
+    order = conn.execute(
+        "SELECT id,status FROM payment_orders WHERE id=%s", (order_id,),
+    ).fetchone()
+    if not order:
+        raise HTTPException(404, detail="payment order not found")
+    if order["status"] == "paid":
+        return {"order_id": order_id, "status": "paid", "already_processed": True}
+    attempt = get_unresolved_payment_attempt(conn, order_id=order_id)
+    if not attempt:
+        raise HTTPException(409, detail="no unresolved provider attempt is available for reconciliation")
+    if not attempt["provider_order_id"]:
+        raise HTTPException(
+            409,
+            detail="provider order reference is unavailable; automatic reconciliation is unsafe",
+        )
+    gateway = get_gateway(attempt["provider"])
+    try:
+        verified = gateway.reconcile_payment(
+            provider_order_id=attempt["provider_order_id"],
+        )
+        canonical = {
+            "provider_event_id": verified.provider_event_id,
+            "provider_order_id": verified.provider_order_id,
+            "amount_toman": verified.amount_toman,
+            "success": verified.success,
+            "reference": verified.reference,
+        }
+        digest = hashlib.sha256(
+            json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        if verified.success:
+            result = settle_verified_payment(
+                conn, order_id=order_id, attempt_id=attempt["attempt_id"],
+                provider=attempt["provider"], verified=verified, payload_sha256=digest,
+            )
+        else:
+            result = record_verified_payment_failure(
+                conn, order_id=order_id, attempt_id=attempt["attempt_id"],
+                provider=attempt["provider"], verified=verified, payload_sha256=digest,
+            )
+    except PaymentNotConfigured as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    except PaymentRejected as exc:
+        raise HTTPException(409, detail="provider payment reconciliation was rejected") from exc
+    except (LookupError, ValueError) as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+
+    _audit(conn, user["id"], "commerce.payment.reconcile", "payment_order", order_id,
+           {"status": "paid" if verified.success else "provider_failed",
+            "already_processed": result["already_processed"]})
+    return result
+
+
 @router.post("/payments/orders/{order_id}/reconciliation-notes", status_code=201)
 def add_reconciliation_note(
     order_id: UUID, body: ReconciliationNoteBody,
