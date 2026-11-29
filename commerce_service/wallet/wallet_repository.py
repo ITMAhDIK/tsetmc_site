@@ -32,14 +32,30 @@ def get_wallet_balances(conn, user_id: UUID):
                  COALESCE(SUM(amount_toman) FILTER (WHERE bucket='gift'),0)::bigint AS gift
                FROM wallet_ledger_entries WHERE user_id=%s""", (user_id,)
         )
-        row = cur.fetchone()
+        ledger = cur.fetchone()
         cur.execute(
             """SELECT COALESCE(SUM(amount_toman),0)::bigint AS reserved
                FROM withdrawal_requests
                WHERE user_id=%s AND status IN ('requested','approved')""", (user_id,)
         )
         reserved = cur.fetchone()["reserved"]
-    return WalletBalances(row["cash"], row["gift"], reserved)
+        cur.execute(
+            """SELECT cash_balance_toman,gift_balance_toman,reserved_cash_toman
+               FROM wallet_accounts WHERE user_id=%s""",
+            (user_id,),
+        )
+        counters = cur.fetchone()
+
+    if counters and (
+        counters["cash_balance_toman"] != ledger["cash"]
+        or counters["gift_balance_toman"] != ledger["gift"]
+        or counters["reserved_cash_toman"] != reserved
+    ):
+        raise RuntimeError(
+            "wallet balance counters diverged from the immutable ledger/reservations; "
+            "halt financial writes and reconcile before continuing"
+        )
+    return WalletBalances(ledger["cash"], ledger["gift"], reserved)
 
 
 def list_wallet_ledger(conn, user_id: UUID, *, limit: int = 50):
