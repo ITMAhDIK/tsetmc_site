@@ -18,11 +18,12 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 from cryptography.fernet import Fernet
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from shared_security.rate_limit import install_distributed_rate_limit
 
 from saas_core.auth.mfa import matching_counter, new_totp_secret, provisioning_uri
 from saas_core.auth.service import (
@@ -152,6 +153,7 @@ async def lifespan(_app: FastAPI):
         pool.close()
 
 app = FastAPI(title="Tloomberg Identity Service", version="1.0.0", lifespan=lifespan)
+install_distributed_rate_limit(app, service="identity", url_env="IDENTITY_RATE_LIMIT_REDIS_URL", secret_env="IDENTITY_RATE_LIMIT_HMAC_SECRET")
 if TRUSTED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)
 if ALLOWED_ORIGINS:
@@ -244,7 +246,7 @@ def _principal(conn, token: str) -> dict | None:
                               u.phone_e164,u.phone_verified_at,u.email,u.email_verified_at,
                               u.created_at,u.updated_at,u.last_login_at,
                               s.id AS session_id,
-                              CASE WHEN s.mfa_verified_at>now()-interval '12 hours'
+                              CASE WHEN s.mfa_verified_at>now()-interval '15 minutes'
                                      AND s.mfa_verified_at<=now()+interval '1 minute'
                                    THEN s.mfa_verified_at ELSE NULL END AS mfa_verified_at
                        FROM sessions s JOIN users u ON u.id=s.user_id
@@ -306,7 +308,27 @@ def _service_principal(conn, actor_token: str | None, permission: str) -> dict:
         not value["mfa_enabled"] or value["mfa_verified_at"] is None
     ):
         raise HTTPException(status_code=403, detail="recent session-bound MFA verification is required")
+
     return value
+
+
+def _superadmin_principal(conn, actor_token: str | None, permission: str) -> dict:
+    """Authorize an MFA-verified superadmin for a service-owned admin operation."""
+    value = _principal(conn, actor_token or "")
+    if not value:
+        raise HTTPException(status_code=401, detail="acting user session is invalid")
+    roles = value.get("roles")
+    permissions = value.get("permissions")
+    if not isinstance(roles, list) or "superadmin" not in roles:
+        raise HTTPException(status_code=403, detail="superadmin role required")
+    if not isinstance(permissions, list) or (
+        "superadmin.console.access" not in permissions or permission not in permissions
+    ):
+        raise HTTPException(status_code=403, detail="superadmin console permission required")
+    if not value.get("mfa_enabled") or value.get("mfa_verified_at") is None:
+        raise HTTPException(status_code=403, detail="recent session-bound MFA verification is required")
+    return value
+
 
 def _mfa_cipher() -> Fernet:
     key = os.getenv("IDENTITY_ADMIN_MFA_FERNET_KEY", "").strip()
@@ -603,6 +625,56 @@ def mfa_verify(body:MfaCodeBody,principal=Depends(_current_user),conn=Depends(ge
     _mfa_change(conn,principal,body.code,False)
     return {"verified":True,"verified_at":"session-bound"}
 
+
+def _internal_mfa_actor(conn, actor_token: str | None) -> dict:
+    actor = _principal(conn, actor_token or "")
+    if not actor:
+        raise HTTPException(status_code=401, detail="acting user session is invalid")
+    _privileged(actor)
+    return actor
+
+
+@app.get("/internal/mfa/status", dependencies=[Depends(_service_auth)])
+def internal_mfa_status(
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return {
+        "enabled": bool(actor["mfa_enabled"]),
+        "verified_for_session": actor.get("mfa_verified_at") is not None,
+    }
+
+
+@app.post("/internal/mfa/setup", dependencies=[Depends(_service_auth)])
+def internal_mfa_setup(
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return mfa_setup(principal=actor, conn=conn)
+
+
+@app.post("/internal/mfa/confirm", dependencies=[Depends(_service_auth)])
+def internal_mfa_confirm(
+    body: MfaCodeBody,
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return mfa_confirm(body=body, principal=actor, conn=conn)
+
+
+@app.post("/internal/mfa/verify", dependencies=[Depends(_service_auth)])
+def internal_mfa_verify(
+    body: MfaCodeBody,
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    actor = _internal_mfa_actor(conn, x_identity_user_token)
+    return mfa_verify(body=body, principal=actor, conn=conn)
+
+
 @app.post("/internal/introspect",dependencies=[Depends(_service_auth)])
 def introspect(body:InternalTokenBody,conn=Depends(get_conn)):
     with conn.transaction():
@@ -671,7 +743,7 @@ def update_own_profile(body:ProfileBody,conn=Depends(get_conn),
 @app.post("/internal/users/{user_id}/status",dependencies=[Depends(_service_auth)])
 def change_user_status(user_id:UUID,body:UserStatusBody,conn=Depends(get_conn),
                        x_identity_user_token:str|None=Header(default=None,alias="X-Identity-User-Token")):
-    actor=_service_principal(conn,x_identity_user_token,"users.manage")
+    actor=_superadmin_principal(conn,x_identity_user_token,"users.manage")
     actor_id=actor["user"]["id"]
     if actor_id==user_id:
         raise HTTPException(status_code=409,detail="self status changes are not allowed")
@@ -720,7 +792,7 @@ def _principal_for_user(conn,user_id:UUID):
 @app.put("/internal/users/{user_id}/roles/{role_code}",dependencies=[Depends(_service_auth)])
 def change_user_role(user_id:UUID,role_code:str,body:RoleBody,conn=Depends(get_conn),
                      x_identity_user_token:str|None=Header(default=None,alias="X-Identity-User-Token")):
-    actor=_service_principal(conn,x_identity_user_token,"roles.manage")
+    actor=_superadmin_principal(conn,x_identity_user_token,"roles.manage")
     actor_id=actor["user"]["id"]
     if actor_id==user_id:
         raise HTTPException(status_code=409,detail="self role changes are not allowed")
@@ -763,3 +835,181 @@ def permission_catalog(conn=Depends(get_conn)):
     with conn.cursor() as cur:
         cur.execute("SELECT code,description FROM permissions ORDER BY code")
         return {"permissions":cur.fetchall()}
+
+
+@app.get("/internal/users/{user_id}/authorization", dependencies=[Depends(_service_auth)])
+def internal_user_authorization(user_id: UUID, conn=Depends(get_conn)):
+    """Return only the active flag and role codes needed for internal staff assignment.
+
+    This is a private service-to-service contract. Credentials and user profile
+    data are never exposed through this endpoint.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM users WHERE id=%s", (user_id,))
+        user = cur.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="user not found")
+        roles, _permissions = _user_roles_permissions(conn, user_id)
+    return {"active": user["status"] == "active", "roles": roles}
+
+
+@app.get("/internal/users/{user_id}/commerce-projection", dependencies=[Depends(_service_auth)])
+def internal_commerce_projection(user_id: UUID, conn=Depends(get_conn)):
+    """Return only fields Commerce needs to create a non-secret user projection."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT id,status,phone_e164,phone_verified_at,created_at,updated_at
+               FROM users WHERE id=%s""",
+            (user_id,),
+        )
+        user=cur.fetchone()
+    if not user:
+        raise HTTPException(status_code=404, detail="user not found")
+    return {"user": user}
+
+
+@app.get("/internal/users/summary", dependencies=[Depends(_service_auth)])
+def internal_user_summary(conn=Depends(get_conn)):
+    """Return minimal aggregate user KPIs to authorized internal dashboards."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT COUNT(*)::bigint AS total_users,
+                      COUNT(*) FILTER (WHERE status='active')::bigint AS active_users,
+                      COUNT(*) FILTER (
+                        WHERE created_at >= now()-interval '30 days'
+                      )::bigint AS new_users_30d
+               FROM users"""
+        )
+        return cur.fetchone()
+
+
+@app.get("/internal/admin/users", dependencies=[Depends(_service_auth)])
+def internal_admin_users(
+    q: str | None = Query(default=None, max_length=80),
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(active|suspended|pending|deleted)$"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10_000),
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    """Search the authoritative Identity directory; never rely on SaaS projections."""
+    _superadmin_principal(conn, x_identity_user_token, "users.read")
+    clauses = []
+    params: list[object] = []
+    if status_filter:
+        clauses.append("u.status=%s")
+        params.append(status_filter)
+    normalized = (q or "").strip()
+    if normalized:
+        pattern = f"%{normalized}%"
+        clauses.append(
+            "(u.username ILIKE %s OR u.public_id ILIKE %s OR "
+            "COALESCE(u.display_name,'') ILIKE %s OR COALESCE(u.phone_e164,'') ILIKE %s OR "
+            "COALESCE(u.email::text,'') ILIKE %s)"
+        )
+        params.extend([pattern, pattern, pattern, pattern, pattern])
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""SELECT u.id,u.public_id,u.username,u.display_name,u.account_type,u.status,
+                       u.phone_e164,u.created_at,u.last_login_at,
+                       COALESCE((SELECT array_agg(r.code ORDER BY r.code)
+                                 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                                 WHERE ur.user_id=u.id),'{{}}') AS roles
+                FROM users u {where}
+                ORDER BY u.created_at DESC,u.id DESC LIMIT %s OFFSET %s""",
+            (*params, limit, offset),
+        )
+        users = cur.fetchall()
+        cur.execute(f"SELECT COUNT(*)::bigint AS total FROM users u {where}", params)
+        total = cur.fetchone()["total"]
+    return {"users": users, "total": total, "limit": limit, "offset": offset}
+
+
+@app.get("/internal/admin/users/{user_id}", dependencies=[Depends(_service_auth)])
+def internal_admin_user_detail(
+    user_id: UUID,
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    """Return the safe administrative profile from Identity's source of truth."""
+    _superadmin_principal(conn, x_identity_user_token, "users.read")
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT u.id,u.public_id,u.username,u.display_name,u.account_type,u.status,
+                      u.phone_e164,u.phone_verified_at,u.email,u.email_verified_at,
+                      u.created_at,u.updated_at,u.last_login_at,
+                      COALESCE((SELECT array_agg(r.code ORDER BY r.code)
+                                FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                                WHERE ur.user_id=u.id),'{}') AS roles,
+                      COALESCE((SELECT array_agg(p.code ORDER BY p.code)
+                                FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id
+                                JOIN permissions p ON p.id=rp.permission_id
+                                WHERE ur.user_id=u.id),'{}') AS permissions,
+                      EXISTS(SELECT 1 FROM user_admin_mfa m
+                             WHERE m.user_id=u.id AND m.enabled_at IS NOT NULL) AS mfa_enabled
+               FROM users u WHERE u.id=%s""",
+            (user_id,),
+        )
+        user = cur.fetchone()
+    if not user:
+        raise HTTPException(status_code=404, detail="user not found")
+    return {"user": user}
+
+
+@app.get("/internal/admin/roles", dependencies=[Depends(_service_auth)])
+def internal_admin_roles(
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    """Expose the Identity role catalogue without copying role state into SaaS."""
+    _superadmin_principal(conn, x_identity_user_token, "roles.manage")
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT r.code,r.title,COUNT(DISTINCT ur.user_id)::bigint AS assigned_users,
+                      COALESCE(array_agg(DISTINCT p.code) FILTER (WHERE p.code IS NOT NULL),'{}') AS permissions,
+                      (r.code IN ('admin','support')) AS manageable
+               FROM roles r LEFT JOIN user_roles ur ON ur.role_id=r.id
+               LEFT JOIN role_permissions rp ON rp.role_id=r.id
+               LEFT JOIN permissions p ON p.id=rp.permission_id
+               GROUP BY r.id ORDER BY r.code"""
+        )
+        return {"roles": cur.fetchall()}
+
+
+@app.get("/internal/admin/audit-logs", dependencies=[Depends(_service_auth)])
+def internal_admin_audit_logs(
+    actor_id: UUID | None = None,
+    action: str | None = Query(default=None, max_length=100),
+    target_type: str | None = Query(default=None, max_length=60),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10_000),
+    conn=Depends(get_conn),
+    x_identity_user_token: str | None = Header(default=None, alias="X-Identity-User-Token"),
+):
+    """Read Identity-owned account and authorization audit history."""
+    _superadmin_principal(conn, x_identity_user_token, "audit.read")
+    clauses = []
+    params: list[object] = []
+    if actor_id:
+        clauses.append("a.actor_user_id=%s")
+        params.append(actor_id)
+    if action:
+        clauses.append("a.action=%s")
+        params.append(action)
+    if target_type:
+        clauses.append("a.target_type=%s")
+        params.append(target_type)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""SELECT a.id,a.actor_user_id,u.username AS actor_username,a.action,
+                       a.target_type,a.target_id,a.request_id,a.before_state,a.after_state,a.created_at
+                FROM admin_audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id
+                {where} ORDER BY a.created_at DESC,a.id DESC LIMIT %s OFFSET %s""",
+            (*params, limit, offset),
+        )
+        logs = cur.fetchall()
+        cur.execute(f"SELECT COUNT(*)::bigint AS total FROM admin_audit_logs a {where}", params)
+        total = cur.fetchone()["total"]
+    return {"logs": logs, "total": total, "limit": limit, "offset": offset}

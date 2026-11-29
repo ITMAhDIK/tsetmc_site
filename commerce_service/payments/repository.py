@@ -62,33 +62,56 @@ def get_order_for_user(conn, *, order_id: UUID, user_id: UUID):
         return cur.fetchone()
 
 def create_payment_attempt(conn, *, order_id: UUID, provider: str):
+    """Create one attempt, or safely resume an unknown request with the same key."""
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
-                """SELECT id,amount_toman,status,expires_at FROM payment_orders
-                   WHERE id=%s FOR UPDATE""", (order_id,)
+                """SELECT id,amount_toman,status,expires_at
+                   FROM payment_orders WHERE id=%s FOR UPDATE""",
+                (order_id,),
             )
             order = cur.fetchone()
             if not order:
                 raise LookupError("order not found")
-            if order["status"] not in {"created","pending"}:
+            if order["status"] not in {"created", "pending"}:
                 raise ValueError("order is not payable")
             if order["expires_at"] and order["expires_at"] <= datetime.now(timezone.utc):
                 raise ValueError("order has expired")
+
             cur.execute(
-                """SELECT id FROM payment_attempts
+                """SELECT id,provider,provider_order_id,status,failure_code,
+                          amount_toman
+                   FROM payment_attempts
                    WHERE order_id=%s
                      AND (
                          status IN ('initiated','pending','verified')
-                         OR (
-                             status='failed'
-                             AND COALESCE(failure_code,'') <> 'PaymentNotConfigured'
-                         )
+                         OR (status='failed' AND COALESCE(failure_code,'') NOT IN
+                             ('PaymentNotConfigured','ProviderConfirmedFailure'))
                      )
-                   LIMIT 1 FOR UPDATE""", (order_id,)
+                   ORDER BY created_at DESC,id DESC
+                   LIMIT 1 FOR UPDATE""",
+                (order_id,),
             )
-            if cur.fetchone():
+            existing = cur.fetchone()
+            if existing:
+                if existing["provider"] != provider:
+                    raise ValueError("an unresolved payment attempt must be retried with its original provider")
+                # The provider may have accepted a request before our HTTP
+                # response timed out. Reissue only the same attempt with the
+                # same deterministic provider idempotency key; never create a
+                # second provider transaction for this order.
+                if (existing["status"] == "failed"
+                        and existing["provider_order_id"] is None):
+                    cur.execute(
+                        """UPDATE payment_attempts
+                           SET status='initiated',failure_code=NULL,failure_message=NULL
+                           WHERE id=%s
+                           RETURNING id,order_id,provider,amount_toman,status""",
+                        (existing["id"],),
+                    )
+                    return cur.fetchone()
                 raise ValueError("a prior payment attempt has an unresolved provider outcome")
+
             cur.execute(
                 """INSERT INTO payment_attempts(order_id,provider,amount_toman,currency,status)
                    VALUES (%s,%s,%s,'toman','initiated')
@@ -142,7 +165,7 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
             cur.execute(
                 """SELECT o.id,o.user_id,o.plan_id,o.amount_toman,o.plan_duration_days AS duration_days,o.status,
                           a.provider,a.provider_order_id,a.amount_toman AS attempt_amount_toman,
-                          a.status AS attempt_status
+                          a.status AS attempt_status,a.failure_code
                    FROM payment_orders o
                    JOIN payment_attempts a ON a.order_id=o.id
                    WHERE o.id=%s AND a.id=%s FOR UPDATE OF o,a""",
@@ -151,7 +174,7 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
             row = cur.fetchone()
             if not row or row["provider"] != provider:
                 raise LookupError("payment attempt not found")
-            if row["provider_order_id"] != verified.provider_order_id:
+            if row["provider_order_id"] and row["provider_order_id"] != verified.provider_order_id:
                 raise PaymentRejected("provider order reference mismatch")
 
             # A retry is successful only when it is byte-for-byte bound to the
@@ -179,7 +202,10 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
                 raise PaymentRejected("order is already settled by a different provider event")
             if row["status"] not in {"created","pending"}:
                 raise PaymentRejected("order is not eligible for settlement")
-            if row["attempt_status"] != "pending":
+            if row["attempt_status"] not in {"initiated", "pending"} and not (
+                row["attempt_status"] == "failed"
+                and row["failure_code"] not in {"PaymentNotConfigured", "ProviderConfirmedFailure"}
+            ):
                 raise PaymentRejected("payment attempt is not awaiting verification")
             if row["attempt_amount_toman"] != row["amount_toman"]:
                 raise PaymentRejected("payment attempt amount does not match the order")
@@ -210,8 +236,11 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
                 raise PaymentRejected("provider event was already received and needs reconciliation")
 
             cur.execute(
-                "UPDATE payment_attempts SET status='verified',verified_at=now(),settled_at=now() WHERE id=%s",
-                (attempt_id,),
+                """UPDATE payment_attempts
+                   SET status='verified',provider_order_id=COALESCE(provider_order_id,%s),
+                       verified_at=now(),settled_at=now(),failure_code=NULL,failure_message=NULL
+                   WHERE id=%s""",
+                (verified.provider_order_id,attempt_id),
             )
             cur.execute(
                 "UPDATE payment_orders SET status='paid',paid_at=now(),updated_at=now() WHERE id=%s",
@@ -330,7 +359,8 @@ def pay_order_with_wallet(conn, *, order_id: UUID, user_id: UUID, idempotency_ke
                          status IN ('initiated','pending','verified')
                          OR (
                              status='failed'
-                             AND COALESCE(failure_code,'') <> 'PaymentNotConfigured'
+                             AND COALESCE(failure_code,'') NOT IN
+                                 ('PaymentNotConfigured','ProviderConfirmedFailure')
                          )
                      )
                    LIMIT 1 FOR UPDATE""",
@@ -426,3 +456,361 @@ def pay_order_with_wallet(conn, *, order_id: UUID, user_id: UUID, idempotency_ke
                 "cash_debit_toman": cash_debit,
                 "already_processed": False,
             }
+
+
+def create_refund_request(
+    conn, *, order_id: UUID, requested_by: UUID, amount_toman: int,
+    idempotency_key: str, reason: str,
+):
+    """Reserve a partial/full refund against a paid provider transaction."""
+    if isinstance(amount_toman, bool) or not isinstance(amount_toman, int) or amount_toman <= 0:
+        raise ValueError("refund amount must be a positive integer Toman")
+    if not isinstance(idempotency_key, str) or not 8 <= len(idempotency_key) <= 120:
+        raise ValueError("valid refund idempotency key is required")
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if not 3 <= len(reason) <= 300:
+        raise ValueError("refund reason must contain 3 to 300 characters")
+
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id,amount_toman,status FROM payment_orders WHERE id=%s FOR UPDATE",
+                (order_id,),
+            )
+            order = cur.fetchone()
+            if not order:
+                raise LookupError("payment order not found")
+
+            cur.execute(
+                """SELECT r.id,r.order_id,r.payment_attempt_id,r.amount_toman,r.status,
+                          r.idempotency_key,r.provider_refund_id,r.reason,r.requested_by,
+                          a.provider,a.provider_order_id
+                   FROM payment_refunds r
+                   JOIN payment_attempts a ON a.id=r.payment_attempt_id
+                   WHERE r.idempotency_key=%s FOR UPDATE OF r""",
+                (idempotency_key,),
+            )
+            existing = cur.fetchone()
+            if existing:
+                expected = (order_id, requested_by, amount_toman, reason)
+                actual = (
+                    existing["order_id"], existing["requested_by"],
+                    existing["amount_toman"], existing["reason"],
+                )
+                if actual != expected:
+                    raise ValueError("refund idempotency key was reused with different data")
+                return {**existing, "already_processed": True}
+
+            if order["status"] != "paid":
+                raise ValueError("only paid orders can be refunded")
+            cur.execute(
+                """SELECT id,provider,provider_order_id
+                   FROM payment_attempts
+                   WHERE order_id=%s AND status='verified'
+                     AND provider_order_id IS NOT NULL
+                   ORDER BY settled_at DESC NULLS LAST,created_at DESC
+                   LIMIT 1 FOR UPDATE""",
+                (order_id,),
+            )
+            attempt = cur.fetchone()
+            if not attempt:
+                raise ValueError("a verified provider payment is required for gateway refund")
+
+            cur.execute(
+                """SELECT COALESCE(SUM(amount_toman),0)::bigint AS reserved
+                   FROM payment_refunds
+                   WHERE order_id=%s AND status IN ('requested','pending','succeeded')""",
+                (order_id,),
+            )
+            already_refunded_or_pending = cur.fetchone()["reserved"]
+            if amount_toman > order["amount_toman"] - already_refunded_or_pending:
+                raise ValueError("refund amount exceeds the remaining refundable balance")
+
+            cur.execute(
+                """INSERT INTO payment_refunds
+                   (order_id,payment_attempt_id,amount_toman,status,idempotency_key,
+                    reason,requested_by)
+                   VALUES (%s,%s,%s,'requested',%s,%s,%s)
+                   RETURNING id,order_id,payment_attempt_id,amount_toman,status,
+                             idempotency_key,provider_refund_id,reason,requested_by""",
+                (order_id,attempt["id"],amount_toman,idempotency_key,reason,requested_by),
+            )
+            refund = cur.fetchone()
+            return {
+                **refund,
+                "provider": attempt["provider"],
+                "provider_order_id": attempt["provider_order_id"],
+                "already_processed": False,
+            }
+
+
+def mark_refund_submitted(conn, *, refund_id: UUID, provider_refund_id: str):
+    if not isinstance(provider_refund_id, str) or not provider_refund_id.strip() or len(provider_refund_id) > 160:
+        raise ValueError("invalid provider refund reference")
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT status,provider_refund_id FROM payment_refunds WHERE id=%s FOR UPDATE",
+                (refund_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise LookupError("refund not found")
+            if row["status"] == "pending" and row["provider_refund_id"] == provider_refund_id:
+                return {"already_processed": True, "status": "pending"}
+            if row["status"] != "requested":
+                raise ValueError("refund is no longer awaiting provider submission")
+            cur.execute(
+                """UPDATE payment_refunds
+                   SET status='pending',provider_refund_id=%s,updated_at=now()
+                   WHERE id=%s AND status='requested'""",
+                (provider_refund_id,refund_id),
+            )
+            return {"already_processed": False, "status": "pending"}
+
+
+def get_refund_for_reconciliation(conn, *, refund_id: UUID):
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT r.id,r.order_id,r.payment_attempt_id,r.amount_toman,r.status,
+                      r.provider_refund_id,a.provider,a.provider_order_id
+               FROM payment_refunds r
+               JOIN payment_attempts a ON a.id=r.payment_attempt_id
+               WHERE r.id=%s""",
+            (refund_id,),
+        )
+        return cur.fetchone()
+
+
+def record_verified_refund(
+    conn, *, refund_id: UUID, verified, payload_sha256: str,
+):
+    """Apply only a provider-queried terminal refund result; never trust admin input."""
+    import re
+    if not isinstance(payload_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", payload_sha256):
+        raise ValueError("payload_sha256 must be a 64-character SHA-256 hex digest")
+    if verified.status not in {"succeeded", "failed"}:
+        raise PaymentRejected("provider refund status is not final")
+    if not verified.provider_event_id or not verified.provider_refund_id:
+        raise PaymentRejected("provider refund verification is incomplete")
+    if isinstance(verified.amount_toman, bool) or not isinstance(verified.amount_toman, int) or verified.amount_toman <= 0:
+        raise PaymentRejected("provider refund amount is invalid")
+
+    with conn.transaction():
+        with conn.cursor() as cur:
+            # Serialize all refund finalizations for one order. Lock order
+            # before refund row to match create_refund_request's lock order and
+            # ensure concurrent partial refunds calculate the aggregate against
+            # a committed, up-to-date set of succeeded refunds.
+            cur.execute(
+                "SELECT order_id FROM payment_refunds WHERE id=%s",
+                (refund_id,),
+            )
+            owner = cur.fetchone()
+            if not owner:
+                raise LookupError("refund not found")
+            cur.execute(
+                "SELECT id FROM payment_orders WHERE id=%s FOR UPDATE",
+                (owner["order_id"],),
+            )
+            if not cur.fetchone():
+                raise LookupError("payment order for refund not found")
+            cur.execute(
+                """SELECT r.id,r.order_id,r.amount_toman,r.status,r.provider_refund_id,
+                          a.provider
+                   FROM payment_refunds r
+                   JOIN payment_attempts a ON a.id=r.payment_attempt_id
+                   WHERE r.id=%s FOR UPDATE OF r""",
+                (refund_id,),
+            )
+            refund = cur.fetchone()
+            if not refund:
+                raise LookupError("refund not found")
+            if (refund["provider_refund_id"] != verified.provider_refund_id
+                    or refund["amount_toman"] != verified.amount_toman):
+                raise PaymentRejected("provider refund reference or amount mismatch")
+
+            event_type = "refund." + verified.status
+            cur.execute(
+                """SELECT order_id,event_type,payload_sha256,processing_status
+                   FROM gateway_events WHERE provider=%s AND provider_event_id=%s""",
+                (refund["provider"],verified.provider_event_id),
+            )
+            prior = cur.fetchone()
+            if prior:
+                if (prior["order_id"] != refund["order_id"]
+                        or prior["event_type"] != event_type
+                        or prior["payload_sha256"].strip() != payload_sha256):
+                    raise PaymentRejected("provider refund event ID was reused with different data")
+                if prior["processing_status"] == "processed":
+                    return {"already_processed": True, "refund_id": refund_id,
+                            "status": verified.status}
+                raise PaymentRejected("provider refund event requires manual investigation")
+
+            if refund["status"] not in {"pending", "requested"}:
+                raise PaymentRejected("refund is already in a terminal state")
+
+            cur.execute(
+                """INSERT INTO gateway_events
+                   (provider,provider_event_id,order_id,event_type,payload_sha256,processing_status)
+                   VALUES (%s,%s,%s,%s,%s,'received')
+                   ON CONFLICT (provider,provider_event_id) DO NOTHING
+                   RETURNING id""",
+                (refund["provider"],verified.provider_event_id,refund["order_id"],
+                 event_type,payload_sha256),
+            )
+            event = cur.fetchone()
+            if not event:
+                raise PaymentRejected("provider refund event is already being processed")
+
+            cur.execute(
+                """UPDATE payment_refunds
+                   SET status=%s,completed_at=now(),updated_at=now()
+                   WHERE id=%s""",
+                (verified.status,refund_id),
+            )
+            fully_refunded = False
+            if verified.status == "succeeded":
+                cur.execute(
+                    """SELECT COALESCE(SUM(amount_toman),0)::bigint AS refunded
+                       FROM payment_refunds WHERE order_id=%s AND status='succeeded'""",
+                    (refund["order_id"],),
+                )
+                refunded = cur.fetchone()["refunded"]
+                cur.execute(
+                    "SELECT amount_toman FROM payment_orders WHERE id=%s",
+                    (refund["order_id"],),
+                )
+                order_amount = cur.fetchone()["amount_toman"]
+                fully_refunded = refunded >= order_amount
+                if fully_refunded:
+                    cur.execute(
+                        """UPDATE payment_orders SET status='refunded',updated_at=now()
+                           WHERE id=%s AND status='paid'""",
+                        (refund["order_id"],),
+                    )
+                    cur.execute(
+                        """UPDATE subscriptions SET status='refunded'
+                           WHERE payment_order_id=%s AND status='active'""",
+                        (refund["order_id"],),
+                    )
+
+            cur.execute(
+                "UPDATE gateway_events SET processing_status='processed',processed_at=now() WHERE id=%s",
+                (event["id"],),
+            )
+            return {
+                "already_processed": False,
+                "refund_id": refund_id,
+                "status": verified.status,
+                "fully_refunded": fully_refunded,
+            }
+
+
+def get_unresolved_payment_attempt(conn, *, order_id: UUID):
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT o.id AS order_id,o.status AS order_status,
+                      a.id AS attempt_id,a.provider,a.provider_order_id,
+                      a.request_ref,a.amount_toman,a.status AS attempt_status,
+                      a.failure_code
+               FROM payment_orders o
+               JOIN payment_attempts a ON a.order_id=o.id
+               WHERE o.id=%s
+                 AND a.status IN ('initiated','pending','failed')
+                 AND (a.status IN ('initiated','pending') OR COALESCE(a.failure_code,'') NOT IN
+                      ('PaymentNotConfigured','ProviderConfirmedFailure'))
+               ORDER BY a.created_at DESC,a.id DESC
+               LIMIT 1""",
+            (order_id,),
+        )
+        return cur.fetchone()
+
+
+def record_verified_payment_failure(
+    conn, *, order_id: UUID, attempt_id: UUID, provider: str,
+    verified, payload_sha256: str,
+):
+    """Release an ambiguous order only after the provider confirms final failure."""
+    import re
+    if not isinstance(payload_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", payload_sha256):
+        raise ValueError("payload_sha256 must be a 64-character SHA-256 hex digest")
+    if verified.success:
+        raise PaymentRejected("successful payment cannot be recorded as a failure")
+    if not verified.provider_event_id or not verified.provider_order_id:
+        raise PaymentRejected("provider failure verification is incomplete")
+    if isinstance(verified.amount_toman, bool) or not isinstance(verified.amount_toman, int) or verified.amount_toman <= 0:
+        raise PaymentRejected("provider failure amount is invalid")
+
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT o.status,o.amount_toman,a.provider,a.provider_order_id,
+                          a.amount_toman AS attempt_amount_toman,a.status AS attempt_status,
+                          a.failure_code
+                   FROM payment_orders o JOIN payment_attempts a ON a.order_id=o.id
+                   WHERE o.id=%s AND a.id=%s FOR UPDATE OF o,a""",
+                (order_id,attempt_id),
+            )
+            row = cur.fetchone()
+            if not row or row["provider"] != provider:
+                raise LookupError("payment attempt not found")
+            if row["provider_order_id"] and row["provider_order_id"] != verified.provider_order_id:
+                raise PaymentRejected("provider order reference mismatch")
+            if verified.amount_toman != row["amount_toman"] or row["attempt_amount_toman"] != row["amount_toman"]:
+                raise PaymentRejected("provider failure amount does not match the order")
+            if row["status"] == "paid":
+                raise PaymentRejected("a paid order cannot be changed to failed")
+            if row["status"] not in {"created", "pending"}:
+                raise PaymentRejected("order is not eligible for failure reconciliation")
+            if row["attempt_status"] not in {"initiated", "pending", "failed"}:
+                raise PaymentRejected("payment attempt is not eligible for reconciliation")
+            cur.execute(
+                """SELECT order_id,event_type,payload_sha256,processing_status
+                   FROM gateway_events WHERE provider=%s AND provider_event_id=%s""",
+                (provider,verified.provider_event_id),
+            )
+            prior = cur.fetchone()
+            if prior:
+                if (prior["order_id"] != order_id or prior["event_type"] != "payment.failed"
+                        or prior["payload_sha256"].strip() != payload_sha256):
+                    raise PaymentRejected("provider event ID was reused with different failure data")
+                if prior["processing_status"] == "processed":
+                    return {"already_processed": True, "order_id": order_id, "status": "failed"}
+                raise PaymentRejected("provider failure event requires manual investigation")
+
+            if row["attempt_status"] == "failed" and row["failure_code"] in {
+                "PaymentNotConfigured", "ProviderConfirmedFailure"
+            }:
+                raise PaymentRejected("payment attempt is already in a final state")
+
+            cur.execute(
+                """INSERT INTO gateway_events
+                   (provider,provider_event_id,order_id,event_type,payload_sha256,processing_status)
+                   VALUES (%s,%s,%s,'payment.failed',%s,'received')
+                   ON CONFLICT (provider,provider_event_id) DO NOTHING RETURNING id""",
+                (provider,verified.provider_event_id,order_id,payload_sha256),
+            )
+            event = cur.fetchone()
+            if not event:
+                raise PaymentRejected("provider failure event is already being processed")
+
+            cur.execute(
+                """UPDATE payment_attempts
+                   SET status='failed',provider_order_id=COALESCE(provider_order_id,%s),
+                       failure_code='ProviderConfirmedFailure',
+                       failure_message='Provider confirmed payment failure',
+                       settled_at=now()
+                   WHERE id=%s""",
+                (verified.provider_order_id,attempt_id),
+            )
+            cur.execute(
+                """UPDATE payment_orders SET status='created',updated_at=now()
+                   WHERE id=%s AND status IN ('created','pending')""",
+                (order_id,),
+            )
+            cur.execute(
+                "UPDATE gateway_events SET processing_status='processed',processed_at=now() WHERE id=%s",
+                (event["id"],),
+            )
+            return {"already_processed": False, "order_id": order_id, "status": "failed"}

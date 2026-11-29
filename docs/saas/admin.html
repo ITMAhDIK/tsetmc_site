@@ -171,32 +171,67 @@
   }
   async function loadUsers(){
     const p=panel('مدیریت کاربران'),bar=node('div',null,'toolbar'),q=node('input'),status=node('select');
-    q.type='search';q.placeholder='جست‌وجو بر اساس شناسه یا نام';
+    q.type='search';q.placeholder='جست‌وجو بر اساس شناسه، نام، ایمیل یا موبایل';
     [['همه وضعیت‌ها',''],['فعال','active'],['تعلیق‌شده','suspended'],['در انتظار','pending'],['حذف‌شده','deleted']].forEach(([label,value])=>{const o=node('option',label);o.value=value;status.append(o);});
-    const results=node('div');
+    const results=node('div'),pager=node('div',null,'toolbar'),pageSize=50;
+    let offset=0,total=0,roleCatalog=[];
+    async function loadRoleCatalog(){
+      const data=await api('/admin/roles');
+      roleCatalog=(data.roles||[]).filter(role=>role.manageable===true);
+    }
     async function refresh(){
-      const params=new URLSearchParams({limit:'50'});if(q.value)params.set('q',q.value);if(status.value)params.set('status',status.value);
+      const params=new URLSearchParams({limit:String(pageSize),offset:String(offset)});
+      if(q.value.trim())params.set('q',q.value.trim());
+      if(status.value)params.set('status',status.value);
       const data=await api('/admin/users?'+params.toString());
-      const rows=(data.users||[]).map(u=>{
+      const users=data.users||[];total=Number(data.total||0);
+      const rows=users.map(u=>{
         const actions=node('div',null,'row');
-        actions.append(button(u.status==='active'?'تعلیق':'فعال‌سازی',async()=>{
-          const next=u.status==='active'?'suspended':'active';
-          const reason=window.prompt('دلیل تغییر وضعیت را وارد کن:','بازبینی مدیر');
-          if(!reason)return;
-          await api('/admin/users/'+u.id+'/status','PATCH',{status:next,reason});
-          await refresh();
-        },u.status==='active'?'danger':'good'));
+        if(['active','suspended'].includes(u.status)){
+          actions.append(button(u.status==='active'?'تعلیق':'فعال‌سازی',async()=>{
+            const next=u.status==='active'?'suspended':'active';
+            const reason=window.prompt('دلیل تغییر وضعیت را وارد کن:','بازبینی مدیر');
+            if(!reason)return;
+            await api('/admin/users/'+u.id+'/status','PATCH',{status:next,reason});
+            await refresh();
+          },u.status==='active'?'danger':'good'));
+        }
+        actions.append(button('نقش‌ها',async()=>{
+          const box=panel('مدیریت نقش‌های '+(u.display_name||u.username||u.public_id));
+          const current=new Set(u.roles||[]);
+          roleCatalog.forEach(role=>{
+            const grant=!current.has(role.code);
+            box.append(button((grant?'اعطای نقش ':'لغو نقش ')+role.title,async()=>{
+              const confirmed=window.confirm((grant?'نقش ':'دسترسی نقش ')+role.title+(grant?' به کاربر اعطا شود؟':' از کاربر لغو شود؟'));
+              if(!confirmed)return;
+              await api('/admin/users/'+u.id+'/roles/'+encodeURIComponent(role.code),'PUT',{grant});
+              await loadUsers();
+            },grant?'good':'danger'));
+          });
+          if(!roleCatalog.length)box.append(node('p','هیچ نقش قابل مدیریتی از Identity دریافت نشد.','muted'));
+          box.append(button('بازگشت',loadUsers));show(box);
+        }));
+        actions.append(button('کیف پول',()=>loadWallet(u.id)));
         actions.append(button('جزئیات',async()=>{
           const detail=await api('/admin/users/'+u.id);
           const box=panel('جزئیات کاربر '+u.public_id);
-          box.append(node('pre',JSON.stringify(detail,null,2)));
+          box.append(node('pre',JSON.stringify(detail.user||detail,null,2)));
           box.append(button('بازگشت',refresh));show(box);
         }));
-        return [u.public_id,u.display_name||u.username,u.phone_e164,u.status,(u.roles||[]).join('، '),actions];
+        return [u.public_id,u.display_name||u.username,u.phone_e164||'—',u.status,(u.roles||[]).join('، '),actions];
       });
       results.replaceChildren(table(['شناسه','نام','موبایل','وضعیت','نقش‌ها','عملیات'],rows));
+      pager.replaceChildren(
+        node('span','مجموع: '+total+' · '+(total?offset+1:0)+' تا '+Math.min(offset+users.length,total)),
+        button('قبلی',async()=>{offset=Math.max(0,offset-pageSize);await refresh();}),
+        button('بعدی',async()=>{if(offset+pageSize<total){offset+=pageSize;await refresh();}})
+      );
+      [...pager.querySelectorAll('button')][0].disabled=offset===0;
+      [...pager.querySelectorAll('button')][1].disabled=offset+pageSize>=total;
     }
-    bar.append(q,status,button('جست‌وجو',refresh,'primary'));p.append(bar,results);show(p);await refresh();
+    bar.append(q,status,button('جست‌وجو',async()=>{offset=0;await refresh();},'primary'));
+    p.append(bar,results,pager);show(p);
+    await loadRoleCatalog();await refresh();
   }
   async function loadPlans(){
     const d=await api('/admin/plans'),p=panel('طرح‌های اشتراک');
@@ -211,7 +246,7 @@
   }
   async function loadSubscriptions(){
     const d=await api('/admin/subscriptions'),p=panel('اشتراک‌ها');
-    const rows=(d.subscriptions||[]).map(s=>[s.public_id,s.plan_title,s.price_toman,s.status,s.starts_at,s.ends_at,
+    const rows=(d.subscriptions||[]).map(s=>[s.public_id||s.user_id,s.plan_title,s.price_toman,s.status,s.starts_at,s.ends_at,
       ['pending','active'].includes(s.status)?button('لغو',async()=>{
         const reason=window.prompt('دلیل لغو را وارد کن:','درخواست کاربر');if(!reason)return;
         await api('/admin/subscriptions/'+s.id+'/cancel','POST',{reason});await loadSubscriptions();
@@ -220,7 +255,7 @@
   }
   async function loadPayments(){
     const d=await api('/admin/payments/orders'),p=panel('سفارش‌های پرداخت');
-    const rows=(d.orders||[]).map(o=>[o.public_id||o.user_public_id,o.plan_code,o.amount_toman,o.status||o.order_status,o.created_at,
+    const rows=(d.orders||[]).map(o=>[o.public_id||o.user_public_id||o.user_id,o.plan_code,o.amount_toman,o.status||o.order_status,o.created_at,
       button('ثبت یادداشت تطبیق',async()=>{
         const note=window.prompt('یادداشت بررسی؛ این عملیات پرداخت را تسویه نمی‌کند:','');if(note===null||note.trim().length<3)return;
         const key='admin-review-'+crypto.randomUUID();
@@ -247,7 +282,7 @@
   }
   async function loadWithdrawals(){
     const d=await api('/admin/withdrawals'),p=panel('درخواست‌های برداشت');
-    const rows=(d.withdrawals||[]).map(w=>[w.public_id,w.amount_toman,w.status,w.requested_at,
+    const rows=(d.withdrawals||[]).map(w=>[w.public_id||w.user_id,w.amount_toman,w.status,w.requested_at,
       ['requested','approved'].includes(w.status)?button('تأیید',async()=>review(w,'approved'),'good'):'—',
       ['requested','approved'].includes(w.status)?button('رد',async()=>review(w,'rejected'),'danger'):'—']);
     async function review(w,decision){
@@ -264,7 +299,7 @@
   }
   async function loadTickets(){
     const d=await api('/support/manage/tickets'),p=panel('صف پشتیبانی');
-    const rows=(d.tickets||[]).map(t=>[t.ticket_number,t.subject,t.status,t.priority,t.user_public_id,
+    const rows=(d.tickets||[]).map(t=>[t.ticket_number,t.subject,t.status,t.priority,t.username||t.user_id,
       button('مشاهده',()=>ticketDetail(t.id))]);
     p.append(table(['شماره','موضوع','وضعیت','اولویت','کاربر','عملیات'],rows));show(p);
   }
@@ -297,8 +332,19 @@
     show(p);
   }
   async function loadAudit(){
-    const d=await api('/admin/audit-logs'),p=panel('گزارش حسابرسی');
-    p.append(table(['زمان','اقدام','هدف','شناسه'],(d.logs||[]).map(x=>[x.created_at,x.action,x.target_type,x.target_id])));
+    const [saas,identity,commerce]=await Promise.all([
+      api('/admin/audit-logs'),
+      api('/admin/identity-audit-logs'),
+      api('/admin/commerce-audit-logs')
+    ]);
+    const rows=[
+      ...(saas.logs||[]).map(x=>[x.created_at,'SaaS',x.action,x.target_type,x.target_id]),
+      ...(identity.logs||[]).map(x=>[x.created_at,'Identity',x.action,x.target_type,x.target_id]),
+      ...(commerce.logs||[]).map(x=>[x.created_at,'Commerce',x.action,x.target_type,x.target_id])
+    ].sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+    const p=panel('گزارش حسابرسی');
+    p.append(node('p','گزارش‌ها از دفترهای مستقل هر سرویس جمع‌آوری می‌شوند؛ هیچ دفترکل یا audit table بین سرویس‌ها مشترک نیست.','muted'));
+    p.append(table(['زمان','سرویس','اقدام','هدف','شناسه'],rows));
     show(p);
   }
   async function loadBackups(){

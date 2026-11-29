@@ -9,6 +9,7 @@ from pydantic import BaseModel,Field
 from notification_service.db import get_conn,lifespan_pool
 from notification_service.identity import current_user
 from notification_service.service import enqueue,inbox,_audit
+from shared_security.rate_limit import install_distributed_rate_limit
 class EnqueueBody(BaseModel):
  user_ids:list[UUID]=Field(min_length=1,max_length=100)
  template_key:str=Field(min_length=2,max_length=64)
@@ -24,6 +25,7 @@ class Preferences(BaseModel):
 async def lifespan(app):
  async with lifespan_pool(app): yield
 app=FastAPI(title="Tloomberg Notification Service",version="1.0.0",lifespan=lifespan)
+install_distributed_rate_limit(app,service="notification",url_env="NOTIFICATION_RATE_LIMIT_REDIS_URL",secret_env="NOTIFICATION_RATE_LIMIT_HMAC_SECRET")
 hosts=[x.strip() for x in os.getenv("NOTIFICATION_TRUSTED_HOSTS","").split(",") if x.strip()]
 if hosts: app.add_middleware(TrustedHostMiddleware,allowed_hosts=hosts)
 @app.get("/health")

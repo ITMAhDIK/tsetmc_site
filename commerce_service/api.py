@@ -15,6 +15,7 @@ from commerce_service.db import get_conn, lifespan_pool
 from commerce_service.identity import current_user
 from commerce_service.payments.api import router as payments_router
 from commerce_service.wallet.api import router as wallet_router
+from shared_security.rate_limit import install_distributed_rate_limit
 
 
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
@@ -82,12 +83,13 @@ async def app_lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Tloomberg Subscription & Payment Service", version="1.0.0", lifespan=app_lifespan)
+install_distributed_rate_limit(app, service="commerce", url_env="COMMERCE_RATE_LIMIT_REDIS_URL", secret_env="COMMERCE_RATE_LIMIT_HMAC_SECRET")
 if TRUSTED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)
 if ALLOWED_ORIGINS:
     app.add_middleware(
         CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
         max_age=600,
     )
@@ -109,7 +111,9 @@ def ready(conn=Depends(get_conn)):
             """SELECT to_regclass('public.payment_orders') IS NOT NULL AS orders,
                       to_regclass('public.wallet_ledger_entries') IS NOT NULL AS ledger,
                       to_regclass('public.wallet_order_payments') IS NOT NULL AS wallet_payments,
-                      to_regclass('public.subscriptions') IS NOT NULL AS subscriptions"""
+                      to_regclass('public.subscriptions') IS NOT NULL AS subscriptions,
+                      to_regclass('public.payment_reconciliation_notes') IS NOT NULL AS reconciliation,
+                      to_regclass('public.commerce_admin_audit_logs') IS NOT NULL AS admin_audit"""
         ).fetchone()
         if not all(row.values()):
             raise HTTPException(status_code=503, detail="Commerce schema is not ready")
@@ -147,6 +151,25 @@ def _service_auth(x_commerce_service_token: str | None = Header(default=None, al
         raise HTTPException(status_code=401, detail="Commerce service authentication required")
 
 
+@app.get("/internal/admin/summary", dependencies=[Depends(_service_auth)])
+def internal_admin_summary(conn=Depends(get_conn)):
+    """Minimal Commerce-owned KPIs for the SaaS admin dashboard aggregator."""
+    row = conn.execute(
+        """SELECT
+             (SELECT count(*)::bigint FROM subscriptions
+               WHERE status='active' AND starts_at<=now() AND ends_at>now()) AS active_subscriptions,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status IN ('created','pending')) AS pending_payment_orders,
+             (SELECT count(*)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS paid_orders_30d,
+             (SELECT COALESCE(sum(amount_toman),0)::bigint FROM payment_orders
+               WHERE status='paid' AND paid_at>=now()-interval '30 days') AS gross_paid_toman_30d,
+             (SELECT count(*)::bigint FROM withdrawal_requests WHERE status='requested') AS pending_withdrawals,
+             (SELECT count(*)::bigint FROM referrals WHERE status='pending') AS pending_referrals"""
+    ).fetchone()
+    return {"summary": row}
+
+
 @app.get("/internal/users/{user_id}/subscriptions", dependencies=[Depends(_service_auth)])
 def internal_subscriptions(user_id: UUID, conn=Depends(get_conn)):
     with conn.cursor() as cur:
@@ -182,3 +205,7 @@ def internal_entitlements(user_id: UUID, conn=Depends(get_conn)):
 
 app.include_router(payments_router)
 app.include_router(wallet_router)
+
+
+from commerce_service.admin_api import router as admin_router
+app.include_router(admin_router)

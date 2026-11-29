@@ -1,55 +1,61 @@
-# Phase 4 — Subscriptions and payments
+# Phase 4 — Payments and subscriptions (Commerce Service)
 
-## Implemented foundation
-- Dedicated SaaS PostgreSQL migration `002_payment_lifecycle.sql` adds order expiry/currency metadata,
-  payment-attempt amount/currency/failure metadata, subscription-to-order linkage,
-  and an idempotent refund-request table.
-- Order creation reads the active plan price from the database; clients cannot
-  submit or override the amount.
-- Purchase requires a verified phone number.
-- Order creation accepts an idempotency key and rejects reuse across a different
-  user or plan.
-- Checkout and order-status API routes are mounted on the SaaS API.
-- Provider-neutral gateway protocol defines initiate, verify and refund.
-- Payment settlement validates the server-verified amount, deduplicates gateway
-  events, marks the order paid and activates exactly one subscription atomically.
-- Renewals extend from the latest active subscription end date rather than
-  truncating remaining paid time.
-- Browser redirects are not trusted as proof of payment.
+The historical SaaS payment implementation has been retired from runtime.
+**Commerce Service is the only owner** of payment orders, gateway attempts,
+gateway events, subscriptions, refunds, payment reconciliation and plan
+pricing. Caddy routes the public payment and subscription API prefixes to
+`commerce-api`; the SaaS application does not mount payment or Wallet routers
+and does not read/write Commerce financial tables.
 
-## API routes
-- POST /payments/orders — create order from a server-side plan price.
-- POST /payments/orders/{order_id}/checkout — initiate hosted checkout.
-- GET /payments/orders/{order_id} — read own order status.
-- POST /payments/providers/{provider}/return — server-side provider verification
-  entry point (must be wired to the provider's official verification contract).
+- App: `commerce_service.api:app`
+- PostgreSQL: `COMMERCE_DATABASE_URL`
+- Migrations: `commerce_service/schema/001_commerce_core.sql`,
+  `002_wallet_subscription_checkout.sql`, `003_commerce_admin.sql`
+- Identity: session and verified-phone truth comes from private Identity
+  introspection; Commerce persists only a non-secret same-UUID projection.
 
-## Provider onboarding is intentionally blocked
-SnapPay and DigiPay gateway classes currently fail closed with
-`PaymentNotConfigured`. No API URLs, credential names, signature algorithms,
-callback fields or refund payloads have been guessed. Live adapters require the
-merchant's current official integration pack, merchant onboarding and sandbox
-credentials. Do not expose payment endpoints publicly until those adapters,
-callback authenticity checks, rate limits, CSRF/CORS, and sandbox tests exist.
+## Lifecycle
 
-## Refunds and reconciliation
-The migration stores refund requests and provider references, but refund
-execution, partial-refund policy, settlement reports, scheduled reconciliation,
-and operational admin review are not implemented yet. Payment history remains
-immutable; corrections must be represented as compensating financial records.
+1. Commerce creates an order using the server-side plan price and snapshots
+   both the amount and duration.
+2. A verified phone and active Identity account are required before purchase.
+3. A payment attempt is persisted before any provider network call; unknown
+   outcomes are retained and block switching to Wallet until reconciled.
+4. A callback/return is only a notification. Commerce verifies the payment
+   directly with the provider using the official contract.
+5. Exact provider event replays are idempotent. Reuse of an event ID with
+   different order/payload data is rejected.
+6. The order-paid transition, payment attempt, gateway event and subscription
+   activation are committed atomically. Renewals extend from the latest active
+   subscription end date instead of truncating previously paid time.
 
-## Validation status
-Focused unit tests cover amount validation, verified-amount matching, failed
-verification rejection, and the fail-closed gateway behavior. PostgreSQL
-integration tests, concurrent idempotency tests, provider sandbox tests and
-end-to-end callback tests have not been run.
+## Routes
 
+- `POST /payments/orders`
+- `POST /payments/orders/{order_id}/checkout`
+- `GET /payments/orders/{order_id}`
+- `POST /payments/providers/{provider}/return`
+- `GET /plans`, `GET /subscriptions`
+- Financial administration is in Commerce under `/admin/*`.
 
-## Microservices extraction status — Phase 2
+## Provider status
 
-The payment domain and its API/repository have been moved to the independently deployable
-`commerce_service` and the Commerce PostgreSQL schema. This file records the original
-SaaS implementation slice; new service ownership, deployment and data-migration rules
-are documented in `docs/commerce/PHASE_2_COMMERCE_SERVICE.md`. No live gateway adapter
-is enabled: both named providers still fail closed pending official merchant contracts
-and sandbox verification.
+SnapPay and DigiPay remain fail-closed with `PaymentNotConfigured`. API
+endpoints, signature algorithms, callback fields and refund requests are not
+guessed. Live adapters require the merchant's current official integration
+pack, merchant onboarding, sandbox credentials and successful callback/
+reconciliation tests. Refund execution, partial-refund policy and live
+settlement reconciliation remain release work.
+
+## Migration and tests
+
+`scripts/migrate_saas_commerce.py` is dry-run by default. It verifies source
+and target database names, reads the legacy SaaS database read-only, refuses
+a non-empty target and verifies table counts and wallet bucket totals. It does
+not delete source rows. Run only after backup, a reconciled dry run and an
+approved maintenance window.
+
+Commerce PostgreSQL/API tests cover server-priced order creation, verified
+phone gating, gateway settlement/replay, ambiguous provider outcomes,
+wallet fallback protection, subscription activation and financial admin
+RBAC/MFA/audit. CI applies the independent checksummed Commerce migrations.

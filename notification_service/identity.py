@@ -1,17 +1,22 @@
 """Identity session introspection and verified contact lookup."""
 from __future__ import annotations
 import json,os
-from urllib.request import Request,urlopen
+from urllib.request import Request
+from shared_security.internal_http import validate_internal_service_base_url, service_urlopen
+
+def urlopen(request, timeout=3):
+ return service_urlopen(request, timeout=timeout)
 from urllib.error import HTTPError,URLError
 from uuid import UUID
 from fastapi import Depends,HTTPException,Request as FastAPIRequest
 from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 bearer=HTTPBearer(auto_error=False); COOKIE_NAME="tloomberg_session"
 def _call(path,body=None,notification_contact=False):
- base=os.getenv("IDENTITY_SERVICE_URL","").strip().rstrip("/")
+ try: base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL",""))
+ except ValueError: raise RuntimeError("Identity unavailable") from None
  token=os.getenv("NOTIFICATION_IDENTITY_SERVICE_TOKEN" if notification_contact else "IDENTITY_SERVICE_TOKEN","").strip()
  auth_header="X-Notification-Service-Token" if notification_contact else "X-Identity-Service-Token"
- if not base or len(token)<32: raise RuntimeError("Identity unavailable")
+ if len(token)<32: raise RuntimeError("Identity unavailable")
  req=Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={"Content-Type":"application/json",auth_header:token},method="POST" if body is not None else "GET")
  try:
   with urlopen(req,timeout=3) as response: raw=response.read(65537)

@@ -30,6 +30,8 @@ SOURCE_TABLES = OrderedDict([
                         "received_at","processed_at","processing_status")),
     ("payment_refunds", ("id","order_id","payment_attempt_id","amount_toman","status","idempotency_key",
                          "provider_refund_id","reason","requested_by","created_at","updated_at","completed_at")),
+    ("payment_reconciliation_notes", ("id","order_id","actor_user_id","observed_status","note",
+                                     "idempotency_key","created_at")),
     ("wallet_ledger_entries", ("id","user_id","bucket","entry_type","amount_toman","reference_type",
                                "reference_id","idempotency_key","description","created_at")),
     ("wallet_bank_accounts", ("id","user_id","bank_name","account_fingerprint","encrypted_account_token",
@@ -57,6 +59,7 @@ WHERE id IN (
   UNION SELECT referred_user_id FROM referrals
   UNION SELECT user_id FROM referral_rewards
   UNION SELECT requested_by FROM payment_refunds
+  UNION SELECT actor_user_id FROM payment_reconciliation_notes
 )
 ORDER BY id
 """
@@ -86,6 +89,21 @@ def _fetch_source(source):
     result["users"] = source.execute(USER_ID_QUERY).fetchall()
     return result
 
+
+
+def _validate_reconciliation_notes(rows):
+    """Reject source values that cannot be represented by Commerce's stricter schema."""
+    allowed_statuses = {"created", "pending", "paid", "failed", "cancelled", "refunded"}
+    for row in rows.get("payment_reconciliation_notes", []):
+        if row.get("observed_status") not in allowed_statuses:
+            raise RuntimeError(
+                f"unsupported reconciliation status in legacy note {row.get('id')}"
+            )
+        note = row.get("note")
+        if not isinstance(note, str) or not 3 <= len(note.strip()) <= 2000:
+            raise RuntimeError(
+                f"invalid reconciliation note text in legacy note {row.get('id')}"
+            )
 
 
 def _backfill_payment_order_durations(rows):
@@ -136,6 +154,7 @@ def run(*, apply: bool) -> int:
         rows = _fetch_source(source)
         source.commit()
         _backfill_payment_order_durations(rows)
+        _validate_reconciliation_notes(rows)
 
         target.execute("SELECT pg_advisory_xact_lock(20261127,3)")
         existing = {}

@@ -6,6 +6,12 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
+try:
+    from .production_release_guard import enforce_remote_migration_release_gate
+    from .database_isolation import enforce_database_connect_isolation
+except ImportError:  # direct execution via python scripts/manage_notification_migrations.py
+    from production_release_guard import enforce_remote_migration_release_gate
+    from database_isolation import enforce_database_connect_isolation
 from psycopg.rows import dict_row
 ROOT=Path(__file__).resolve().parents[1]; DIR=ROOT/"notification_service"/"schema"
 PAT=re.compile(r"^[0-9]{3}_[a-z0-9_]+\.sql$")
@@ -13,6 +19,7 @@ def main():
  p=argparse.ArgumentParser(); g=p.add_mutually_exclusive_group(required=True); g.add_argument("--apply",action="store_true"); g.add_argument("--check",action="store_true"); p.add_argument("--grant-role")
  a=p.parse_args(); dsn=os.getenv("NOTIFICATION_MIGRATION_DATABASE_URL","").strip(); expected=os.getenv("NOTIFICATION_EXPECTED_DATABASE_NAME","").strip()
  if not dsn or not expected: raise RuntimeError("Notification migration URL and expected database name required")
+ enforce_remote_migration_release_gate(dsn, "Notification")
  params=conninfo_to_dict(dsn); hosts=[x.strip().lower() for x in params.get("host","localhost").split(",") if x.strip()]
  if any(x not in {"localhost","127.0.0.1","::1"} for x in hosts) and params.get("sslmode","prefer").lower()!="verify-full": raise RuntimeError("Remote migration connections require sslmode=verify-full")
  migrations=[]
@@ -51,6 +58,11 @@ def main():
      c.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.{} TO {}").format(sql.Identifier(r["tablename"]),role))
     for r in c.execute("SELECT sequencename FROM pg_sequences WHERE schemaname='public'").fetchall():
      c.execute(sql.SQL("GRANT USAGE,SELECT ON SEQUENCE public.{} TO {}").format(sql.Identifier(r["sequencename"]),role))
+    enforce_database_connect_isolation(
+     c, runtime_role=a.grant_role,
+     peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+                    peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
+    )
    print(f"Applied {len(pending)} Notification migrations")
   finally: c.execute("SELECT pg_advisory_unlock(20261127,11)")
  return 0

@@ -71,3 +71,13 @@ def test_unknown_permission_and_entitlement_are_not_granted():
     with pytest.raises(ValueError):
         has_entitlement(None, uuid4(), "unregistered_feature",
                         principal={"roles": [], "permissions": []})
+
+def test_non_superadmin_entitlements_fail_closed_without_commerce(monkeypatch):
+    monkeypatch.delenv("COMMERCE_SERVICE_URL", raising=False)
+    allowed = has_entitlement(
+        None,
+        uuid4(),
+        "premium_analytics",
+        principal={"roles": ["user"], "permissions": []},
+    )
+    assert allowed is False

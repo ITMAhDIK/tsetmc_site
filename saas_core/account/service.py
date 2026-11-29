@@ -97,19 +97,3 @@ def revoke_one_session(conn, user_id: UUID, session_id: UUID, current_session_id
                    RETURNING id""", (session_id, user_id)
             )
             return cur.fetchone() is not None
-
-def subscription_history(conn, user_id: UUID):
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT s.id, s.status, s.starts_at, s.ends_at, s.created_at,
-                      p.code AS plan_code, p.title AS plan_title,
-                      p.duration_days, p.price_toman
-               FROM subscriptions s JOIN plans p ON p.id=s.plan_id
-               WHERE s.user_id=%s ORDER BY s.created_at DESC""", (user_id,)
-        )
-        return cur.fetchall()
-
-def feature_access(conn, user_id: UUID, principal: dict | None = None):
-    from saas_core.auth.authorization import has_entitlement
-    features = ("premium_analytics", "ownership_graphs", "investor_history")
-    return {feature: has_entitlement(conn, user_id, feature, principal=principal) for feature in features}

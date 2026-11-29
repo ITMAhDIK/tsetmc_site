@@ -17,6 +17,12 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+try:
+    from .production_release_guard import enforce_remote_migration_release_gate
+    from .database_isolation import enforce_database_connect_isolation
+except ImportError:  # direct execution via python scripts/manage_*_migrations.py
+    from production_release_guard import enforce_remote_migration_release_gate
+    from database_isolation import enforce_database_connect_isolation
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = ROOT / "saas_core" / "schema"
@@ -24,6 +30,49 @@ MIGRATION_NAME = re.compile(r"^(?P<version>[0-9]{3}_[a-z0-9_]+)\.sql$")
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 LOCK_KEY_1 = 20261126
 LOCK_KEY_2 = 9
+
+# Historical tables for capabilities now owned by Commerce, CRM or Analytics.
+# The SaaS runtime role receives SELECT only; importers use separate read-only
+# source connections and write into their owning service databases.
+LEGACY_SERVICE_OWNED_TABLES = frozenset({
+    "plans",
+    "subscriptions",
+    "payment_orders",
+    "payment_attempts",
+    "gateway_events",
+    "payment_refunds",
+    "payment_reconciliation_notes",
+    # Identity-owned historical authentication and authorization tables.
+    "auth_identities",
+    "email_verifications",
+    "phone_verifications",
+    "sessions",
+    "roles",
+    "permissions",
+    "role_permissions",
+    "user_roles",
+    "user_admin_mfa",
+    "legal_acceptances",
+    "notification_outbox",
+    "notification_outbox_audit",
+    "wallet_accounts",
+    "wallet_ledger_entries",
+    "wallet_bank_accounts",
+    "withdrawal_requests",
+    "referral_codes",
+    "referrals",
+    "referral_rewards",
+    "tickets",
+    "ticket_messages",
+    "faq_articles",
+    "crm_customer_profiles",
+    "crm_interactions",
+    "crm_followups",
+    "analytics_consents",
+    "analytics_events",
+    "analytics_consent_history",
+    "analytics_ingestion_limits",
+})
 
 
 class MigrationError(RuntimeError):
@@ -81,6 +130,7 @@ def _connect():
     if not dsn:
         raise MigrationError("SAAS_MIGRATION_DATABASE_URL is required; do not use the runtime app role")
     validate_connection_tls(dsn)
+    enforce_remote_migration_release_gate(dsn, "SaaS")
     conn = psycopg.connect(dsn, connect_timeout=5, autocommit=True, row_factory=dict_row)
     actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
     expected = _expected_database_name()
@@ -159,32 +209,58 @@ def _grant_runtime_role(conn, role_name: str) -> None:
                 f"Runtime role {role_name!r} must be created out-of-band before granting privileges"
             )
         conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
-        # Do not grant access to the migration ledger. Future migrations created
-        # by this migration owner receive the same bounded DML grants.
         tables = conn.execute(
             """SELECT tablename FROM pg_tables
                WHERE schemaname='public' AND tablename <> 'saas_schema_migrations'"""
         ).fetchall()
         for row in tables:
-            conn.execute(
-                sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.{} TO {}").format(
-                    sql.Identifier(row["tablename"]), role
+            table = sql.Identifier(row["tablename"])
+            if row["tablename"] in LEGACY_SERVICE_OWNED_TABLES:
+                conn.execute(
+                    sql.SQL(
+                        "REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.{} FROM {}"
+                    ).format(table, role)
                 )
-            )
+                conn.execute(
+                    sql.SQL("GRANT SELECT ON TABLE public.{} TO {}").format(table, role)
+                )
+            else:
+                conn.execute(
+                    sql.SQL(
+                        "GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.{} TO {}"
+                    ).format(table, role)
+                )
         sequences = conn.execute(
             "SELECT sequencename FROM pg_sequences WHERE schemaname='public'"
         ).fetchall()
         for row in sequences:
+            if row["sequencename"] == "saas_notification_outbox_kavenegar_localid_seq":
+                # This sequence belongs to the Identity-owned legacy OTP outbox.
+                # Do not expose it to the SaaS runtime role.
+                conn.execute(
+                    sql.SQL("REVOKE ALL ON SEQUENCE public.{} FROM {}").format(
+                        sql.Identifier(row["sequencename"]), role
+                    )
+                )
+                continue
             conn.execute(
                 sql.SQL("GRANT USAGE,SELECT ON SEQUENCE public.{} TO {}").format(
                     sql.Identifier(row["sequencename"]), role
                 )
             )
         owner = conn.execute("SELECT current_user AS name").fetchone()["name"]
+        # New tables are SELECT-only by default. Explicit writes are granted
+        # above only to existing SaaS-owned tables during each deployment.
         conn.execute(
             sql.SQL(
                 "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public "
-                "GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO {}"
+                "REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLES FROM {}"
+            ).format(sql.Identifier(owner), role)
+        )
+        conn.execute(
+            sql.SQL(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public "
+                "GRANT SELECT ON TABLES TO {}"
             ).format(sql.Identifier(owner), role)
         )
         conn.execute(
@@ -236,6 +312,13 @@ def run(*, apply: bool, grant_role: str | None = None) -> int:
 
         if grant_role:
             _grant_runtime_role(conn, grant_role)
+            backup_role = os.getenv("SAAS_BACKUP_DATABASE_ROLE", "").strip()
+            enforce_database_connect_isolation(
+                conn, runtime_role=grant_role,
+                peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+                peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
+                additional_allowed_roles=[backup_role] if backup_role else [],
+            )
 
         final_recorded = _recorded_migrations(conn)
         remaining = _validate_history(migrations, final_recorded)
@@ -259,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--apply", action="store_true", help="apply pending migrations to the explicitly named database")
     parser.add_argument(
         "--grant-role",
-        help="grant bounded DML and sequence access to an existing runtime role (never migration-ledger access)",
+        help="grant writes only to SaaS-owned tables; legacy service-owned tables remain read-only",
     )
     args = parser.parse_args(argv)
     try:

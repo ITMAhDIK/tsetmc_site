@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg.conninfo import conninfo_to_dict
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, REGISTRY, generate_latest, multiprocess
+from shared_security.rate_limit import install_distributed_rate_limit
 
 from .mfa import matching_counter, new_totp_secret, provisioning_uri
 
@@ -31,8 +32,9 @@ from .repository import (
 )
 from .service import AuthenticationError, ConfigurationError, normalize_phone
 from .identity_client import (
-    IdentityUnavailable, IdentityUnauthorized, identity_enabled,
+    IdentityUnavailable, IdentityUnauthorized, IdentityRequestError, identity_enabled,
     introspect as identity_introspect, project_identity_user,
+    identity_mfa_status, identity_mfa_setup, identity_mfa_confirm, identity_mfa_verify,
 )
 
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
@@ -63,12 +65,8 @@ _HTTP_REQUEST_DURATION = Histogram(
 )
 _REQUIRED_SCHEMA_TABLES = (
     "users", "sessions", "roles", "permissions", "role_permissions",
-    "plans", "subscriptions", "payment_orders", "payment_attempts",
-    "wallet_accounts", "wallet_ledger_entries", "wallet_bank_accounts",
-    "withdrawal_requests", "referrals", "tickets", "ticket_messages", "notification_outbox",
-    "admin_audit_logs",
-    "payment_reconciliation_notes", "user_admin_mfa", "legal_acceptances",
-    "crm_customer_profiles", "crm_interactions", "crm_followups",
+    "notification_outbox", "admin_audit_logs",
+    "user_admin_mfa", "legal_acceptances",
 )
 _REQUIRED_SCHEMA_COLUMNS = (
     "sessions.mfa_verified_at",
@@ -222,6 +220,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Tloomberg SaaS API", version="0.8.0", lifespan=lifespan)
+install_distributed_rate_limit(app, service="saas", url_env="SAAS_RATE_LIMIT_REDIS_URL", secret_env="SAAS_RATE_LIMIT_HMAC_SECRET")
 bearer = HTTPBearer(auto_error=False)
 
 # Middleware is configured from explicit allow-lists before the application
@@ -494,9 +493,9 @@ def register(body: RegisterBody, response: Response, conn=Depends(get_conn)):
         body.terms_accepted, body.terms_version, body.privacy_version
     )
     try:
-        # The user row, initial role, wallet/preferences, legal acceptance,
-        # and session are one transaction. A failed consent write cannot leave
-        # behind an account that was registered without accepted legal text.
+        # The SaaS account projection, initial role, preferences, legal
+        # acceptance and session are one transaction. Commerce creates and owns
+        # wallet records; account registration must not write Commerce tables.
         with conn.transaction():
             user = register_password_user(conn, body.username, body.password, body.display_name)
             with conn.cursor() as cur:
@@ -622,6 +621,17 @@ def _require_privileged_account(conn, user_id, principal=None):
         raise HTTPException(status_code=403, detail="privileged account required")
 
 
+def _proxy_identity_mfa(action, **kwargs):
+    try:
+        return action(**kwargs)
+    except IdentityUnauthorized:
+        raise HTTPException(status_code=401, detail="Identity rejected the acting session") from None
+    except IdentityRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Identity rejected the MFA request") from None
+    except IdentityUnavailable:
+        raise HTTPException(status_code=503, detail="Identity MFA service is temporarily unavailable") from None
+
+
 def require_crm_mfa(user=Depends(current_user), conn=Depends(get_conn)):
     """Require an enrolled TOTP device and a recent verification for CRM staff."""
     if user.get("mfa_verified_at") is None:
@@ -663,6 +673,10 @@ def require_admin_mfa(user=Depends(current_user), conn=Depends(get_conn)):
 @app.get("/auth/mfa/status")
 def mfa_status(user=Depends(current_user), conn=Depends(get_conn)):
     _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_status, user_token=user.get("_identity_token", ""),
+        )
     with conn.cursor() as cur:
         cur.execute("SELECT enabled_at FROM user_admin_mfa WHERE user_id=%s", (user["id"],))
         row = cur.fetchone()
@@ -675,7 +689,11 @@ def mfa_status(user=Depends(current_user), conn=Depends(get_conn)):
 @app.post("/auth/mfa/setup")
 def mfa_setup(user=Depends(current_user), conn=Depends(get_conn)):
     """Create a one-time enrollment secret; never returns an existing enabled secret."""
-    _require_privileged_account(conn, user["id"])
+    _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_setup, user_token=user.get("_identity_token", ""),
+        )
     secret = new_totp_secret()
     cipher = _admin_mfa_cipher()
     encrypted = cipher.encrypt(secret.encode("ascii")).decode("ascii")
@@ -752,7 +770,11 @@ def _consume_mfa_counter(conn, user, code: str, secret: str, previous_counter):
 
 @app.post("/auth/mfa/confirm")
 def mfa_confirm(body: MfaCodeBody, user=Depends(current_user), conn=Depends(get_conn)):
-    _require_privileged_account(conn, user["id"])
+    _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_confirm, user_token=user.get("_identity_token", ""), code=body.code,
+        )
     with conn.transaction():
         secret, row = _load_pending_mfa_secret(conn, user["id"], require_enabled=False)
         _consume_mfa_counter(conn, user, body.code, secret, row["last_verified_counter"])
@@ -766,7 +788,11 @@ def mfa_confirm(body: MfaCodeBody, user=Depends(current_user), conn=Depends(get_
 
 @app.post("/auth/mfa/verify")
 def mfa_verify(body: MfaCodeBody, user=Depends(current_user), conn=Depends(get_conn)):
-    _require_privileged_account(conn, user["id"])
+    _require_privileged_account(conn, user["id"], principal=user)
+    if identity_enabled():
+        return _proxy_identity_mfa(
+            identity_mfa_verify, user_token=user.get("_identity_token", ""), code=body.code,
+        )
     with conn.transaction():
         secret, row = _load_pending_mfa_secret(conn, user["id"], require_enabled=True)
         _consume_mfa_counter(conn, user, body.code, secret, row["last_verified_counter"])
@@ -787,17 +813,10 @@ def logout(
 
 
 from saas_core.account.api import router as account_router
-from saas_core.support.api import router as support_router
-if APP_ENV not in {"prod", "production"}:
-    from saas_core.analytics.api import router as analytics_router
 from saas_core.admin.api import router as admin_router
-from saas_core.crm.api import router as crm_router
 
-# Payment/Wallet and Product Analytics are independent services in production.
-# The legacy Analytics router remains a development-only compatibility path.
+# Business capabilities are served by their owning microservices:
+# Commerce owns payments/wallet, CRM owns CRM/support, Analytics owns events/reports.
+# SaaS composes account/profile and its administrative console only.
 app.include_router(account_router)
-app.include_router(support_router)
-if APP_ENV not in {"prod", "production"}:
-    app.include_router(analytics_router)
 app.include_router(admin_router)
-app.include_router(crm_router)

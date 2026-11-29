@@ -1,58 +1,39 @@
-# Phase 8 — Superadmin console
+# Phase 8 — Super Admin Console
 
-## Implemented foundation
-- Superadmin-only console guard layered on the existing capability permissions.
-- Dashboard summary counts for users, active subscriptions, pending payments, recent paid orders, pending withdrawals, open support tickets, pending referrals and recent analytics events.
-- Searchable/paginated user list and user detail with roles, recent sessions, subscriptions and analytics-consent state.
-- User suspension/reactivation; suspending a user revokes all of their active sessions. Deleted/pending accounts cannot be reactivated, superadmin accounts cannot be changed, and the last active superadmin cannot be suspended.
-- Role listing and assignment/removal for support/admin only. Superadmin role bootstrap/removal is intentionally out-of-band; a logged-in operator cannot self-modify roles.
-- Plan listing and audited updates to title, duration, price and active state. Price changes apply only to new payment orders; existing order amounts are not rewritten.
-- Subscription listing and audited cancellation; the console does not manually activate subscriptions.
-- Payment order listing and append-only reconciliation notes. Reconciliation notes document an investigation; they cannot mark an order paid or override provider verification.
-- Per-user wallet inspection and idempotent, audited cash/gift adjustments through append-only ledger entries. Idempotency keys are bound to the exact target, bucket, amount and reason; amounts are strict signed 64-bit integers and an adjustment cannot make either bucket negative.
-- Withdrawal queue and approve/reject workflow. Actual bank payout and marking a withdrawal paid are deliberately not implemented without a provider integration.
-- Referral listing and visibility into rewards.
-- Audit-log filtering and read access.
-- Existing Phase 6 support-management routes and Phase 7 analytics reports remain available under their own permissions.
+## Canonical service ownership
 
-## API routes
-- GET /admin/dashboard
-- GET /admin/users
-- GET /admin/users/{user_id}
-- PATCH /admin/users/{user_id}/status
-- GET /admin/roles
-- PUT /admin/users/{user_id}/roles/{role_code}
-- GET /admin/plans
-- PATCH /admin/plans/{plan_id}
-- GET /admin/subscriptions
-- POST /admin/subscriptions/{subscription_id}/cancel
-- GET /admin/payments/orders
-- POST /admin/payments/orders/{order_id}/reconciliation-notes
-- GET /admin/payments/orders/{order_id}/reconciliation-notes
-- GET /admin/users/{user_id}/wallet
-- POST /admin/users/{user_id}/wallet/adjustments
-- GET /admin/withdrawals
-- POST /admin/withdrawals/{withdrawal_id}/review
-- GET /admin/referrals
-- GET /admin/audit-logs
+The Super Admin experience is a service-composed BFF, not a second copy of each domain:
 
-## Security and data boundaries
-- Every console endpoint requires both superadmin.console.access and the specific action permission.
-- No endpoint can grant/revoke the superadmin role; initial bootstrap and break-glass recovery stay out-of-band.
-- The last active superadmin cannot be suspended, and actors cannot change their own admin/support role.
-- Suspending a user revokes their sessions.
-- Wallet writes are append-only, idempotent and audited; negative bucket balances are rejected.
-- Reconciliation notes are append-only. Payment state is never manually changed by an operator.
-- Withdrawal decisions are separate from real-world payout confirmation; no fake "paid" endpoint exists.
-- Bank-account vault tokens are not returned by the admin withdrawal listing.
-- All persistence uses the dedicated SaaS PostgreSQL database. The market-data DB, collector, market API and GitHub Pages market frontend are not accessed or modified.
+- **Identity Service** is the source of truth for account directory/search/detail, credentials, sessions, MFA enrollment and verification, account status, roles, permissions, identity audit events and user lifecycle.
+- **SaaS API** owns the Super Admin page/BFF, SaaS-only operational audit and backup orchestration. It forwards identity actions to Identity and must not write Identity or Commerce tables.
+- **Commerce Service** owns plans, subscriptions, payment orders/reconciliation, wallet inspection and adjustment, withdrawals, referrals, financial metrics and financial audit history.
+- **CRM Service** owns customer operations, Support tickets, internal notes and FAQ management.
+- **Analytics Service** owns consent, product reports, user-level analytics inspection and analytics privacy/audit controls.
 
-## Not included
-- React/HTML admin frontend, charts and role-specific UI.
-- Provider-backed refund reconciliation and actual bank payouts.
-- Outbound notifications, export jobs, bulk actions and advanced search indexing.
-- Two-person approval workflow for large wallet adjustments.
-- Independent PostgreSQL 16 integration tests now exercise authenticated API access, RBAC separation, account/session changes, role protections, plan/subscription updates, append-only reconciliation notes, wallet idempotency and withdrawal review. Concurrent stress testing and independent security review remain outstanding.
+Caddy preserves the browser-facing route family and forwards each bounded route group to its owner. SaaS does not query or mutate Commerce, CRM or Analytics tables. Identity owns all role, account-status and MFA state.
 
-## Validation status
-Pure policy/input tests and PostgreSQL/API integration tests are included. GitHub Actions provisions PostgreSQL 16 and runs the full suite with migrations 001–006 in an isolated test schema. CI run 45786349852 completed successfully: 115 passed, 1 non-blocking Starlette/httpx deprecation warning, in 2.03s. Keep this PR Draft. Do not expose the console publicly or apply the migration until database integration and security tests are complete.
+## SaaS account administration
+
+- Dashboard composes authoritative user KPIs from Identity with financial aggregates from Commerce. If either owner is unavailable, it returns 503 rather than showing partial or stale data.
+- User search and detail are read through Identity's authenticated private admin contracts. Search results are paginated and omit email/password credential fields; full detail requires the same privileged permission.
+- Account suspension/reactivation and role changes are written only by Identity. Only explicitly manageable roles (currently admin and support) may be granted or revoked through this UI; superadmin is not grantable from the role catalogue.
+- Every private admin operation requires the Identity service credential, a valid acting-user session, superadmin-console access, the endpoint-specific permission and a recent session-bound MFA proof.
+- MFA status, enrollment, confirmation and verification are proxied through the SaaS BFF to Identity. Secret encryption, replay protection, session verification and MFA persistence remain entirely within Identity.
+- SaaS-only audit history and encrypted backup catalog/requests remain in SaaS. Historical Identity-owned tables in the old SaaS schema are read-only for migration/inspection and are not runtime sources of truth.
+
+## Commerce financial operations
+
+- Financial dashboard composes Identity user totals with Commerce subscriptions, payment orders, paid order totals, withdrawals and referral queue aggregates.
+- Plan listing and audited updates; price/term changes affect new orders only.
+- Subscription listing/cancellation, order listing and append-only payment reconciliation notes.
+- Per-user wallet inspection and idempotent, audited cash/gift adjustments. Adjustments cannot make a bucket negative or consume cash reserved for an active withdrawal.
+- Withdrawal approval/rejection and referral/reward visibility.
+- Commerce-only audit log for financial actions.
+
+Commerce admin APIs require the acting Identity session to carry superadmin-console access, the action-specific permission and recent MFA proof. Wallet changes are append-only ledger entries. Reconciliation notes do not settle payments, and a withdrawal decision does not claim that a bank payout occurred.
+
+## CI evidence and release gates
+
+The test suite exercises the Identity directory, MFA boundary and audit flow against Identity's separate PostgreSQL test database; the SaaS BFF contract tests verify that browser-facing handlers call Identity rather than local Identity tables. Commerce and CRM/Support have their own service/PostgreSQL test suites. A green test run proves these code paths under the CI environment only; it does not establish that live SMS, payment or banking providers are connected.
+
+SnapPay/DigiPay merchant adapters are explicitly unconfigured in commerce_service/payments/gateways.py. Bank payout, live refund settlement, two-person financial approval, provider credentials, real notifications, load testing and independent security review remain external release gates. The Production Compose stack also blocks startup until the time-bounded production evidence register is complete.

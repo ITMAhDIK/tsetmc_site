@@ -12,13 +12,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
+from shared_security.rate_limit import install_distributed_rate_limit
 
 from analytics_service.db import get_conn, lifespan_pool
 from analytics_service.identity import current_user
 from analytics_service.service import (
     DEFAULT_RETENTION_DAYS, AnalyticsRateLimited, get_consent, heatmap, normalize_page_path,
     funnel, overview, purge_expired_events, record_events, retention,
-    top_pages, update_consent, user_event_history, repeated_paths,
+    top_pages, update_consent, user_event_history, repeated_paths, erase_user_analytics_data,
 )
 
 class _RequestBodyTooLarge(Exception):
@@ -159,6 +160,19 @@ def consent_update(body: ConsentBody, user=Depends(current_user), conn=Depends(g
     return {"consent": row}
 
 
+@router.delete("/me/data")
+def delete_my_analytics_data(user=Depends(current_user), conn=Depends(get_conn)):
+    """Erase the authenticated user's raw analytics data and ingestion state.
+
+    Consent and immutable audit evidence are retained as compliance records.
+    """
+    try:
+        deleted = erase_user_analytics_data(conn, user_id=user["id"])
+        return {"deleted_events": deleted, "deleted": True}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Analytics data erasure unavailable") from None
+
+
 @router.post("/events")
 def capture_events(body: EventBatch, user=Depends(current_user), conn=Depends(get_conn)):
     try:
@@ -295,6 +309,7 @@ APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 TRUSTED_HOSTS = [v.strip() for v in os.getenv("ANALYTICS_TRUSTED_HOSTS", "").split(",") if v.strip()]
 ALLOWED_ORIGINS = [v.strip().rstrip("/") for v in os.getenv("ANALYTICS_ALLOWED_ORIGINS", "").split(",") if v.strip()]
 app = FastAPI(title="Tloomberg Analytics Service", version="1.0.0", lifespan=app_lifespan)
+install_distributed_rate_limit(app, service="analytics", url_env="ANALYTICS_RATE_LIMIT_REDIS_URL", secret_env="ANALYTICS_RATE_LIMIT_HMAC_SECRET")
 app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=64 * 1024)
 if TRUSTED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)

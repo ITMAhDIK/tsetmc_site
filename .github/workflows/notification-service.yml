@@ -4,8 +4,6 @@ on:
     branches:
       - refactor/architecture-stabilization-phase0
   pull_request:
-    branches:
-      - main
     paths:
       - "notification_service/**"
       - "identity_service/api.py"
@@ -32,6 +30,8 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
+      APP_ENV: test
+      MIGRATION_ALLOW_LOCAL_DATABASE: "true"
       NOTIFICATION_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_notifications_test
       NOTIFICATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_notifications_test
       NOTIFICATION_EXPECTED_DATABASE_NAME: tloomberg_notifications_test
@@ -119,12 +119,41 @@ jobs:
           SAAS_METRICS_TOKEN: ci-placeholder-metrics-token-with-more-than-32-chars
           SAAS_METRICS_TOKEN_FILE: /tmp/saas_metrics_token
           PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+          IDENTITY_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          IDENTITY_RATE_LIMIT_HMAC_SECRET: ci-identity-rate-limit-hmac-secret-123456789
+          COMMERCE_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          COMMERCE_RATE_LIMIT_HMAC_SECRET: ci-commerce-rate-limit-hmac-secret-123456789
+          ANALYTICS_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          ANALYTICS_RATE_LIMIT_HMAC_SECRET: ci-analytics-rate-limit-hmac-secret-123456789
+          CRM_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          CRM_RATE_LIMIT_HMAC_SECRET: ci-crm-rate-limit-hmac-secret-123456789
+          NOTIFICATION_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          NOTIFICATION_RATE_LIMIT_HMAC_SECRET: ci-notification-rate-limit-hmac-secret-123456789
+          SAAS_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          SAAS_RATE_LIMIT_HMAC_SECRET: ci-saas-rate-limit-hmac-secret-123456789
+          SAAS_BACKUP_DATABASE_ROLE: saas_backup
+          SAAS_ALERT_WEBHOOK_URL: https://hooks.example.invalid/ci
+          SAAS_ONCALL_OWNER: ci-test-oncall
+          SAAS_ALERTING_CONFIG_HOST_DIR: /tmp/saas-alerting-config
+          SAAS_ALERT_WEBHOOK_TOKEN_FILE: /tmp/saas-alert-webhook-token
+          SAAS_RELEASE_EVIDENCE_FILE: /tmp/saas-release-evidence.json
           MARKET_API_IMAGE: tloomberg-market-api:ci
           MARKET_DATA_API_IMAGE: tloomberg-market-data:ci
           OWNERSHIP_API_IMAGE: tloomberg-ownership:ci
           PORTFOLIO_API_IMAGE: tloomberg-portfolio:ci
           SCREENER_API_IMAGE: tloomberg-screener:ci
         run: |
+          mkdir -p /tmp/saas-alerting-config /tmp/tloomberg-saas-backups
+          chmod 0750 /tmp/saas-alerting-config
+          printf 'ci-only-webhook-token' > /tmp/saas-alert-webhook-token
+          printf 'ci-only-metrics-token' > /tmp/saas_metrics_token
+          printf 'ci-only-pgpass' > /tmp/saas-backup.pgpass
+          printf 'ci-only-rclone-config' > /tmp/rclone.conf
+          chmod 0440 /tmp/saas-alert-webhook-token /tmp/saas_metrics_token
+          chmod 0600 /tmp/saas-backup.pgpass /tmp/rclone.conf
+          chmod 0700 /tmp/tloomberg-saas-backups
+          printf '{"fixture":"ci-only"}\n' > /tmp/saas-release-evidence.json
+          chmod 0440 /tmp/saas-release-evidence.json
           cp .env.saas.example .env.saas
           docker compose --env-file .env.saas -f docker-compose.saas.yml config --quiet
           docker compose -f docker-compose.saas.production.yml config --quiet

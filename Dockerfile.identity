@@ -6,6 +6,7 @@ RUN groupadd --system --gid 10002 identity && useradd --system --uid 10002 --gid
 COPY requirements-saas-runtime.txt /app/requirements-saas-runtime.txt
 RUN python -m pip install --no-cache-dir -r /app/requirements-saas-runtime.txt
 COPY --chown=10002:10002 saas_core /app/saas_core
+COPY --chown=10002:10002 shared_security /app/shared_security
 COPY --chown=10002:10002 identity_service /app/identity_service
 COPY --chown=10002:10002 scripts/manage_identity_migrations.py /app/scripts/manage_identity_migrations.py
 COPY --chown=10002:10002 scripts/migrate_saas_identity.py /app/scripts/migrate_saas_identity.py

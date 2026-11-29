@@ -17,8 +17,14 @@ class _UnconfiguredGateway:
     def verify(self, *, provider_order_id: str, callback_data: dict):
         raise PaymentNotConfigured(f"{self.code} verification is not configured")
 
+    def reconcile_payment(self, *, provider_order_id: str | None, idempotency_key: str):
+        raise PaymentNotConfigured(f"{self.code} payment reconciliation is not configured")
+
     def refund(self, *, provider_order_id: str, amount_toman: int, idempotency_key: str):
         raise PaymentNotConfigured(f"{self.code} refunds are not configured")
+
+    def verify_refund(self, *, provider_order_id: str, provider_refund_id: str):
+        raise PaymentNotConfigured(f"{self.code} refund verification is not configured")
 
 class SnapPayGateway(_UnconfiguredGateway):
     def __init__(self):

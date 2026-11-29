@@ -139,3 +139,53 @@ def current_user(
     principal["id"] = user_id
     principal["user"]["id"] = user_id
     return principal
+
+
+def get_identity_user_projection(user_id: UUID) -> dict | None:
+    """Fetch minimal user-owned fields from Identity for Commerce-owned workflows."""
+    base = os.getenv("IDENTITY_SERVICE_URL", "").strip().rstrip("/")
+    service_token = os.getenv("IDENTITY_SERVICE_TOKEN", "").strip()
+    if not base or len(service_token) < 32:
+        raise IdentityUnavailable("Identity service is not configured")
+    request = Request(
+        base + f"/internal/users/{user_id}/commerce-projection",
+        headers={
+            "Accept": "application/json",
+            "X-Identity-Service-Token": service_token,
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=3.0) as response:
+            payload = json.loads(response.read(65537).decode("utf-8"))
+    except HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise IdentityUnavailable("Identity projection request failed") from None
+    except (URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError):
+        raise IdentityUnavailable("Identity service is unavailable") from None
+    user = payload.get("user") if isinstance(payload, dict) else None
+    if not isinstance(user, dict):
+        raise IdentityUnavailable("Identity returned an invalid user projection")
+    try:
+        projected_id = UUID(str(user["id"]))
+        status = user["status"]
+        if projected_id != user_id or status not in {"active", "suspended", "deleted", "pending"}:
+            raise ValueError()
+        def timestamp(value):
+            if isinstance(value, str):
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if value is not None and (not isinstance(value, datetime) or value.tzinfo is None):
+                raise ValueError()
+            return value
+
+        return {
+            "id": projected_id,
+            "status": status,
+            "phone_e164": user.get("phone_e164"),
+            "phone_verified_at": timestamp(user.get("phone_verified_at")),
+            "created_at": timestamp(user["created_at"]),
+            "updated_at": timestamp(user["updated_at"]),
+        }
+    except (KeyError, TypeError, ValueError):
+        raise IdentityUnavailable("Identity returned an invalid user projection") from None

@@ -54,9 +54,23 @@ def inbox(conn,user_id,limit,offset):
 def claim(conn,limit=20):
  token=uuid.uuid4()
  with conn.transaction():
+  # A worker may have sent to an external provider and crashed before recording
+  # the response. Reclaiming that lease would risk a duplicate. Move it to an
+  # operator-reconciled state instead of automatically delivering it again.
+  conn.execute("""WITH expired AS (
+   UPDATE notification_deliveries
+   SET status='uncertain',attempts=attempts+1,locked_at=NULL,lock_token=NULL,
+       uncertain_at=now(),last_error_code='delivery_lease_expired_outcome_unknown'
+   WHERE status='processing' AND locked_at<now()-interval '5 minutes'
+   RETURNING id,notification_id,channel
+  )
+  INSERT INTO notification_audit_log(actor,action,notification_id,metadata)
+  SELECT 'notification_worker','notification.delivery.lease_expired',notification_id,
+         jsonb_build_object('delivery_id',id,'channel',channel,'resolution','manual_reconciliation_required')
+  FROM expired""")
   rows=conn.execute("""WITH due AS (
-   SELECT id FROM notification_deliveries WHERE (status IN ('pending','retry') AND next_attempt_at<=now())
-    OR (status='processing' AND locked_at<now()-interval '5 minutes')
+   SELECT id FROM notification_deliveries
+   WHERE status IN ('pending','retry') AND next_attempt_at<=now()
    ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT %s)
    UPDATE notification_deliveries d SET status='processing',locked_at=now(),lock_token=%s
    FROM due WHERE d.id=due.id RETURNING d.id,d.notification_id,d.channel,d.attempts,d.max_attempts,d.lock_token""",(limit,token)).fetchall()
@@ -67,29 +81,72 @@ def _render(template,payload):
  for key,value in safe.items():
   title=title.replace("{"+key+"}",value); body=body.replace("{"+key+"}",value); html=html.replace("{"+key+"}",html_escape(value))
  return title,body,html
+def _record_delivery_error(conn,row,error):
+ attempts=row["attempts"]+1
+ if error.outcome_unknown:
+  # Never automatically retry a send whose acceptance is unknown unless the
+  # provider has an explicit idempotency contract and retries remain.
+  status="retry" if error.retryable and attempts<row["max_attempts"] else "uncertain"
+ elif error.retryable and attempts<row["max_attempts"]:
+  status="retry"
+ else:
+  status="dead"
+ delay=min(3600,30*(2**min(attempts-1,7)))
+ conn.execute("""UPDATE notification_deliveries
+  SET status=%s,attempts=%s,next_attempt_at=now()+(%s*interval '1 second'),
+      locked_at=NULL,lock_token=NULL,
+      uncertain_at=CASE WHEN %s='uncertain' THEN now() ELSE uncertain_at END,
+      last_error_code=%s
+  WHERE id=%s AND status='processing' AND lock_token=%s""",
+  (status,attempts,delay,status,error.code[:80],row["id"],row["lock_token"]))
+ if status=="uncertain":
+  _audit(conn,"notification_worker","notification.delivery.uncertain",row["notification_id"],
+         {"delivery_id":str(row["id"]),"channel":row["channel"],"error_code":error.code})
+
+
 def deliver_one(conn,job):
- row=conn.execute("""SELECT d.*,n.user_id,n.template_key,n.payload FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id WHERE d.id=%s AND d.status='processing' AND d.lock_token=%s""",(job["id"],job["lock_token"])).fetchone()
+ row=conn.execute("""SELECT d.*,n.user_id,n.template_key,n.payload FROM notification_deliveries d
+  JOIN notifications n ON n.id=d.notification_id
+  WHERE d.id=%s AND d.status='processing' AND d.lock_token=%s""",
+  (job["id"],job["lock_token"])).fetchone()
  if not row: return
+ provider_attempted=False
  try:
   if row["channel"]=="in_app":
-   conn.execute("UPDATE notification_deliveries SET status='sent',sent_at=now(),attempts=attempts+1,locked_at=NULL,lock_token=NULL WHERE id=%s AND lock_token=%s",(row["id"],row["lock_token"])); return
-  contact=verified_contact(row["user_id"]); title,body,html=_render(row["template_key"],row["payload"])
+   conn.execute("""UPDATE notification_deliveries
+    SET status='sent',sent_at=now(),attempts=attempts+1,locked_at=NULL,lock_token=NULL
+    WHERE id=%s AND status='processing' AND lock_token=%s""",(row["id"],row["lock_token"]))
+   return
+  contact=verified_contact(row["user_id"])
+  title,body,html=_render(row["template_key"],row["payload"])
   if row["channel"]=="email":
    dest=contact.get("email") if contact.get("email_verified") else None
    if not dest: raise DeliveryError("verified_email_unavailable",False)
-   msg=send_email(dest,title,body,html); dh=_destination_hash(dest)
+   # Compute all local metadata before sending; a local hashing error must not
+   # happen after the external provider has accepted the message.
+   dh=_destination_hash(dest)
+   provider_attempted=True
+   msg=send_email(dest,title,body,html,delivery_id=row["id"])
   else:
    dest=contact.get("phone_e164") if contact.get("phone_verified") else None
    if not dest: raise DeliveryError("verified_phone_unavailable",False)
-   msg=send_sms(dest,body); dh=_hash(dest)
-  conn.execute("UPDATE notification_deliveries SET status='sent',sent_at=now(),attempts=attempts+1,locked_at=NULL,lock_token=NULL,destination_hash=%s,provider_message_id=%s,last_error_code=NULL WHERE id=%s AND lock_token=%s",(dh,msg,row["id"],row["lock_token"]))
- except DeliveryError as e:
-  attempts=row["attempts"]+1; status="retry" if e.retryable and attempts<row["max_attempts"] else "dead"
-  delay=min(3600,30*(2**min(attempts-1,7)))
-  conn.execute("UPDATE notification_deliveries SET status=%s,attempts=%s,next_attempt_at=now()+(%s*interval '1 second'),locked_at=NULL,lock_token=NULL,last_error_code=%s WHERE id=%s AND lock_token=%s",(status,attempts,delay,e.code[:80],row["id"],row["lock_token"]))
+   dh=_destination_hash(dest)
+   provider_attempted=True
+   msg=send_sms(dest,body,idempotency_key=row["id"])
+  provider_message_id=str(msg)[:180] if msg is not None else None
+  # If this write fails after provider acceptance, the lease expiry handler
+  # moves the row to 'uncertain' instead of delivering it again automatically.
+  conn.execute("""UPDATE notification_deliveries
+   SET status='sent',sent_at=now(),attempts=attempts+1,locked_at=NULL,lock_token=NULL,
+       destination_hash=%s,provider_message_id=%s,last_error_code=NULL
+   WHERE id=%s AND status='processing' AND lock_token=%s""",
+   (dh,provider_message_id,row["id"],row["lock_token"]))
+ except DeliveryError as error:
+  _record_delivery_error(conn,row,error)
  except Exception:
-  attempts=row["attempts"]+1; status="retry" if attempts<row["max_attempts"] else "dead"
-  conn.execute("UPDATE notification_deliveries SET status=%s,attempts=%s,next_attempt_at=now()+(LEAST(3600,30*power(2,LEAST(%s,7)))*interval '1 second'),locked_at=NULL,lock_token=NULL,last_error_code='provider_internal_error' WHERE id=%s AND lock_token=%s",(status,attempts,attempts-1,row["id"],row["lock_token"]))
+  error=(DeliveryError("provider_outcome_unknown",False,outcome_unknown=True)
+         if provider_attempted else DeliveryError("delivery_internal_error",True))
+  _record_delivery_error(conn,row,error)
 def run_worker_once(conn,batch_size=20):
  jobs=claim(conn,batch_size)
  for job in jobs: deliver_one(conn,job)

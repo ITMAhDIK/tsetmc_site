@@ -17,6 +17,12 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+try:
+    from .production_release_guard import enforce_remote_migration_release_gate
+    from .database_isolation import enforce_database_connect_isolation
+except ImportError:  # direct execution via python scripts/manage_*_migrations.py
+    from production_release_guard import enforce_remote_migration_release_gate
+    from database_isolation import enforce_database_connect_isolation
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = ROOT / "commerce_service" / "schema"
@@ -81,6 +87,7 @@ def _connect():
     if not dsn:
         raise MigrationError("COMMERCE_MIGRATION_DATABASE_URL is required; do not use the runtime app role")
     validate_connection_tls(dsn)
+    enforce_remote_migration_release_gate(dsn, "Commerce")
     conn = psycopg.connect(dsn, connect_timeout=5, autocommit=True, row_factory=dict_row)
     actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
     expected = _expected_database_name()
@@ -168,6 +175,16 @@ def _grant_runtime_role(conn, role_name: str) -> None:
         for row in tables:
             if row["tablename"] == "wallet_ledger_entries":
                 privileges = "SELECT,INSERT"
+            elif row["tablename"] == "wallet_accounts":
+                # Wallet counters are maintained only by SECURITY DEFINER
+                # database triggers. Runtime SQL must not mutate or delete
+                # wallet account rows directly.
+                conn.execute(
+                    sql.SQL("REVOKE UPDATE,DELETE ON TABLE public.{} FROM {}").format(
+                        sql.Identifier(row["tablename"]), role
+                    )
+                )
+                privileges = "SELECT,INSERT"
             else:
                 privileges = "SELECT,INSERT,UPDATE,DELETE"
             conn.execute(
@@ -240,6 +257,11 @@ def run(*, apply: bool, grant_role: str | None = None) -> int:
 
         if grant_role:
             _grant_runtime_role(conn, grant_role)
+            enforce_database_connect_isolation(
+                conn, runtime_role=grant_role,
+                peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+                peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
+            )
 
         final_recorded = _recorded_migrations(conn)
         remaining = _validate_history(migrations, final_recorded)

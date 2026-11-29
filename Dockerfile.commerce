@@ -16,6 +16,7 @@ COPY requirements-saas-runtime.txt /app/requirements-saas-runtime.txt
 RUN python -m pip install --no-cache-dir -r /app/requirements-saas-runtime.txt
 
 COPY --chown=10003:10003 commerce_service /app/commerce_service
+COPY --chown=10003:10003 shared_security /app/shared_security
 COPY --chown=10003:10003 scripts/manage_commerce_migrations.py /app/scripts/manage_commerce_migrations.py
 
 USER 10003:10003

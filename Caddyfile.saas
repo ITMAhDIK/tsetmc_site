@@ -38,7 +38,14 @@
         reverse_proxy analytics-api:8000
     }
 
-    # Commercial APIs are served by the independent Subscription & Payment service.
+    # Commerce owns financial administration as well as customer payments and Wallet.
+    @commerce_admin path /api/v1/admin/plans /api/v1/admin/plans/* /api/v1/admin/subscriptions /api/v1/admin/subscriptions/* /api/v1/admin/payments/orders /api/v1/admin/payments/orders/* /api/v1/admin/users/*/wallet /api/v1/admin/users/*/wallet/* /api/v1/admin/withdrawals /api/v1/admin/withdrawals/* /api/v1/admin/referrals /api/v1/admin/commerce-audit-logs
+    handle @commerce_admin {
+        uri strip_prefix /api/v1
+        reverse_proxy commerce-api:8000
+    }
+
+    # Customer-facing Commerce APIs are served by the independent service.
     @commerce path /api/v1/payments /api/v1/payments/* /api/v1/wallet /api/v1/wallet/* /api/v1/plans /api/v1/subscriptions
     handle @commerce {
         uri strip_prefix /api/v1
@@ -52,14 +59,14 @@
         reverse_proxy notification-api:8000
     }
 
-    # CRM APIs are routed to the isolated CRM service.
-    @crm path /api/v1/crm /api/v1/crm/*
+    # CRM and customer Support APIs are owned by the isolated CRM service.
+    @crm path /api/v1/crm /api/v1/crm/* /api/v1/support /api/v1/support/*
     handle @crm {
         uri strip_prefix /api/v1
         reverse_proxy crm-api:8000
     }
 
-    # Remaining account, support and admin APIs stay in SaaS.
+    # Only account composition and the admin console remain in SaaS.
     handle_path /api/v1/* {
         reverse_proxy saas-api:8000
     }

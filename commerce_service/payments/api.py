@@ -13,7 +13,7 @@ from .gateways import get_gateway
 from .repository import (
     attach_provider_checkout, create_payment_attempt, create_subscription_order,
     find_attempt_by_provider_order, get_order_for_user, mark_attempt_failed,
-    settle_verified_payment, pay_order_with_wallet,
+    settle_verified_payment, record_verified_payment_failure, pay_order_with_wallet,
 )
 
 router = APIRouter(prefix="/payments", tags=["payments"])
@@ -76,6 +76,7 @@ def checkout(
                 amount_toman=attempt["amount_toman"],
                 callback_url=callback_url,
                 description=f"Tloomberg subscription {order['plan_code']}",
+                idempotency_key=f"commerce-payment-attempt:{attempt['id']}",
             ))
             attach_provider_checkout(
                 conn, attempt_id=attempt["id"],
@@ -136,10 +137,16 @@ async def provider_return(provider: str, request: Request, conn=Depends(get_conn
         digest = hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        result = settle_verified_payment(
-            conn, order_id=attempt["order_id"], attempt_id=attempt["attempt_id"],
-            provider=provider, verified=verified, payload_sha256=digest,
-        )
+        if verified.success:
+            result = settle_verified_payment(
+                conn, order_id=attempt["order_id"], attempt_id=attempt["attempt_id"],
+                provider=provider, verified=verified, payload_sha256=digest,
+            )
+        else:
+            result = record_verified_payment_failure(
+                conn, order_id=attempt["order_id"], attempt_id=attempt["attempt_id"],
+                provider=provider, verified=verified, payload_sha256=digest,
+            )
         return {"received": True, **result}
     except PaymentNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc))

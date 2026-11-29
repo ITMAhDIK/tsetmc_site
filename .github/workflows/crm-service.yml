@@ -6,10 +6,12 @@ on:
   pull_request:
     branches:
       - main
+      - fix/phases-2-3-4-integration
     paths:
       - "crm_service/**"
       - "scripts/manage_crm_migrations.py"
       - "scripts/migrate_legacy_crm.py"
+      - "scripts/migrate_legacy_support.py"
       - "Dockerfile.crm"
       - "docker-compose.saas*.yml"
       - "Caddyfile.saas"
@@ -32,6 +34,8 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
+      APP_ENV: test
+      MIGRATION_ALLOW_LOCAL_DATABASE: "true"
       CRM_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_crm_test
       CRM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_crm_test
       CRM_EXPECTED_DATABASE_NAME: tloomberg_crm_test

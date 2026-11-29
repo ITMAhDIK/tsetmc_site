@@ -12,6 +12,12 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+try:
+    from .production_release_guard import enforce_remote_migration_release_gate
+    from .database_isolation import enforce_database_connect_isolation
+except ImportError:  # direct execution via python scripts/manage_*_migrations.py
+    from production_release_guard import enforce_remote_migration_release_gate
+    from database_isolation import enforce_database_connect_isolation
 
 ROOT=Path(__file__).resolve().parents[1]
 MIGRATION_DIR=ROOT/"identity_service"/"schema"
@@ -27,6 +33,7 @@ def _dsn():
     hosts=[v.strip().lower() for v in params.get("host","localhost").split(",") if v.strip()]
     if any(h not in {"localhost","127.0.0.1","::1"} for h in hosts) and params.get("sslmode","prefer").lower()!="verify-full":
         raise MigrationError("Remote Identity migration connections require sslmode=verify-full")
+    enforce_remote_migration_release_gate(value, "Identity")
     return value
 
 def load():
@@ -87,7 +94,13 @@ def run(apply:bool,grant_role:str|None):
                 conn.execute(contents,prepare=False)
                 conn.execute("INSERT INTO identity_schema_migrations(version,sha256) VALUES (%s,%s)",(version,digest))
             print("APPLIED",version)
-        if grant_role: _grant(conn,grant_role)
+        if grant_role:
+            _grant(conn,grant_role)
+            enforce_database_connect_isolation(
+                conn, runtime_role=grant_role,
+                peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+                peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
+            )
         print(f"Identity schema current ({len(migrations)} migrations)")
         return 0
     finally:

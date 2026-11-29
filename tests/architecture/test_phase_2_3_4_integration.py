@@ -309,15 +309,22 @@ def test_identity_signup_account_api_projection_and_commerce_entitlements_work_t
     assert updated_profile.status_code == 200, updated_profile.text
     assert updated_profile.json()["profile"]["display_name"] == "Phase 2 and 3 Integrated"
 
-    # The Identity profile endpoint intentionally returns only the user
-    # document. The SaaS projection must preserve roles already synchronized
-    # from the authoritative introspection response.
+    # Roles and permissions remain solely Identity-owned. SaaS stores only
+    # non-secret account/profile projections and must not create a second RBAC
+    # authority, even when a profile-only Identity response omits role claims.
+    identity_roles = identity_db.execute(
+        """SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+           WHERE ur.user_id=%s ORDER BY r.code""",
+        (user_id,),
+    ).fetchall()
+    assert {row["code"] for row in identity_roles} >= {"user", "admin"}
+
     mirrored_roles = saas_db.execute(
         """SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
            WHERE ur.user_id=%s ORDER BY r.code""",
         (user_id,),
     ).fetchall()
-    assert {row["code"] for row in mirrored_roles} >= {"user", "admin"}
+    assert mirrored_roles == []
 
     sessions = saas_client.get(
         "/account/sessions", headers={"Authorization": f"Bearer {session_token}"}
@@ -416,3 +423,237 @@ def test_identity_signup_account_api_projection_and_commerce_entitlements_work_t
     assert commerce_db.execute(
         "SELECT count(*) AS n FROM users WHERE id=%s", (user_id,)
     ).fetchone()["n"] == 1
+
+
+
+def test_phase8_superadmin_bff_enforces_identity_rbac_mfa_and_fails_closed(
+    monkeypatch, identity_db, saas_db, identity_client, saas_client,
+):
+    """Exercise Super Admin through the real SaaS and Identity HTTP applications.
+
+    Only the network hop is adapted to TestClient; the Identity routes, database
+    authorization, MFA enrollment/verification, SaaS dependencies and BFF routes
+    execute normally against separate disposable PostgreSQL databases.
+    """
+    from urllib.parse import urlencode
+
+    import saas_core.admin.api as admin_api
+    from saas_core.auth.mfa import totp_code
+
+    service_headers = {"X-Identity-Service-Token": IDENTITY_SERVICE_TOKEN}
+
+    def register_and_login(prefix: str) -> tuple[str, UUID]:
+        username = prefix + "_" + uuid4().hex[:12]
+        registered = identity_client.post(
+            "/auth/register",
+            json={
+                "username": username,
+                "password": "phase8-integration-password-2026",
+                "display_name": prefix,
+                "terms_accepted": True,
+                "terms_version": "phase234-terms-v1",
+                "privacy_version": "phase234-privacy-v1",
+            },
+        )
+        assert registered.status_code == 201, registered.text
+        logged_in = identity_client.post(
+            "/auth/login",
+            json={"username": username, "password": "phase8-integration-password-2026"},
+        )
+        assert logged_in.status_code == 200, logged_in.text
+        token = logged_in.cookies.get("tloomberg_session")
+        assert token
+        inspected = identity_client.post(
+            "/internal/introspect", headers=service_headers, json={"token": token}
+        )
+        assert inspected.status_code == 200, inspected.text
+        return token, UUID(inspected.json()["principal"]["user"]["id"])
+
+    admin_token, admin_id = register_and_login("phase8_admin")
+    target_token, target_id = register_and_login("phase8_target")
+
+    # Seed only the permissions required by this integration actor. Identity
+    # remains the sole RBAC owner; SaaS receives these claims by introspection.
+    superadmin = identity_db.execute(
+        "SELECT id FROM roles WHERE code='superadmin'"
+    ).fetchone()
+    assert superadmin, "Identity migrations must seed the superadmin role"
+    required_permissions = (
+        "superadmin.console.access", "users.read", "users.manage",
+        "roles.manage", "audit.read", "backups.manage",
+    )
+    for code in required_permissions:
+        identity_db.execute(
+            """INSERT INTO permissions(code,description)
+               VALUES (%s,%s) ON CONFLICT(code) DO NOTHING""",
+            (code, "Phase 8 integration permission"),
+        )
+        identity_db.execute(
+            """INSERT INTO role_permissions(role_id,permission_id)
+               SELECT %s,id FROM permissions WHERE code=%s
+               ON CONFLICT DO NOTHING""",
+            (superadmin["id"], code),
+        )
+    identity_db.execute(
+        "INSERT INTO user_roles(user_id,role_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+        (admin_id, superadmin["id"]),
+    )
+    identity_db.commit()
+
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    target_headers = {"Authorization": f"Bearer {target_token}"}
+
+    # A valid login alone is not sufficient for the Super Admin console.
+    denied_before_mfa = saas_client.get("/admin/users", headers=admin_headers)
+    assert denied_before_mfa.status_code == 403, denied_before_mfa.text
+
+    # Exercise every Super Admin BFF route directly, not only the UI entry
+    # point. A valid Identity session and Super Admin role without session MFA
+    # must be denied consistently for reads and mutations.
+    bff_no_mfa_requests = (
+        ("GET", "/admin/dashboard", None),
+        ("GET", "/admin/users", None),
+        ("GET", f"/admin/users/{target_id}", None),
+        ("PATCH", f"/admin/users/{target_id}/status",
+         {"status": "suspended", "reason": "BFF MFA gate matrix"}),
+        ("GET", "/admin/roles", None),
+        ("PUT", f"/admin/users/{target_id}/roles/support", {"grant": True}),
+        ("GET", "/admin/audit-logs", None),
+        ("GET", "/admin/identity-audit-logs", None),
+        ("GET", "/admin/backups", None),
+        ("POST", "/admin/backups", {"kind": "daily"}),
+    )
+    for method, path, payload in bff_no_mfa_requests:
+        response = saas_client.request(
+            method, path, headers=admin_headers, json=payload,
+        )
+        assert response.status_code == 403, (method, path, response.text)
+
+    # Direct calls to Identity's private admin API also require the private
+    # service credential and an independently authorized acting superadmin.
+    missing_service_auth = identity_client.get(
+        "/internal/admin/users", headers={"X-Identity-User-Token": target_token}
+    )
+    assert missing_service_auth.status_code == 401
+    non_admin_direct_call = identity_client.get(
+        "/internal/admin/users",
+        headers={**service_headers, "X-Identity-User-Token": target_token},
+    )
+    assert non_admin_direct_call.status_code == 403
+
+    # Complete real TOTP enrollment and session-bound verification in Identity.
+    setup = identity_client.post("/auth/mfa/setup", headers=admin_headers)
+    assert setup.status_code == 200, setup.text
+    code = totp_code(setup.json()["secret"])
+    confirmed = identity_client.post(
+        "/auth/mfa/confirm", headers=admin_headers, json={"code": code}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    # Route the BFF's private Identity calls through the actual Identity
+    # TestClient. No mocked authorization result or fabricated user payload.
+    def identity_call(path, *, user_token, method="GET", payload=None):
+        response = identity_client.request(
+            method,
+            path,
+            headers={**service_headers, "X-Identity-User-Token": user_token},
+            json=payload if method not in {"GET", "HEAD", "DELETE"} else None,
+        )
+        if response.status_code == 401:
+            raise admin_api.IdentityUnauthorized("Identity rejected the request")
+        if response.status_code in {400, 403, 404, 409, 422, 429}:
+            raise admin_api.IdentityRequestError(response.status_code)
+        if response.status_code >= 500:
+            raise admin_api.IdentityUnavailable("Identity private API failed")
+        assert response.status_code < 400, response.text
+        return response.json()
+
+    monkeypatch.setattr(admin_api, "identity_enabled", lambda: True)
+    monkeypatch.setattr(
+        admin_api, "admin_users",
+        lambda *, user_token, query, status, limit, offset: identity_call(
+            "/internal/admin/users?" + urlencode({
+                key: value for key, value in {
+                    "q": query, "status": status, "limit": limit, "offset": offset
+                }.items() if value is not None
+            }),
+            user_token=user_token,
+        ),
+    )
+    monkeypatch.setattr(
+        admin_api, "admin_user_detail",
+        lambda *, user_token, user_id: identity_call(
+            f"/internal/admin/users/{user_id}", user_token=user_token
+        ),
+    )
+    monkeypatch.setattr(
+        admin_api, "admin_roles",
+        lambda *, user_token: identity_call(
+            "/internal/admin/roles", user_token=user_token
+        ),
+    )
+    monkeypatch.setattr(
+        admin_api, "user_action",
+        lambda path, *, user_token, payload=None, method="POST": identity_call(
+            path, user_token=user_token, method=method, payload=payload
+        ),
+    )
+
+    directory = saas_client.get(
+        "/admin/users", params={"q": "phase8_target"}, headers=admin_headers
+    )
+    assert directory.status_code == 200, directory.text
+    assert any(row["id"] == str(target_id) for row in directory.json()["users"])
+
+    detail = saas_client.get(
+        f"/admin/users/{target_id}", headers=admin_headers
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["user"]["username"].startswith("phase8_target")
+
+    role_change = saas_client.put(
+        f"/admin/users/{target_id}/roles/support",
+        headers=admin_headers,
+        json={"grant": True},
+    )
+    assert role_change.status_code == 200, role_change.text
+    assert identity_db.execute(
+        """SELECT EXISTS(
+             SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+             WHERE ur.user_id=%s AND r.code='support'
+           ) AS granted""",
+        (target_id,),
+    ).fetchone()["granted"]
+
+    status_change = saas_client.patch(
+        f"/admin/users/{target_id}/status",
+        headers=admin_headers,
+        json={"status": "suspended", "reason": "Phase 8 integration verification"},
+    )
+    assert status_change.status_code == 200, status_change.text
+    assert identity_db.execute(
+        "SELECT status FROM users WHERE id=%s", (target_id,)
+    ).fetchone()["status"] == "suspended"
+
+    # An unavailable authoritative owner must produce 503, never a stale
+    # projection or a partially composed dashboard.
+    monkeypatch.setattr(
+        admin_api, "admin_users",
+        lambda **_kwargs: (_ for _ in ()).throw(
+            admin_api.IdentityUnavailable("simulated Identity outage")
+        ),
+    )
+    unavailable_directory = saas_client.get("/admin/users", headers=admin_headers)
+    assert unavailable_directory.status_code == 503
+
+    from saas_core.auth import commerce_client as commerce_auth_client
+    monkeypatch.setattr(commerce_auth_client, "commerce_enabled", lambda: True)
+    monkeypatch.setattr(
+        admin_api, "user_summary",
+        lambda: (_ for _ in ()).throw(
+            admin_api.IdentityUnavailable("simulated Identity summary outage")
+        ),
+    )
+    monkeypatch.setattr(commerce_auth_client, "admin_financial_summary", lambda: {"paid_orders": 0})
+    unavailable_dashboard = saas_client.get("/admin/dashboard", headers=admin_headers)
+    assert unavailable_dashboard.status_code == 503

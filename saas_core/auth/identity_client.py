@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import UUID
 from datetime import datetime
+from urllib.parse import urlencode
 
 
 class IdentityUnavailable(RuntimeError):
@@ -50,7 +51,7 @@ def _request(path: str, *, payload: dict | None = None, user_token: str | None =
     except HTTPError as exc:
         if exc.code == 401:
             raise IdentityUnauthorized("Identity rejected the request") from None
-        if exc.code in {403, 404, 409, 422}:
+        if exc.code in {400, 403, 404, 409, 422, 429}:
             raise IdentityRequestError(exc.code) from None
         raise IdentityUnavailable("Identity returned an error") from None
     except (URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError):
@@ -62,6 +63,22 @@ def _request(path: str, *, payload: dict | None = None, user_token: str | None =
 
 def identity_health() -> dict:
     return _request("/health", method="GET")
+
+
+def user_summary() -> dict[str, int]:
+    """Read aggregate user KPIs from Identity, their authoritative owner."""
+    try:
+        payload = _request("/internal/users/summary", method="GET")
+    except (IdentityUnauthorized, IdentityRequestError, IdentityUnavailable):
+        raise IdentityUnavailable("Identity user summary is unavailable") from None
+    fields = ("total_users", "active_users", "new_users_30d")
+    normalized: dict[str, int] = {}
+    for field in fields:
+        value = payload.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise IdentityUnavailable("Identity returned invalid user summary values")
+        normalized[field] = value
+    return normalized
 
 def introspect(token: str) -> dict:
     if not token or len(token) > 256:
@@ -79,8 +96,85 @@ def user_action(path: str, *, user_token: str, payload: dict | None = None,
     return _request(path, payload=payload, user_token=user_token, method=method)
 
 
+def _admin_get(path: str, *, user_token: str, params: dict | None = None) -> dict:
+    if not user_token:
+        raise IdentityUnauthorized("An authenticated Identity session is required")
+    query = urlencode({key: value for key, value in (params or {}).items() if value is not None})
+    target = f"{path}?{query}" if query else path
+    return _request(target, user_token=user_token, method="GET")
+
+
+def admin_users(*, user_token: str, query: str | None, status: str | None,
+                limit: int, offset: int) -> dict:
+    payload = _admin_get(
+        "/internal/admin/users", user_token=user_token,
+        params={"q": query, "status": status, "limit": limit, "offset": offset},
+    )
+    users, total = payload.get("users"), payload.get("total")
+    if not isinstance(users, list) or isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        raise IdentityUnavailable("Identity returned an invalid administrative user directory")
+    return payload
+
+
+def admin_user_detail(*, user_token: str, user_id: UUID) -> dict:
+    payload = _admin_get("/internal/admin/users/" + str(user_id), user_token=user_token)
+    if not isinstance(payload.get("user"), dict):
+        raise IdentityUnavailable("Identity returned an invalid administrative user profile")
+    return payload
+
+
+def admin_roles(*, user_token: str) -> dict:
+    payload = _admin_get("/internal/admin/roles", user_token=user_token)
+    if not isinstance(payload.get("roles"), list):
+        raise IdentityUnavailable("Identity returned an invalid role catalogue")
+    return payload
+
+
+def admin_audit_logs(*, user_token: str, actor_id: UUID | None, action: str | None,
+                     target_type: str | None, limit: int, offset: int) -> dict:
+    payload = _admin_get(
+        "/internal/admin/audit-logs", user_token=user_token,
+        params={"actor_id": actor_id, "action": action, "target_type": target_type,
+                "limit": limit, "offset": offset},
+    )
+    if not isinstance(payload.get("logs"), list):
+        raise IdentityUnavailable("Identity returned invalid administrative audit data")
+    return payload
+
+
+def identity_mfa_status(*, user_token: str) -> dict:
+    payload = _admin_get("/internal/mfa/status", user_token=user_token)
+    if not isinstance(payload.get("enabled"), bool) or not isinstance(payload.get("verified_for_session"), bool):
+        raise IdentityUnavailable("Identity returned an invalid MFA status")
+    return payload
+
+
+def identity_mfa_setup(*, user_token: str) -> dict:
+    payload = _request("/internal/mfa/setup", user_token=user_token, method="POST")
+    for key in ("secret", "otpauth_uri", "issuer"):
+        if not isinstance(payload.get(key), str) or not payload[key]:
+            raise IdentityUnavailable("Identity returned invalid MFA enrollment data")
+    return payload
+
+
+def identity_mfa_confirm(*, user_token: str, code: str) -> dict:
+    payload = _request("/internal/mfa/confirm", payload={"code": code},
+                       user_token=user_token, method="POST")
+    if payload.get("enabled") is not True or payload.get("verified_for_session") is not True:
+        raise IdentityUnavailable("Identity returned an invalid MFA confirmation")
+    return payload
+
+
+def identity_mfa_verify(*, user_token: str, code: str) -> dict:
+    payload = _request("/internal/mfa/verify", payload={"code": code},
+                       user_token=user_token, method="POST")
+    if payload.get("verified") is not True:
+        raise IdentityUnavailable("Identity returned an invalid MFA verification")
+    return payload
+
+
 def project_identity_user(conn, principal: dict) -> dict:
-    """Synchronize only non-secret identity facts into SaaS for local foreign keys."""
+    """Synchronize non-secret user facts for SaaS-owned projections and preferences only."""
     user = principal.get("user")
     if not isinstance(user, dict):
         raise IdentityUnavailable("Identity user projection is missing")
@@ -115,28 +209,6 @@ def project_identity_user(conn, principal: dict) -> dict:
                  _timestamp(user.get("updated_at")), _timestamp(user.get("last_login_at"))),
             )
             cur.execute("INSERT INTO user_preferences(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-            cur.execute("INSERT INTO wallet_accounts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-            # Some Identity mutations (for example, profile updates) return
-            # only the changed user document, not a complete authorization
-            # principal. In that case roles are intentionally absent and the
-            # existing local role projection must be preserved. Only reconcile
-            # roles when Identity explicitly supplies the authoritative list.
-            raw_roles = principal.get("roles")
-            if raw_roles is not None and not isinstance(raw_roles, list):
-                raise IdentityUnavailable("Identity returned an invalid role projection")
-            if isinstance(raw_roles, list):
-                roles = [str(role) for role in raw_roles]
-                cur.execute(
-                    """DELETE FROM user_roles ur USING roles r
-                       WHERE ur.role_id=r.id AND ur.user_id=%s AND NOT (r.code = ANY(%s::text[]))""",
-                    (user_id, roles),
-                )
-                for role in roles:
-                    cur.execute(
-                        """INSERT INTO user_roles(user_id,role_id)
-                           SELECT %s,id FROM roles WHERE code=%s ON CONFLICT DO NOTHING""",
-                        (user_id, role),
-                    )
     # Preserve the legacy flat principal contract while keeping the nested
     # Identity document available to account-projection and audit consumers.
     for key, value in normalized_user.items():
