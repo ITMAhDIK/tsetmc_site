@@ -349,3 +349,72 @@ def test_gate_rejects_missing_records_symlinks_directories_and_world_accessible_
         enforce_remote_migration_release_gate(
             "postgresql://migration:secret@db.example.invalid:5432/app", "test"
         )
+
+
+@pytest.mark.parametrize(
+    "service,script,url_var,name_var,db_name",
+    MIGRATION_COMMANDS,
+)
+@pytest.mark.parametrize("mode", ["--apply", "--check"])
+def test_all_six_migration_entrypoints_fail_before_database_connect_when_production_gate_is_missing(
+    service: str, script: str, url_var: str, name_var: str, db_name: str, mode: str,
+):
+    """A direct script invocation must not bypass the gate, including --check."""
+    env = os.environ.copy()
+    env["APP_ENV"] = "production"
+    env[url_var] = f"postgresql://migration:secret@127.0.0.1:5432/{db_name}"
+    env[name_var] = db_name
+    env.pop("SAAS_RELEASE_EVIDENCE_FILE", None)
+    result = subprocess.run(
+        [os.sys.executable, script, mode],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    combined = result.stdout + result.stderr
+    assert result.returncode != 0, f"{service} {mode} unexpectedly passed without release evidence"
+    assert "SAAS_RELEASE_EVIDENCE_FILE is required" in combined, combined
+    assert "connection refused" not in combined.lower(), combined
+    assert "could not translate host name" not in combined.lower(), combined
+
+
+@pytest.mark.parametrize(
+    "service,script,url_var,name_var,db_name",
+    MIGRATION_COMMANDS,
+)
+@pytest.mark.parametrize("failure", ["invalid-json", "expired-evidence"])
+def test_all_six_migration_entrypoints_refuse_invalid_or_expired_release_evidence_before_connect(
+    tmp_path: Path, monkeypatch, service: str, script: str, url_var: str,
+    name_var: str, db_name: str, failure: str,
+):
+    env = os.environ.copy()
+    env["APP_ENV"] = "production"
+    env[url_var] = f"postgresql://migration:secret@127.0.0.1:5432/{db_name}"
+    env[name_var] = db_name
+    evidence = tmp_path / f"{service}-{failure}.json"
+    if failure == "invalid-json":
+        evidence.write_text("{not-json", encoding="utf-8")
+    else:
+        document = _valid_evidence()
+        for item in document["gates"].values():
+            item["expires_at"] = "2000-01-01T00:00:00Z"
+        evidence.write_text(json.dumps(document), encoding="utf-8")
+    evidence.chmod(0o400)
+    env["SAAS_RELEASE_EVIDENCE_FILE"] = str(evidence)
+    result = subprocess.run(
+        [os.sys.executable, script, "--apply"],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    combined = result.stdout + result.stderr
+    assert result.returncode != 0, combined
+    expected = "not readable valid JSON" if failure == "invalid-json" else "evidence has expired"
+    assert expected in combined, combined
+    assert "connection refused" not in combined.lower(), combined
