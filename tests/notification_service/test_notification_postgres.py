@@ -66,7 +66,7 @@ def test_sms_delivery_persists_keyed_destination_hash(monkeypatch):
     monkeypatch.setattr(service,"verified_contact",lambda _user:{
         "phone_e164":"+989121234567","phone_verified":True
     })
-    monkeypatch.setattr(service,"send_sms",lambda destination,body:"provider-message-001")
+    monkeypatch.setattr(service,"send_sms",lambda destination,body,**kwargs:"provider-message-001")
     with psycopg.connect(DSN,row_factory=dict_row) as conn:
         assert conn.execute("SELECT current_database() AS n").fetchone()["n"]==EXPECTED
         result=enqueue(conn,[user],"security_alert",{},["sms"],key)
@@ -96,7 +96,7 @@ def test_provider_retry_backoff_then_success_is_recorded_once(monkeypatch):
     })
     calls = {"count": 0}
 
-    def flaky_provider(destination, subject, body, html_body):
+    def flaky_provider(destination, subject, body, html_body, *, delivery_id=None):
         calls["count"] += 1
         if calls["count"] == 1:
             raise DeliveryError("provider_temporary_failure", True)
