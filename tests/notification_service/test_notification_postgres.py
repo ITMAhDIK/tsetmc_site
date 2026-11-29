@@ -134,42 +134,93 @@ def test_provider_retry_backoff_then_success_is_recorded_once(monkeypatch):
         conn.rollback()
 
 
-def test_expired_lease_rejects_stale_worker_completion():
+def test_expired_lease_becomes_uncertain_and_stale_worker_cannot_overwrite():
     from notification_service.service import enqueue, claim, deliver_one
 
     user = uuid4()
     key = "lease-integration-" + uuid4().hex
     with psycopg.connect(DSN, row_factory=dict_row) as conn:
         result = enqueue(conn, [user], "welcome", {}, ["in_app"], key)
-        notification_id = result["notification_ids"][0]
         stale_job = claim(conn, 1)[0]
         conn.execute(
             "UPDATE notification_deliveries SET locked_at=now()-interval '6 minutes' WHERE id=%s",
             (stale_job["id"],),
         )
-        fresh_job = claim(conn, 1)[0]
-        assert fresh_job["id"] == stale_job["id"]
-        assert fresh_job["lock_token"] != stale_job["lock_token"]
 
-        deliver_one(conn, stale_job)
-        still_processing = conn.execute(
-            "SELECT status,lock_token,attempts FROM notification_deliveries WHERE id=%s",
+        # Expired processing leases are not reassigned: an external provider may
+        # already have accepted the message before the old worker disappeared.
+        assert claim(conn, 1) == []
+        uncertain = conn.execute(
+            "SELECT status,lock_token,attempts,last_error_code,uncertain_at "
+            "FROM notification_deliveries WHERE id=%s",
             (stale_job["id"],),
         ).fetchone()
-        assert still_processing["status"] == "processing"
-        assert still_processing["lock_token"] == fresh_job["lock_token"]
-        assert still_processing["attempts"] == 0
+        assert uncertain["status"] == "uncertain"
+        assert uncertain["lock_token"] is None
+        assert uncertain["attempts"] == 1
+        assert uncertain["last_error_code"] == "delivery_lease_expired_outcome_unknown"
+        assert uncertain["uncertain_at"] is not None
 
-        deliver_one(conn, fresh_job)
-        completed = conn.execute(
+        deliver_one(conn, stale_job)
+        unchanged = conn.execute(
             "SELECT status,attempts FROM notification_deliveries WHERE id=%s",
             (stale_job["id"],),
         ).fetchone()
-        assert completed["status"] == "sent"
-        assert completed["attempts"] == 1
+        assert unchanged["status"] == "uncertain"
+        assert unchanged["attempts"] == 1
         conn.rollback()
 
- 
+
+def test_ambiguous_provider_result_requires_reconciliation_before_replay(monkeypatch):
+    import notification_service.service as service
+    from notification_service.providers import DeliveryError
+    from notification_service.service import enqueue, claim, deliver_one
+
+    user = uuid4()
+    key = "uncertain-integration-" + uuid4().hex
+    monkeypatch.setenv("NOTIFICATION_DESTINATION_HMAC_SECRET", "uncertain-destination-hmac-secret-" + "h" * 32)
+    monkeypatch.setattr(service, "verified_contact", lambda _user: {
+        "email": "verified@example.test", "email_verified": True
+    })
+    monkeypatch.setattr(
+        service,
+        "send_email",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            DeliveryError("email_delivery_outcome_unknown", False, outcome_unknown=True)
+        ),
+    )
+
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        enqueue(conn, [user], "welcome", {"name": "Test"}, ["email"], key)
+        job = claim(conn, 1)[0]
+        deliver_one(conn, job)
+        state = conn.execute(
+            "SELECT status,last_error_code,uncertain_at FROM notification_deliveries WHERE id=%s",
+            (job["id"],),
+        ).fetchone()
+        assert state["status"] == "uncertain"
+        assert state["last_error_code"] == "email_delivery_outcome_unknown"
+        assert state["uncertain_at"] is not None
+        assert claim(conn, 1) == []
+
+        # Explicit operator replay is auditable in the database trigger.
+        conn.execute(
+            """UPDATE notification_deliveries
+               SET status='pending',attempts=0,next_attempt_at=now()
+               WHERE id=%s AND status='uncertain'""",
+            (job["id"],),
+        )
+        audit = conn.execute(
+            """SELECT action FROM notification_audit_log
+               WHERE notification_id=%s AND action='notification.delivery.uncertain_replay'""",
+            (job["notification_id"],),
+        ).fetchone()
+        assert audit is not None
+        replay = claim(conn, 1)
+        assert len(replay) == 1
+        assert replay[0]["id"] == job["id"]
+        conn.rollback()
+
 def test_two_workers_claim_distinct_jobs_concurrently():
     from concurrent.futures import ThreadPoolExecutor
     from notification_service.service import enqueue, claim
