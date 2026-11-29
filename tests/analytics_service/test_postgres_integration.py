@@ -610,10 +610,12 @@ def test_user_can_erase_only_own_analytics_events(client, db):
             (other["id"],),
         ).fetchone()["n"] == 1
         assert conn.execute(
-            "SELECT count(*) AS n FROM analytics_consents WHERE user_id=%s AND product_analytics=TRUE",
+            "SELECT product_analytics FROM analytics_consents WHERE user_id=%s",
             (owner["id"],),
-        ).fetchone()["n"] == 1
+        ).fetchone()["product_analytics"] is False
         assert conn.execute(
             "SELECT count(*) AS n FROM analytics_audit_logs WHERE actor_user_id=%s AND action='analytics.user_data.erase'",
             (owner["id"],),
         ).fetchone()["n"] == 1
+    rejected_after_erasure = send_event(client, owner_token, "page_view", "/after-erasure")
+    assert rejected_after_erasure.status_code == 403
