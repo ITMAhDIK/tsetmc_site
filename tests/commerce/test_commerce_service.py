@@ -1591,3 +1591,46 @@ def test_wallet_reads_fail_closed_if_cached_counters_diverge_from_immutable_ledg
 
     with pytest.raises(RuntimeError, match="diverged from the immutable ledger"):
         get_wallet_balances(db, USER_ID)
+
+
+def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(db):
+    from scripts.manage_commerce_migrations import _grant_runtime_role
+
+    role = "commerce_wallet_guard_test"
+    db.execute(f"DROP ROLE IF EXISTS {role}")
+    db.execute(f"CREATE ROLE {role} LOGIN")
+    try:
+        _grant_runtime_role(db, role)
+        privileges = db.execute(
+            """SELECT has_table_privilege(%s,'public.wallet_accounts','SELECT') AS can_select,
+                      has_table_privilege(%s,'public.wallet_accounts','INSERT') AS can_insert,
+                      has_table_privilege(%s,'public.wallet_accounts','UPDATE') AS can_update,
+                      has_table_privilege(%s,'public.wallet_accounts','DELETE') AS can_delete,
+                      has_table_privilege(%s,'public.wallet_ledger_entries','INSERT') AS can_post_ledger""",
+            (role,role,role,role,role),
+        ).fetchone()
+        assert privileges == {
+            "can_select": True,
+            "can_insert": True,
+            "can_update": False,
+            "can_delete": False,
+            "can_post_ledger": True,
+        }
+        functions = db.execute(
+            """SELECT p.proname,p.prosecdef,p.proconfig
+               FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+               WHERE n.nspname='public'
+                 AND p.proname IN (
+                   'apply_commerce_wallet_ledger_insert',
+                   'apply_commerce_withdrawal_reservation'
+                 )"""
+        ).fetchall()
+        assert len(functions) == 2
+        assert all(row["prosecdef"] for row in functions)
+        assert all(
+            any("search_path=pg_catalog, public" in item for item in (row["proconfig"] or []))
+            for row in functions
+        )
+    finally:
+        db.execute(f"DROP OWNED BY {role}")
+        db.execute(f"DROP ROLE IF EXISTS {role}")
