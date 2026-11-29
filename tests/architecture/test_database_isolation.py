@@ -13,6 +13,7 @@ import psycopg
 import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -176,7 +177,7 @@ def test_real_postgres_blocks_peer_runtime_and_migration_database_connections():
 
     try:
         # A cluster superuser must never be accepted as a service migration owner.
-        with psycopg.connect(make_conninfo(admin_url, dbname=databases["identity"]), autocommit=True) as admin:
+        with psycopg.connect(make_conninfo(admin_url, dbname=databases["identity"]), autocommit=True, row_factory=dict_row) as admin:
             with pytest.raises(DatabaseIsolationError, match="non-privileged owner"):
                 enforce_database_connect_isolation(
                     admin,
@@ -198,7 +199,7 @@ def test_real_postgres_blocks_peer_runtime_and_migration_database_connections():
                 user=migration_roles[owner],
                 password=migration_passwords[owner],
             )
-            with psycopg.connect(migration_dsn, autocommit=True) as conn:
+            with psycopg.connect(migration_dsn, autocommit=True, row_factory=dict_row) as conn:
                 result = enforce_database_connect_isolation(
                     conn,
                     runtime_role=runtime_roles[owner],
