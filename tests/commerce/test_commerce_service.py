@@ -1634,3 +1634,33 @@ def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(db):
     finally:
         db.execute(f"DROP OWNED BY {role}")
         db.execute(f"DROP ROLE IF EXISTS {role}")
+
+
+def test_database_allows_only_one_unresolved_provider_attempt_per_order(client, db):
+    from commerce_service.payments.repository import create_payment_attempt
+
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "single-attempt-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = UUID(created.json()["order"]["id"])
+    attempt = create_payment_attempt(db, order_id=order_id, provider="snappay")
+    db.commit()
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        db.execute(
+            """INSERT INTO payment_attempts(order_id,provider,amount_toman,currency,status)
+               VALUES (%s,'digipay',899000,'toman','initiated')""",
+            (order_id,),
+        )
+    db.rollback()
+    assert db.execute(
+        "SELECT count(*) AS n FROM payment_attempts WHERE order_id=%s",
+        (order_id,),
+    ).fetchone()["n"] == 1
+    assert db.execute(
+        "SELECT status FROM payment_attempts WHERE id=%s",
+        (attempt["id"],),
+    ).fetchone()["status"] == "initiated"
