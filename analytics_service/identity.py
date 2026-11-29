@@ -27,7 +27,10 @@ class IdentityUnavailable(RuntimeError):
 def _request_identity(token: str) -> dict:
     if not isinstance(token, str) or not token or len(token) > 256:
         raise IdentityUnavailable("invalid session token")
-    try:\n        base_url = validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL", ""))\n    except ValueError:\n        raise IdentityUnavailable("private Identity URL is invalid") from None
+    try:
+        base_url = validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL", ""))
+    except ValueError:
+        raise IdentityUnavailable("private Identity URL is invalid") from None
     service_token = os.getenv("IDENTITY_SERVICE_TOKEN", "").strip()
     if len(service_token) < 32:
         raise IdentityUnavailable("private Identity connection is not configured")
