@@ -12,6 +12,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+from scripts.production_release_guard import enforce_remote_migration_release_gate
 
 ROOT=Path(__file__).resolve().parents[1]
 MIGRATION_DIR=ROOT/"identity_service"/"schema"
@@ -27,9 +28,10 @@ def _dsn():
     hosts=[v.strip().lower() for v in params.get("host","localhost").split(",") if v.strip()]
     if any(h not in {"localhost","127.0.0.1","::1"} for h in hosts) and params.get("sslmode","prefer").lower()!="verify-full":
         raise MigrationError("Remote Identity migration connections require sslmode=verify-full")
+    enforce_remote_migration_release_gate(value, "Identity")
     return value
 
-def load():
+def load()
     result=[]
     for path in sorted(MIGRATION_DIR.glob("*.sql")):
         if not NAME.fullmatch(path.name): raise MigrationError(f"Unexpected migration filename: {path.name}")
