@@ -104,7 +104,8 @@
 گزارش کامل: `docs/architecture/MARKET_API_ROUTE_INVENTORY.md`.
 - **یافته‌ی اصلی:** `server.py` فقط لایه‌ی سازگاری نیست. Ownership، Portfolio و Screener `SiteApi` را از `server.py` import می‌کنند و ایمیج‌هایشان کل `server.py` را کپی می‌کنند؛ فقط Market Data واقعاً مستقل است. ۱۶ مسیر از ۲۹ مسیر هیچ میکروسرویس معادلی ندارند (۲ مورد هم ۵۰۱ می‌دهند).
 - **هدف:** منطق از `server.py` به بسته‌های متعلق به همان سرویس منتقل شود؛ `server.py` در صورت ماندن فقط Adapter باشد. تا آن زمان حذف یا کوچک‌سازی آن ممنوع است.
-- **زیرمراحل:** 8.3 تست Characterization (اول ۴ مسیر بدون تست خروجی) ← 8.4 کرنل مشترک (تقویم جلالی، SQLite، خطاها) ← 8.5 انتقال `refresh_summaries` (۸۹۹ خط) به Refresh Worker با تست golden ← 8.6 حذف `SiteApi` از runtimeها و `COPY server.py` از Dockerfileها ← 8.7 انتقال مسیرهای «فقط‌قدیمی» ← 8.8 حذف کلاینت‌های proxy پس از اثبات Edge.
+- **8.3 بخش اول ✅ انجام شد:** `tests/test_legacy_route_characterization.py` (۲۱ تست) خروجی واقعی چهار مسیر `corporate-actions`، `data-quality`، `admin/errors` و `admin/identity/queue` را روی fixture کنترل‌شده ثابت می‌کند؛ با ۱۱ جهش (mutation) موقت در `server.py` حساسیتشان اثبات شد (هر ۱۱ جهش کشته شدند).
+- **زیرمراحل:** 8.3 تست Characterization (اول ۴ مسیر بدون تست خروجی ✅؛ سپس saved-filters، watchlist، admin overview/manifests، market overview/watch، stock detail) ← 8.4 کرنل مشترک (تقویم جلالی، SQLite، خطاها) ← 8.5 انتقال `refresh_summaries` (۸۹۹ خط) به Refresh Worker با تست golden ← 8.6 حذف `SiteApi` از runtimeها و `COPY server.py` از Dockerfileها ← 8.7 انتقال مسیرهای «فقط‌قدیمی» ← 8.8 حذف کلاینت‌های proxy پس از اثبات Edge.
 - **تصمیم‌های باز:** مالک `market/overview`، `market/watch`، `stocks/{symbol}`، `corporate-actions`، `data-quality`؛ و نگه‌داشتن کلاینت‌های proxy تا اثبات Edge.
 
 ### مرحله ۹ — `global` pool و lifecycle
@@ -125,6 +126,16 @@
 | ۱۴ | `watchlist-service` مستقل | مرحله ۱۱، ۱۲ و قرارداد Freemium (مرحله ۱۰) |
 
 تصمیم‌های باز: مهاجرت (یا عدم مهاجرت) واچ‌لیست سراسری فعلی، مالکیت `saved_filters`، و قرارداد سقف اشتراک.
+
+### ترتیب اجرای تأییدشده
+۵ ✅ ← ۸.۳ (بخش اول ✅، بقیه‌ی مسیرها باز) ← ۶ ← ۷ ← ۸.۴ تا ۸.۸. تا پایان ۸.۳ وارد ۶ یا ۷ نمی‌شویم.
+
+### کارهای باز و قیدها (نباید از نقشه حذف شوند)
+1. **مرحله ۳، بخش باقی‌مانده (باز):** تست‌های رفتاری Worker و Providerهای **CRM، Commerce و Analytics**. فقط سرویس اعلان پوشش رفتاری دارد.
+2. **8.3، مسیرهای باقی‌مانده (باز):** `saved-filters` (GET/POST)، `watchlists/default` (GET/POST/DELETE)، `admin/overview`، `admin/manifests`، `market/overview`، `market/watch`، `stocks/{symbol}` و دو مسیر ۵۰۱ ادمین. تست‌های Characterization باید پیش از هر جابه‌جایی منطق آن‌ها نوشته شوند.
+3. **محدودیت fixture:** DDL دیتابیس منبع (live) خارج از این ریپو است؛ جدول‌های fixture فقط ستون‌هایی را دارند که کوئری‌ها می‌خوانند. رفتار روی ستون‌ها و نوع‌های واقعی دیتابیس پایپ‌لاین اثبات نشده است.
+4. **شاخه‌های دیگر:** فعلاً هیچ merge یا cherry-pick انجام نمی‌شود. پیش از هر ادغام باید جداگانه بررسی شود: اختلاف commitها، وجود باگ پیامک در آن شاخه‌ها و تعارض فایل‌ها (به‌ویژه `feat/membership-security-analytics`، شاخه‌ی Pages، و `refactor/architecture-stabilization-phase0`).
+5. بدون تأیید صریح، چیزی روی `main` یا شاخه‌ی Pages منتشر نمی‌شود.
 
 ## ۴. چیزهایی که هنوز بررسی نکرده‌ام
 - لاگ و داده‌ی پروداکشن، و اینکه چه چیزی واقعاً روی سرور مستقر است.
