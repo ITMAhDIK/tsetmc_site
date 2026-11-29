@@ -424,6 +424,7 @@ def test_local_migration_requires_an_explicit_nonproduction_environment(monkeypa
     from scripts.production_release_guard import enforce_remote_migration_release_gate
 
     monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("MIGRATION_ALLOW_LOCAL_DATABASE", raising=False)
     monkeypatch.delenv("SAAS_RELEASE_EVIDENCE_FILE", raising=False)
     with pytest.raises(RuntimeError, match="APP_ENV must explicitly"):
         enforce_remote_migration_release_gate(
