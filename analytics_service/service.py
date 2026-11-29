@@ -548,6 +548,21 @@ def erase_user_analytics_data(conn, *, user_id: UUID) -> int:
             deleted = cur.rowcount
             cur.execute("DELETE FROM analytics_ingestion_limits WHERE user_id=%s", (user_id,))
             cur.execute(
+                """UPDATE analytics_consents
+                   SET product_analytics=FALSE,updated_at=now()
+                   WHERE user_id=%s
+                   RETURNING consent_version""",
+                (user_id,),
+            )
+            consent = cur.fetchone()
+            if consent is not None:
+                cur.execute(
+                    """INSERT INTO analytics_consent_history
+                       (user_id,essential,product_analytics,consent_version,source)
+                       VALUES (%s,TRUE,FALSE,%s,'api')""",
+                    (user_id, consent["consent_version"]),
+                )
+            cur.execute(
                 """INSERT INTO analytics_audit_logs
                    (actor_user_id,action,target_type,target_id)
                    VALUES (%s,'analytics.user_data.erase','user',%s)""",
