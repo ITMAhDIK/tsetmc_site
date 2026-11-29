@@ -1236,8 +1236,9 @@ def test_refunds_are_idempotent_provider_verified_and_reconciled_without_wallet_
 
 
 @pytest.mark.parametrize("provider_success", [True, False])
+@pytest.mark.parametrize("interruption", ["timeout", "process_crash"])
 def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_provider(
-    client, db, monkeypatch, provider_success,
+    client, db, monkeypatch, provider_success, interruption,
 ):
     from commerce_service.payments import api as payment_api
     from commerce_service.payments import gateways as gateway_module
@@ -1281,21 +1282,35 @@ def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_pr
     assert created.status_code == 201, created.text
     order_id = created.json()["order"]["id"]
 
-    checkout = client.post(
-        f"/payments/orders/{order_id}/checkout",
-        headers=auth_headers(),
-        json={"provider": "snappay"},
-    )
-    assert checkout.status_code == 502
-    attempt = db.execute(
-        "SELECT status,failure_code,provider_order_id FROM payment_attempts WHERE order_id=%s",
-        (order_id,),
-    ).fetchone()
-    assert attempt == {
-        "status": "failed",
-        "failure_code": "TimeoutError",
-        "provider_order_id": None,
-    }
+    if interruption == "timeout":
+        checkout = client.post(
+            f"/payments/orders/{order_id}/checkout",
+            headers=auth_headers(),
+            json={"provider": "snappay"},
+        )
+        assert checkout.status_code == 502
+        attempt = db.execute(
+            "SELECT id,status,failure_code,provider_order_id FROM payment_attempts WHERE order_id=%s",
+            (order_id,),
+        ).fetchone()
+        assert attempt["status"] == "failed"
+        assert attempt["failure_code"] == "TimeoutError"
+        assert attempt["provider_order_id"] is None
+    else:
+        # Simulate the worker dying after the attempt was committed but before
+        # the gateway call/response was persisted.
+        from commerce_service.payments.repository import create_payment_attempt
+        attempt = create_payment_attempt(
+            db, order_id=UUID(order_id), provider="snappay",
+        )
+        db.commit()
+        gateway.attempt_key = f"commerce-payment-attempt:{attempt['id']}"
+        attempt = db.execute(
+            "SELECT id,status,failure_code,provider_order_id FROM payment_attempts WHERE id=%s",
+            (attempt["id"],),
+        ).fetchone()
+        assert attempt["status"] == "initiated"
+        assert attempt["provider_order_id"] is None
 
     _make_superadmin(monkeypatch)
     reconciled = client.post(
