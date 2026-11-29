@@ -34,9 +34,17 @@ services:
       APP_ENV: production
       IDENTITY_MIGRATION_DATABASE_URL: ${IDENTITY_MIGRATION_DATABASE_URL:?Set the dedicated Identity migration-owner connection}
       IDENTITY_EXPECTED_DATABASE_NAME: ${IDENTITY_EXPECTED_DATABASE_NAME:?Set the dedicated Identity database name}
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
     depends_on:
       saas-release-gate:
         condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide owner-10001 mode-0440 release evidence}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
     read_only: true
     tmpfs:
@@ -129,9 +137,17 @@ services:
       APP_ENV: production
       COMMERCE_MIGRATION_DATABASE_URL: ${COMMERCE_MIGRATION_DATABASE_URL:?Set the dedicated Commerce migration-owner connection}
       COMMERCE_EXPECTED_DATABASE_NAME: ${COMMERCE_EXPECTED_DATABASE_NAME:?Set the dedicated Commerce database name}
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
     depends_on:
       saas-release-gate:
         condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide owner-10001 mode-0440 release evidence}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
     read_only: true
     tmpfs:
@@ -223,9 +239,17 @@ services:
       ANALYTICS_IMPORT_SOURCE_DATABASE_URL: ${ANALYTICS_IMPORT_SOURCE_DATABASE_URL:-}
       ANALYTICS_IMPORT_SOURCE_DATABASE_NAME: ${ANALYTICS_IMPORT_SOURCE_DATABASE_NAME:-}
       ANALYTICS_IMPORT_TARGET_DATABASE_URL: ${ANALYTICS_IMPORT_TARGET_DATABASE_URL:-}
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
     depends_on:
       saas-release-gate:
         condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide owner-10001 mode-0440 release evidence}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
     read_only: true
     tmpfs:
@@ -354,9 +378,17 @@ services:
       APP_ENV: production
       SAAS_MIGRATION_DATABASE_URL: ${SAAS_MIGRATION_DATABASE_URL:?Set a dedicated migration-owner connection string}
       SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set the expected SaaS PostgreSQL database name}
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
     depends_on:
       saas-release-gate:
         condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide owner-10001 mode-0440 release evidence}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
     read_only: true
     tmpfs:
@@ -712,9 +744,17 @@ services:
       APP_ENV: production
       CRM_MIGRATION_DATABASE_URL: ${CRM_MIGRATION_DATABASE_URL:?Set CRM migration-owner connection}
       CRM_EXPECTED_DATABASE_NAME: ${CRM_EXPECTED_DATABASE_NAME:?Set CRM database name}
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
     depends_on:
       saas-release-gate:
         condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide owner-10001 mode-0440 release evidence}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
     read_only: true
     tmpfs:
@@ -792,9 +832,17 @@ services:
       APP_ENV: production
       NOTIFICATION_MIGRATION_DATABASE_URL: ${NOTIFICATION_MIGRATION_DATABASE_URL:?Set Notification migration-owner connection}
       NOTIFICATION_EXPECTED_DATABASE_NAME: ${NOTIFICATION_EXPECTED_DATABASE_NAME:?Set Notification database name}
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json
     depends_on:
       saas-release-gate:
         condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${SAAS_RELEASE_EVIDENCE_FILE:?Provide owner-10001 mode-0440 release evidence}
+        target: /run/secrets/saas_release_evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
     read_only: true
     tmpfs:
