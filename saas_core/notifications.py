@@ -193,7 +193,7 @@ class KavenegarSmsSender:
                         "statustext": entry.get("statustext")}
         return None
 
-def _decrypt_outbox_message(cipher: Fernet, row: dict) -> tuple[str, str, str]:
+def _decrypt_outbox_message(cipher: Fernet, row: dict) -> tuple[str, str]:
     try:
         receptor = cipher.decrypt(row["destination_token"].encode("ascii")).decode("utf-8")
         payload = row["payload"]
@@ -201,14 +201,67 @@ def _decrypt_outbox_message(cipher: Fernet, row: dict) -> tuple[str, str, str]:
         decoded = cipher.decrypt(encrypted_payload.encode("ascii")).decode("utf-8")
         body = json.loads(decoded)
     except (InvalidToken, KeyError, TypeError, UnicodeError, json.JSONDecodeError):
-        raise SmsDeliveryError("encrypted outbox payload is invalid") from None
+        raise SmsDeliveryError("encrypted_outbox_payload_invalid") from None
 
-    otp = body.get("otp")
-    purpose = body.get("purpose")
-    message = format_otp_message(otp, purpose)
+    message = format_otp_message(body.get("otp"), body.get("purpose"))
     if not re.fullmatch(r"\+[1-9][0-9]{7,14}", receptor):
-        raise SmsDeliveryError("encrypted outbox destination is invalid")
-    return receptor, otp, message
+        raise SmsDeliveryError("encrypted_outbox_destination_invalid")
+    return receptor, message
+
+
+def _claim_sms_batch(conn, batch_size: int) -> list[dict]:
+    import uuid
+
+    lock_token = uuid.uuid4()
+    with conn.transaction():
+        # An expired lease might have submitted to Kavenegar before the process
+        # died. Do not automatically reclaim it; keep it for operator lookup.
+        conn.execute(
+            """UPDATE notification_outbox
+               SET status='uncertain',locked_at=NULL,lock_token=NULL,
+                   last_error='sms_delivery_lease_expired'
+               WHERE channel='sms' AND template_code='phone_otp'
+                 AND status='pending' AND locked_at < now()-interval '2 minutes'"""
+        )
+        return conn.execute(
+            """WITH due AS (
+                 SELECT id
+                 FROM notification_outbox
+                 WHERE channel='sms' AND template_code='phone_otp'
+                   AND status='pending' AND next_attempt_at<=now()
+                   AND locked_at IS NULL
+                 ORDER BY next_attempt_at,created_at
+                 FOR UPDATE SKIP LOCKED
+                 LIMIT %s
+               )
+               UPDATE notification_outbox AS o
+               SET locked_at=now(),lock_token=%s,attempts=o.attempts+1
+               FROM due
+               WHERE o.id=due.id
+               RETURNING o.id,o.destination_token,o.payload,o.attempts,
+                         o.kavenegar_local_id,o.lock_token""",
+            (batch_size, lock_token),
+        ).fetchall()
+
+
+def _record_sms_failure(conn, row: dict, error: SmsDeliveryError, max_attempts: int) -> str:
+    attempts = int(row["attempts"])
+    can_retry = error.retryable and attempts < max_attempts
+    if can_retry:
+        status = "pending"
+    elif error.outcome_unknown:
+        status = "uncertain"
+    else:
+        status = "failed"
+    retry_seconds = min(900, 30 * (2 ** max(0, attempts - 1)))
+    conn.execute(
+        """UPDATE notification_outbox
+           SET status=%s,locked_at=NULL,lock_token=NULL,last_error=%s,
+               next_attempt_at=now()+(%s * interval '1 second')
+           WHERE id=%s AND status='pending' AND lock_token=%s""",
+        (status,error.code[:120],retry_seconds,row["id"],row["lock_token"]),
+    )
+    return status
 
 
 def dispatch_sms_batch(
@@ -219,11 +272,11 @@ def dispatch_sms_batch(
     batch_size: int = 10,
     max_attempts: int = 5,
 ) -> dict[str, int]:
-    """Claim and dispatch pending OTP rows with SKIP LOCKED and bounded retry.
+    """Dispatch OTPs using Kavenegar's stable localid duplicate suppression.
 
-    The DB lease is committed before network I/O. A crashed process releases
-    work automatically after two minutes; a retry may result in a duplicate
-    SMS if the provider accepted a message immediately before the crash.
+    Provider-side localid is stored in PostgreSQL and reused unchanged on every
+    retry. Worker leases that expire without a recorded result are quarantined
+    as uncertain; they are not automatically resent.
     """
     if isinstance(batch_size, bool) or not 1 <= batch_size <= 50:
         raise ValueError("batch_size must be between 1 and 50")
@@ -234,74 +287,63 @@ def dispatch_sms_batch(
     except Exception as exc:
         raise ValueError("SAAS_OUTBOX_FERNET_KEY must be a valid Fernet key") from exc
 
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """WITH due AS (
-                     SELECT id
-                     FROM notification_outbox
-                     WHERE channel='sms' AND template_code='phone_otp'
-                       AND status='pending' AND next_attempt_at<=now()
-                       AND (locked_at IS NULL OR locked_at < now()-interval '2 minutes')
-                     ORDER BY next_attempt_at,created_at
-                     FOR UPDATE SKIP LOCKED
-                     LIMIT %s
-                   )
-                   UPDATE notification_outbox AS o
-                   SET locked_at=now(),attempts=o.attempts+1
-                   FROM due
-                   WHERE o.id=due.id
-                   RETURNING o.id,o.destination_token,o.payload,o.attempts""",
-                (batch_size,),
-            )
-            claimed = cur.fetchall()
+    claimed = _claim_sms_batch(conn,batch_size)
+    delivered = deferred = failed = uncertain = 0
 
-    delivered = 0
-    deferred = 0
-    failed = 0
     for row in claimed:
+        provider_attempted = False
         try:
-            receptor, _otp, message = _decrypt_outbox_message(cipher, row)
-            sender.send(receptor, message)
-        except Exception:
-            attempts = int(row["attempts"])
-            is_failed = attempts >= max_attempts
-            retry_seconds = min(900, 30 * (2 ** max(0, attempts - 1)))
+            receptor,message = _decrypt_outbox_message(cipher,row)
+            provider_attempted = True
+            provider_message_id = sender.send(
+                receptor,message,local_id=int(row["kavenegar_local_id"])
+            )
+            conn.execute(
+                """UPDATE notification_outbox
+                   SET status='sent',sent_at=now(),locked_at=NULL,lock_token=NULL,
+                       provider_message_id=%s,last_error=NULL
+                   WHERE id=%s AND status='pending' AND lock_token=%s""",
+                (str(provider_message_id)[:80] if provider_message_id is not None else None,
+                 row["id"],row["lock_token"]),
+            )
+            current = conn.execute(
+                "SELECT status FROM notification_outbox WHERE id=%s",(row["id"],)
+            ).fetchone()
+            if current and current["status"] == "sent":
+                delivered += 1
+        except SmsDeliveryError as error:
             with conn.transaction():
-                with conn.cursor() as cur:
-                    cur.execute(
-                        """UPDATE notification_outbox
-                           SET status=%s,locked_at=NULL,last_error=%s,
-                               next_attempt_at=now()+(%s * interval '1 second')
-                           WHERE id=%s AND status='pending'""",
-                        (
-                            "failed" if is_failed else "pending",
-                            "sms_delivery_failed",
-                            retry_seconds,
-                            row["id"],
-                        ),
-                    )
-            if is_failed:
-                failed += 1
-            else:
+                status = _record_sms_failure(conn,row,error,max_attempts)
+            if status == "pending":
                 deferred += 1
-            continue
-
-        with conn.transaction():
-            with conn.cursor() as cur:
-                cur.execute(
-                    """UPDATE notification_outbox
-                       SET status='sent',sent_at=now(),locked_at=NULL,last_error=NULL
-                       WHERE id=%s AND status='pending'""",
-                    (row["id"],),
-                )
-        delivered += 1
+            elif status == "uncertain":
+                uncertain += 1
+            else:
+                failed += 1
+        except Exception:
+            # Do not leak exception/provider text into logs or the database.
+            # After POST starts, classify an unexpected failure as ambiguous;
+            # the Kavenegar localid makes a retry duplicate-safe.
+            error = SmsDeliveryError(
+                "sms_delivery_outcome_unknown" if provider_attempted else "sms_worker_internal_error",
+                retryable=provider_attempted,
+                outcome_unknown=provider_attempted,
+            )
+            with conn.transaction():
+                status = _record_sms_failure(conn,row,error,max_attempts)
+            if status == "pending":
+                deferred += 1
+            elif status == "uncertain":
+                uncertain += 1
+            else:
+                failed += 1
 
     return {
-        "claimed": len(claimed),
-        "delivered": delivered,
-        "deferred": deferred,
-        "failed": failed,
+        "claimed":len(claimed),
+        "delivered":delivered,
+        "deferred":deferred,
+        "failed":failed,
+        "uncertain":uncertain,
     }
 
 
