@@ -119,6 +119,23 @@ jobs:
           SAAS_METRICS_TOKEN: ci-placeholder-metrics-token-with-more-than-32-chars
           SAAS_METRICS_TOKEN_FILE: /tmp/saas_metrics_token
           PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+          IDENTITY_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          IDENTITY_RATE_LIMIT_HMAC_SECRET: ci-identity-rate-limit-hmac-secret-123456789
+          COMMERCE_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          COMMERCE_RATE_LIMIT_HMAC_SECRET: ci-commerce-rate-limit-hmac-secret-123456789
+          ANALYTICS_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          ANALYTICS_RATE_LIMIT_HMAC_SECRET: ci-analytics-rate-limit-hmac-secret-123456789
+          CRM_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          CRM_RATE_LIMIT_HMAC_SECRET: ci-crm-rate-limit-hmac-secret-123456789
+          NOTIFICATION_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          NOTIFICATION_RATE_LIMIT_HMAC_SECRET: ci-notification-rate-limit-hmac-secret-123456789
+          SAAS_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+          SAAS_RATE_LIMIT_HMAC_SECRET: ci-saas-rate-limit-hmac-secret-123456789
+          SAAS_BACKUP_DATABASE_ROLE: saas_backup
+          SAAS_ALERT_WEBHOOK_URL: https://hooks.example.invalid/ci
+          SAAS_ONCALL_OWNER: ci-test-oncall
+          SAAS_ALERTING_CONFIG_HOST_DIR: /tmp/saas-alerting-config
+          SAAS_ALERT_WEBHOOK_TOKEN_FILE: /tmp/saas-alert-webhook-token
           SAAS_RELEASE_EVIDENCE_FILE: /tmp/saas-release-evidence.json
           MARKET_API_IMAGE: tloomberg-market-api:ci
           MARKET_DATA_API_IMAGE: tloomberg-market-data:ci
@@ -126,6 +143,10 @@ jobs:
           PORTFOLIO_API_IMAGE: tloomberg-portfolio:ci
           SCREENER_API_IMAGE: tloomberg-screener:ci
         run: |
+          mkdir -p /tmp/saas-alerting-config
+          printf 'ci-only-webhook-token' > /tmp/saas-alert-webhook-token
+          printf 'ci-only-metrics-token' > /tmp/saas_metrics_token
+          chmod 0440 /tmp/saas-alert-webhook-token /tmp/saas_metrics_token
           printf '{"fixture":"ci-only"}\n' > /tmp/saas-release-evidence.json
           chmod 0440 /tmp/saas-release-evidence.json
           cp .env.saas.example .env.saas
