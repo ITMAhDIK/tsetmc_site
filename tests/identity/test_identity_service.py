@@ -24,7 +24,7 @@ def verify_identity_db():
 def db(verify_identity_db):
     conn=psycopg.connect(DSN,row_factory=dict_row)
     conn.execute("TRUNCATE TABLE users CASCADE")
-    conn.execute("TRUNCATE TABLE phone_verifications,notification_outbox")
+    conn.execute("TRUNCATE TABLE phone_verifications,notification_outbox,notification_outbox_audit")
     conn.commit()
     try: yield conn
     finally:
@@ -625,3 +625,164 @@ def test_superadmin_direct_api_security_matrix_covers_rbac_mfa_and_session_bindi
     assert logged_out.status_code == 200, logged_out.text
     revoked = call("GET", "/internal/admin/users", root_token)
     assert revoked.status_code == 401, revoked.text
+
+
+def _insert_encrypted_otp_outbox_row(conn, cipher):
+    import json
+
+    from uuid import uuid4
+    destination = cipher.encrypt(b"+989000000001").decode("ascii")
+    encrypted_payload = cipher.encrypt(
+        json.dumps({"otp": "246802", "purpose": "login"}).encode("utf-8")
+    ).decode("ascii")
+    row = conn.execute(
+        """INSERT INTO notification_outbox(
+               channel,template_code,destination_token,payload,idempotency_key
+           ) VALUES ('sms','phone_otp',%s,%s::jsonb,%s)
+           RETURNING id,kavenegar_local_id""",
+        (
+            destination,
+            json.dumps({"encrypted_payload": encrypted_payload}),
+            "identity-otp-" + uuid4().hex,
+        ),
+    ).fetchone()
+    conn.commit()
+    return row
+
+
+def test_identity_kavenegar_outbox_reuses_provider_localid_after_ambiguous_response(db):
+    import json
+    from cryptography.fernet import Fernet
+    from saas_core.notifications import SmsDeliveryError, dispatch_sms_batch
+
+    cipher = Fernet.generate_key()
+    fernet = Fernet(cipher)
+    row = _insert_encrypted_otp_outbox_row(db, fernet)
+    calls = []
+
+    class RetrySafeKavenegar:
+        def send(self, receptor, message, *, local_id):
+            calls.append((receptor, message, local_id))
+            if len(calls) == 1:
+                raise SmsDeliveryError(
+                    "sms_provider_response_unknown",
+                    retryable=True,
+                    outcome_unknown=True,
+                )
+            return "kavenegar-message-123"
+
+    sender = RetrySafeKavenegar()
+    first = dispatch_sms_batch(
+        db,
+        sender=sender,
+        encryption_key=cipher.decode("ascii"),
+        batch_size=1,
+        max_attempts=3,
+    )
+    assert first["deferred"] == 1
+    assert first["uncertain"] == 0
+    assert calls[0][2] == row["kavenegar_local_id"]
+
+    state = db.execute(
+        "SELECT status,kavenegar_local_id,attempts FROM notification_outbox WHERE id=%s",
+        (row["id"],),
+    ).fetchone()
+    assert state["status"] == "pending"
+    assert state["kavenegar_local_id"] == row["kavenegar_local_id"]
+    assert state["attempts"] == 1
+
+    db.execute(
+        "UPDATE notification_outbox SET next_attempt_at=now()-interval '1 second' WHERE id=%s",
+        (row["id"],),
+    )
+    db.commit()
+    second = dispatch_sms_batch(
+        db,
+        sender=sender,
+        encryption_key=cipher.decode("ascii"),
+        batch_size=1,
+        max_attempts=3,
+    )
+    assert second["delivered"] == 1
+    assert len(calls) == 2
+    assert calls[0][2] == calls[1][2] == row["kavenegar_local_id"]
+
+    saved = db.execute(
+        "SELECT status,provider_message_id,kavenegar_local_id FROM notification_outbox WHERE id=%s",
+        (row["id"],),
+    ).fetchone()
+    assert saved["status"] == "sent"
+    assert saved["provider_message_id"] == "kavenegar-message-123"
+    assert saved["kavenegar_local_id"] == row["kavenegar_local_id"]
+
+
+def test_identity_kavenegar_expired_lease_is_quarantined_and_replay_is_audited(db):
+    import json
+    from cryptography.fernet import Fernet
+    from saas_core.notifications import dispatch_sms_batch
+
+    cipher = Fernet.generate_key()
+    row = _insert_encrypted_otp_outbox_row(db, Fernet(cipher))
+    db.execute(
+        """UPDATE notification_outbox
+           SET locked_at=now()-interval '3 minutes',lock_token=%s
+           WHERE id=%s""",
+        (uuid4(), row["id"]),
+    )
+    db.commit()
+
+    class MustNotSend:
+        def send(self, *_args, **_kwargs):
+            raise AssertionError("expired leases must not be automatically delivered again")
+
+    result = dispatch_sms_batch(
+        db,
+        sender=MustNotSend(),
+        encryption_key=cipher.decode("ascii"),
+        batch_size=1,
+    )
+    assert result["claimed"] == 0
+    state = db.execute(
+        "SELECT status,last_error,lock_token FROM notification_outbox WHERE id=%s",
+        (row["id"],),
+    ).fetchone()
+    assert state["status"] == "uncertain"
+    assert state["last_error"] == "sms_delivery_lease_expired"
+    assert state["lock_token"] is None
+    event = db.execute(
+        """SELECT action FROM notification_outbox_audit
+           WHERE outbox_id=%s AND action='sms.delivery.uncertain'""",
+        (row["id"],),
+    ).fetchone()
+    assert event is not None
+
+    # A human operator explicitly requeues only after checking the stable
+    # provider localid. The trigger records this replay as an audit event.
+    db.execute(
+        """UPDATE notification_outbox
+           SET status='pending',next_attempt_at=now(),locked_at=NULL,lock_token=NULL
+           WHERE id=%s AND status='uncertain'""",
+        (row["id"],),
+    )
+    db.commit()
+
+    class ReconciledKavenegar:
+        def send(self, receptor, message, *, local_id):
+            assert local_id == row["kavenegar_local_id"]
+            return "existing-kavenegar-message"
+
+    replay = dispatch_sms_batch(
+        db,
+        sender=ReconciledKavenegar(),
+        encryption_key=cipher.decode("ascii"),
+        batch_size=1,
+    )
+    assert replay["delivered"] == 1
+    audit = db.execute(
+        """SELECT action,metadata->>'kavenegar_local_id' AS local_id
+           FROM notification_outbox_audit
+           WHERE outbox_id=%s AND action='sms.delivery.explicit_replay'""",
+        (row["id"],),
+    ).fetchone()
+    assert audit is not None
+    assert audit["local_id"] == str(row["kavenegar_local_id"])
