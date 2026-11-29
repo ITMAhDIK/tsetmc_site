@@ -193,9 +193,12 @@ def test_pinned_https_connection_uses_resolved_ip_and_original_tls_hostname(monk
             observed["closed"] = True
 
     class FakeTLSContext:
+        check_hostname = True
+        verify_mode = providers.ssl.CERT_REQUIRED
         def wrap_socket(self, raw, *, server_hostname):
             observed["raw_socket"] = raw
             observed["server_hostname"] = server_hostname
+            observed["tls_hostname_validation"] = self.check_hostname and self.verify_mode == providers.ssl.CERT_REQUIRED
             return raw
 
     def fake_create_connection(address, timeout, source_address):
@@ -210,6 +213,7 @@ def test_pinned_https_connection_uses_resolved_ip_and_original_tls_hostname(monk
 
     assert observed["address"] == ("8.8.8.8", 443)
     assert observed["server_hostname"] == "sms.example.test"
+    assert observed["tls_hostname_validation"] is True
     assert observed["raw_socket"] is connection.sock
     connection.close()
     assert observed["closed"] is True
@@ -373,7 +377,8 @@ def test_send_sms_uses_pinned_host_and_stable_delivery_id(monkeypatch):
     assert observed["pinned_ip"] == "8.8.8.8"
     assert observed["method"] == "POST"
     assert observed["path"] == "/v1/send"
-    assert observed["headers"]["Host"] == "sms.example.test" if "Host" in observed["headers"] else True
+    # http.client synthesizes the Host header from the connection's original hostname.
+    assert "Host" not in observed["headers"]
     assert observed["headers"]["Authorization"] == "Bearer provider-token"
     assert observed["headers"]["Idempotency-Key"] == "delivery-123"
     assert observed["body"] == {"to": "+989121234567", "text": "notification text"}
