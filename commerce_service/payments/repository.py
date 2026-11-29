@@ -598,6 +598,23 @@ def record_verified_refund(
 
     with conn.transaction():
         with conn.cursor() as cur:
+            # Serialize all refund finalizations for one order. Lock order
+            # before refund row to match create_refund_request's lock order and
+            # ensure concurrent partial refunds calculate the aggregate against
+            # a committed, up-to-date set of succeeded refunds.
+            cur.execute(
+                "SELECT order_id FROM payment_refunds WHERE id=%s",
+                (refund_id,),
+            )
+            owner = cur.fetchone()
+            if not owner:
+                raise LookupError("refund not found")
+            cur.execute(
+                "SELECT id FROM payment_orders WHERE id=%s FOR UPDATE",
+                (owner["order_id"],),
+            )
+            if not cur.fetchone():
+                raise LookupError("payment order for refund not found")
             cur.execute(
                 """SELECT r.id,r.order_id,r.amount_toman,r.status,r.provider_refund_id,
                           a.provider
