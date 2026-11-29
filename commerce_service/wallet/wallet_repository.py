@@ -82,45 +82,46 @@ def post_ledger_entry(conn, *, user_id: UUID, bucket: str, entry_type: str,
         bucket=bucket, entry_type=entry_type, amount_toman=amount_toman,
         idempotency_key=idempotency_key,
     )
-    with conn.cursor() as cur:
-        # Serialize reuse of a key before the ledger INSERT/BEFORE trigger. An
-        # exact replay must return its original row even when the wallet has
-        # since spent the credited funds.
-        cur.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 20261129))",
-            (idempotency_key,),
-        )
-        cur.execute(
-            """SELECT id,user_id,bucket,entry_type,amount_toman,reference_type,
-                      reference_id,description
-               FROM wallet_ledger_entries WHERE idempotency_key=%s FOR UPDATE""",
-            (idempotency_key,),
-        )
-        existing = cur.fetchone()
-        if existing:
-            expected = (
-                user_id,bucket,entry_type,amount_toman,
-                reference_type,reference_id,description,
+    with conn.transaction():
+        with conn.cursor() as cur:
+            # Serialize reuse of a key before the ledger INSERT/BEFORE trigger. An
+            # exact replay must return its original row even when the wallet has
+            # since spent the credited funds.
+            cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 20261129))",
+                (idempotency_key,),
             )
-            actual = tuple(existing[key] for key in (
-                "user_id","bucket","entry_type","amount_toman",
-                "reference_type","reference_id","description",
-            ))
-            if actual != expected:
-                raise ValueError("idempotency key was reused with different ledger data")
-            return existing
+            cur.execute(
+                """SELECT id,user_id,bucket,entry_type,amount_toman,reference_type,
+                          reference_id,description
+                   FROM wallet_ledger_entries WHERE idempotency_key=%s FOR UPDATE""",
+                (idempotency_key,),
+            )
+            existing = cur.fetchone()
+            if existing:
+                expected = (
+                    user_id,bucket,entry_type,amount_toman,
+                    reference_type,reference_id,description,
+                )
+                actual = tuple(existing[key] for key in (
+                    "user_id","bucket","entry_type","amount_toman",
+                    "reference_type","reference_id","description",
+                ))
+                if actual != expected:
+                    raise ValueError("idempotency key was reused with different ledger data")
+                return existing
 
-        cur.execute(
-            """INSERT INTO wallet_ledger_entries
-               (user_id,bucket,entry_type,amount_toman,reference_type,reference_id,
-                idempotency_key,description)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-               RETURNING id,user_id,bucket,entry_type,amount_toman,reference_type,
-                         reference_id,description""",
-            (user_id,bucket,entry_type,amount_toman,reference_type,reference_id,
-             idempotency_key,description),
-        )
-        return cur.fetchone()
+            cur.execute(
+                """INSERT INTO wallet_ledger_entries
+                   (user_id,bucket,entry_type,amount_toman,reference_type,reference_id,
+                    idempotency_key,description)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                   RETURNING id,user_id,bucket,entry_type,amount_toman,reference_type,
+                             reference_id,description""",
+                (user_id,bucket,entry_type,amount_toman,reference_type,reference_id,
+                 idempotency_key,description),
+            )
+            return cur.fetchone()
 
 
 def request_withdrawal(conn, *, user_id: UUID, amount_toman: int,
