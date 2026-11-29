@@ -61,7 +61,7 @@ def main():
     enforce_database_connect_isolation(
      c, runtime_role=a.grant_role,
      peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
-                peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
+                    peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
     )
    print(f"Applied {len(pending)} Notification migrations")
   finally: c.execute("SELECT pg_advisory_unlock(20261127,11)")
