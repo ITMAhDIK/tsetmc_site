@@ -1303,3 +1303,72 @@ def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_pr
             headers={**auth_headers(), "Idempotency-Key": "reconcile-failure-wallet-pay-001"},
         )
         assert paid_from_wallet.status_code == 200, paid_from_wallet.text
+
+
+def test_withdrawal_settlement_is_bound_to_one_withdrawal_even_if_idempotency_key_is_reused(
+    client, db,
+):
+    from commerce_service.wallet.wallet_repository import (
+        post_ledger_entry, request_withdrawal, settle_withdrawal,
+    )
+
+    client.get("/wallet", headers=auth_headers())
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=500000, idempotency_key="withdrawal-settlement-seed-001",
+    )
+    bank_id = uuid4()
+    db.execute(
+        """INSERT INTO wallet_bank_accounts
+           (id,user_id,account_fingerprint,encrypted_account_token,verification_status,verified_at)
+           VALUES (%s,%s,%s,'vault-reference:settlement','verified',now())""",
+        (bank_id, USER_ID, "b" * 64),
+    )
+    first = request_withdrawal(
+        db, user_id=USER_ID, amount_toman=100000, bank_account_id=bank_id,
+        idempotency_key="withdrawal-settlement-request-a",
+    )
+    second = request_withdrawal(
+        db, user_id=USER_ID, amount_toman=100000, bank_account_id=bank_id,
+        idempotency_key="withdrawal-settlement-request-b",
+    )
+    db.execute(
+        "UPDATE withdrawal_requests SET status='approved' WHERE id=ANY(%s)",
+        ([first["id"], second["id"]],),
+    )
+    db.commit()
+
+    settled = settle_withdrawal(
+        db, withdrawal_id=first["id"], reviewer_id=USER_ID,
+        idempotency_key="withdrawal-settlement-shared-key",
+    )
+    assert settled["status"] == "paid"
+
+    # A key already used for another withdrawal cannot make this withdrawal
+    # appear paid or attach the first withdrawal's debit to the second.
+    with pytest.raises(ValueError, match="different ledger data"):
+        settle_withdrawal(
+            db, withdrawal_id=second["id"], reviewer_id=USER_ID,
+            idempotency_key="withdrawal-settlement-shared-key",
+        )
+    assert db.execute(
+        "SELECT status FROM withdrawal_requests WHERE id=%s", (second["id"],)
+    ).fetchone()["status"] == "approved"
+
+    settled_second = settle_withdrawal(
+        db, withdrawal_id=second["id"], reviewer_id=USER_ID,
+        idempotency_key="withdrawal-settlement-second-key",
+    )
+    assert settled_second["status"] == "paid"
+    assert db.execute(
+        """SELECT count(*) AS n FROM wallet_ledger_entries
+           WHERE entry_type='withdrawal_debit' AND reference_type='withdrawal'""",
+    ).fetchone()["n"] == 2
+    assert db.execute(
+        "SELECT sum(amount_toman) AS balance FROM wallet_ledger_entries WHERE user_id=%s AND bucket='cash'",
+        (USER_ID,),
+    ).fetchone()["balance"] == 300000
+    assert db.execute(
+        "SELECT count(*) AS n FROM withdrawal_requests WHERE id=ANY(%s) AND status='paid'",
+        ([first["id"], second["id"]],),
+    ).fetchone()["n"] == 2
