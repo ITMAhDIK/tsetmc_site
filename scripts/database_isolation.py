@@ -52,7 +52,7 @@ def enforce_database_connect_isolation(
     with conn.transaction():
         current = conn.execute(
             """SELECT d.datname, r.rolname, r.rolsuper, r.rolcreatedb,
-                      r.rolcreaterole, r.rolreplication, r.rolbypassrls,
+                      r.rolcreaterole, r.rolreplication, r.rolbypassrls, r.rolcanlogin,
                       (d.datdba = r.oid) AS owns_database
                FROM pg_database d
                JOIN pg_roles r ON r.rolname = %s
@@ -61,12 +61,50 @@ def enforce_database_connect_isolation(
         ).fetchone()
         if not current:
             raise DatabaseIsolationError(f"runtime role {runtime!r} does not exist")
-        if any(
+        if not current["rolcanlogin"] or any(
             bool(current[key])
             for key in ("rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls", "owns_database")
         ):
             raise DatabaseIsolationError(
                 f"runtime role {runtime!r} must not be privileged or own the service database"
+            )
+
+        role_security = conn.execute(
+            """SELECT r.rolname, r.rolsuper, r.rolcreatedb, r.rolcreaterole,
+                      r.rolreplication, r.rolbypassrls, r.rolcanlogin,
+                      (d.datdba = r.oid) AS owns_database
+               FROM pg_roles r CROSS JOIN pg_database d
+               WHERE d.datname = current_database()
+                 AND r.rolname = ANY(%s)""",
+            (peers + extras,),
+        ).fetchall()
+        for role_info in role_security:
+            if (
+                role_info["rolsuper"] or role_info["rolcreatedb"]
+                or role_info["rolcreaterole"] or role_info["rolreplication"]
+                or role_info["rolbypassrls"] or role_info["owns_database"]
+            ):
+                raise DatabaseIsolationError(
+                    f"peer/backup role {role_info['rolname']!r} is privileged or owns this database"
+                )
+        memberships = conn.execute(
+            """WITH RECURSIVE inherited(role_oid) AS (
+                 SELECT oid FROM pg_roles WHERE rolname = %s
+                 UNION
+                 SELECT am.roleid
+                 FROM pg_auth_members am
+                 JOIN inherited i ON am.member = i.role_oid
+               )
+               SELECT parent.rolname
+               FROM pg_auth_members am
+               JOIN pg_roles parent ON parent.oid = am.roleid
+               WHERE am.member IN (SELECT role_oid FROM inherited)
+               LIMIT 1""",
+            (runtime,),
+        ).fetchone()
+        if memberships:
+            raise DatabaseIsolationError(
+                f"runtime role {runtime!r} must not inherit other PostgreSQL roles"
             )
 
         existing = {
