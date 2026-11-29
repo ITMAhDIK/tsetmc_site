@@ -1,6 +1,7 @@
 """Shared fail-closed guard for remote production migration connections.
 
-Local disposable databases remain usable in CI. Any non-loopback migration
+Local disposable databases require an explicit MIGRATION_ALLOW_LOCAL_DATABASE
+opt-in in development/test/CI. Any non-loopback or production migration
 connection must carry the same independently reviewed release evidence that
 the production Compose gate validates. This prevents invoking a migration
 container or script directly (including Compose --no-deps) from bypassing the
