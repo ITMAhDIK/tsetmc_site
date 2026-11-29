@@ -76,6 +76,7 @@ def checkout(
                 amount_toman=attempt["amount_toman"],
                 callback_url=callback_url,
                 description=f"Tloomberg subscription {order['plan_code']}",
+                idempotency_key=f"commerce-payment-attempt:{attempt['id']}",
             ))
             attach_provider_checkout(
                 conn, attempt_id=attempt["id"],
