@@ -175,6 +175,16 @@ def _grant_runtime_role(conn, role_name: str) -> None:
         for row in tables:
             if row["tablename"] == "wallet_ledger_entries":
                 privileges = "SELECT,INSERT"
+            elif row["tablename"] == "wallet_accounts":
+                # Wallet counters are maintained only by SECURITY DEFINER
+                # database triggers. Runtime SQL must not mutate or delete
+                # wallet account rows directly.
+                conn.execute(
+                    sql.SQL("REVOKE UPDATE,DELETE ON TABLE public.{} FROM {}").format(
+                        sql.Identifier(row["tablename"]), role
+                    )
+                )
+                privileges = "SELECT,INSERT"
             else:
                 privileges = "SELECT,INSERT,UPDATE,DELETE"
             conn.execute(
