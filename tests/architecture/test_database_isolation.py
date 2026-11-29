@@ -117,7 +117,7 @@ def test_legacy_analytics_database_import_credentials_are_migration_only():
     reason="requires the disposable PostgreSQL superuser provided by CI",
 )
 def test_real_postgres_blocks_peer_runtime_and_migration_database_connections():
-    from scripts.database_isolation import enforce_database_connect_isolation
+    from scripts.database_isolation import DatabaseIsolationError, enforce_database_connect_isolation
 
     admin_url = os.environ["SAAS_TEST_DATABASE_URL"]
     suffix = uuid.uuid4().hex[:8]
@@ -173,6 +173,16 @@ def test_real_postgres_blocks_peer_runtime_and_migration_database_connections():
                     )
 
     try:
+        # A cluster superuser must never be accepted as a service migration owner.
+        with psycopg.connect(make_conninfo(admin_url, dbname=databases["identity"]), autocommit=True) as admin:
+            with pytest.raises(DatabaseIsolationError, match="non-privileged owner"):
+                enforce_database_connect_isolation(
+                    admin,
+                    runtime_role=runtime_roles["identity"],
+                    peer_roles=[runtime_roles["commerce"]],
+                    peer_database_names=[databases["commerce"]],
+                )
+
         for owner in services:
             peer_runtime_roles = [
                 runtime_roles[peer] for peer in services if peer != owner
