@@ -599,15 +599,6 @@ def test_superadmin_direct_api_security_matrix_covers_rbac_mfa_and_session_bindi
         allowed = call(method, path, root_token)
         assert allowed.status_code == 200, (method, path, allowed.text)
 
-    status_change = call(
-        "POST", f"/internal/users/{target_id}/status", root_token,
-        payload={"status": "suspended", "reason": "security matrix test"},
-    )
-    assert status_change.status_code == 200, status_change.text
-    assert db.execute(
-        "SELECT status FROM users WHERE id=%s", (target_id,)
-    ).fetchone()["status"] == "suspended"
-
     role_change = call(
         "PUT", f"/internal/users/{target_id}/roles/support", root_token,
         payload={"grant": True},
@@ -618,6 +609,15 @@ def test_superadmin_direct_api_security_matrix_covers_rbac_mfa_and_session_bindi
            WHERE ur.user_id=%s AND r.code='support') AS granted""",
         (target_id,),
     ).fetchone()["granted"] is True
+
+    status_change = call(
+        "POST", f"/internal/users/{target_id}/status", root_token,
+        payload={"status": "suspended", "reason": "security matrix test"},
+    )
+    assert status_change.status_code == 200, status_change.text
+    assert db.execute(
+        "SELECT status FROM users WHERE id=%s", (target_id,)
+    ).fetchone()["status"] == "suspended"
 
     # Logout revokes the authoritative Identity session. Possession of the
     # old bearer token plus the service token must no longer authorize requests.
