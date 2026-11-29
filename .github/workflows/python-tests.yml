@@ -139,6 +139,12 @@ jobs:
           python -m pytest -q tests/architecture/test_phase_8_caddy_runtime.py
       - name: Run Phase 8 Super Admin API integration against isolated PostgreSQL services
         run: python -m pytest -q tests/architecture/test_phase_2_3_4_integration.py::test_phase8_superadmin_bff_enforces_identity_rbac_mfa_and_fails_closed
+      - name: Run Phase 9 production release gate structural and runtime tests
+        run: |
+          docker pull python:3.12-alpine
+          python -m pytest -q \
+            tests/architecture/test_phase_9_production_release_gates.py \
+            tests/architecture/test_phase_9_release_gate_runtime.py
       - name: Run Phases 2–4 Identity, Account and Commerce integration
         run: python -m pytest -q tests/architecture/test_phase_2_3_4_integration.py
       - name: Run complete test suite (including PostgreSQL integration tests)
