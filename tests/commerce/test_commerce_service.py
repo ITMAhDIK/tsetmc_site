@@ -934,6 +934,11 @@ def test_database_wallet_guard_rejects_direct_sql_overdraft_and_reserved_cash_sp
     assert wallet["cash_toman"] == 200000
     assert wallet["reserved_cash_toman"] == 200000
     assert wallet["withdrawable_toman"] == 0
+    counters = db.execute(
+        "SELECT cash_balance_toman,reserved_cash_toman FROM wallet_accounts WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()
+    assert counters == {"cash_balance_toman": 200000, "reserved_cash_toman": 200000}
 
 
 def test_concurrent_wallet_payments_cannot_double_spend_one_balance(client, db):
@@ -1047,6 +1052,11 @@ def test_concurrent_withdrawal_reservations_cannot_reserve_the_same_cash_twice(c
     assert wallet["cash_toman"] == 100000
     assert wallet["reserved_cash_toman"] == 60000
     assert wallet["withdrawable_toman"] == 40000
+    counters = db.execute(
+        "SELECT cash_balance_toman,reserved_cash_toman FROM wallet_accounts WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()
+    assert counters == {"cash_balance_toman": 100000, "reserved_cash_toman": 60000}
     assert db.execute(
         "SELECT count(*) AS n FROM withdrawal_requests WHERE user_id=%s AND status='requested'",
         (USER_ID,),
@@ -1422,6 +1432,11 @@ def test_withdrawal_settlement_is_bound_to_one_withdrawal_even_if_idempotency_ke
         "SELECT count(*) AS n FROM withdrawal_requests WHERE id=ANY(%s) AND status='paid'",
         ([first["id"], second["id"]],),
     ).fetchone()["n"] == 2
+    counters = db.execute(
+        "SELECT cash_balance_toman,reserved_cash_toman FROM wallet_accounts WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()
+    assert counters == {"cash_balance_toman": 300000, "reserved_cash_toman": 0}
 
 
 def test_ledger_idempotent_replay_returns_original_entry_after_balance_is_spent(client, db):
