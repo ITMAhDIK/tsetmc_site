@@ -302,6 +302,14 @@ def test_gate_rejects_missing_records_symlinks_directories_and_world_accessible_
         )
 
     target = tmp_path / "target.json"
+    target.write_text("{not-json", encoding="utf-8")
+    target.chmod(0o400)
+    monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(target))
+    with pytest.raises(RuntimeError, match="not readable valid JSON"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
     target.write_text(json.dumps(_valid_evidence()), encoding="utf-8")
     target.chmod(0o400)
     link = tmp_path / "evidence-link.json"
@@ -323,6 +331,20 @@ def test_gate_rejects_missing_records_symlinks_directories_and_world_accessible_
     target.chmod(0o444)
     monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(target))
     with pytest.raises(RuntimeError, match="world-accessible"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
+    target.chmod(0o000)
+    with pytest.raises(RuntimeError, match="owner-readable"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
+    target.chmod(0o400)
+    actual_uid = target.stat().st_uid
+    monkeypatch.setattr("scripts.saas_production_preflight.os.geteuid", lambda: actual_uid + 1)
+    with pytest.raises(RuntimeError, match="owned by the container user"):
         enforce_remote_migration_release_gate(
             "postgresql://migration:secret@db.example.invalid:5432/app", "test"
         )
