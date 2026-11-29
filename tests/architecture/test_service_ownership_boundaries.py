@@ -101,13 +101,16 @@ def test_runtime_saas_role_cannot_write_legacy_service_owned_tables():
     assert '"wallet_ledger_entries"' in runner
     assert '"payment_reconciliation_notes"' in runner
     for table in ("auth_identities", "sessions", "roles", "permissions", "role_permissions",
-                  "user_roles", "user_admin_mfa", "legal_acceptances", "notification_outbox"):
+                  "user_roles", "user_admin_mfa", "legal_acceptances", "notification_outbox",
+                  "notification_outbox_audit"):
         assert f'"{table}"' in runner
     assert '"tickets"' in runner and '"ticket_messages"' in runner
     assert '"crm_interactions"' in runner and '"crm_followups"' in runner
     assert '"analytics_events"' in runner and '"analytics_consents"' in runner
     assert "REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.{} FROM {}" in runner
     assert "GRANT SELECT ON TABLE public.{} TO {}" in runner
+    assert 'saas_notification_outbox_kavenegar_localid_seq' in runner
+    assert "REVOKE ALL ON SEQUENCE public.{} FROM {}" in runner
     assert "REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLES FROM {}" in runner
 
 
