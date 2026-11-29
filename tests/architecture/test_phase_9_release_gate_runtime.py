@@ -72,6 +72,16 @@ def test_direct_remote_migration_invocation_cannot_bypass_missing_release_eviden
     assert "connection refused" not in combined.lower()
 
 
+def test_hostaddr_only_remote_dsn_cannot_hide_behind_libpq_localhost_default(monkeypatch):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    monkeypatch.delenv("SAAS_RELEASE_EVIDENCE_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="SAAS_RELEASE_EVIDENCE_FILE is required"):
+        enforce_remote_migration_release_gate(
+            "hostaddr=203.0.113.10 dbname=app user=migrator", "test"
+        )
+
+
 def test_direct_remote_migration_rejects_invalid_and_expired_evidence(tmp_path: Path):
     from scripts.production_release_guard import enforce_remote_migration_release_gate
 
