@@ -99,6 +99,7 @@ def run(apply:bool,grant_role:str|None):
             enforce_database_connect_isolation(
                 conn, runtime_role=grant_role,
                 peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+                peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
             )
         print(f"Identity schema current ({len(migrations)} migrations)")
         return 0
