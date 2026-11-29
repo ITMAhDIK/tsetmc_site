@@ -19,7 +19,7 @@ from analytics_service.identity import current_user
 from analytics_service.service import (
     DEFAULT_RETENTION_DAYS, AnalyticsRateLimited, get_consent, heatmap, normalize_page_path,
     funnel, overview, purge_expired_events, record_events, retention,
-    top_pages, update_consent, user_event_history, repeated_paths,
+    top_pages, update_consent, user_event_history, repeated_paths, erase_user_analytics_data,
 )
 
 class _RequestBodyTooLarge(Exception):
