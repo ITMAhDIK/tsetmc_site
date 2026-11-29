@@ -36,8 +36,7 @@ def enforce_database_connect_isolation(
 ) -> dict[str, object]:
     """Revoke PUBLIC/peer CONNECT and allow only the owning runtime and approved roles.
 
-    The migration connection must be the database owner or an administrator
-    allowed to change database ACLs. This function is called only by explicit
+    The migration connection must be a non-privileged owner of this service database. This function is called only by explicit
     production migration --apply commands that also grant the runtime role.
     """
     runtime = _validate_role(runtime_role, "runtime role")
@@ -68,6 +67,23 @@ def enforce_database_connect_isolation(
                 "migration connection must be a non-privileged owner of only its service database"
             )
 
+        owner_membership = conn.execute(
+            """WITH RECURSIVE inherited(role_oid) AS (
+                 SELECT oid FROM pg_roles WHERE rolname = current_user
+                 UNION
+                 SELECT am.roleid
+                 FROM pg_auth_members am
+                 JOIN inherited i ON am.member = i.role_oid
+               )
+               SELECT parent.rolname
+               FROM pg_auth_members am
+               JOIN pg_roles parent ON parent.oid = am.roleid
+               WHERE am.member IN (SELECT role_oid FROM inherited)
+               LIMIT 1"""
+        ).fetchone()
+        if owner_membership:
+            raise DatabaseIsolationError("migration owner must not inherit other PostgreSQL roles")
+
         peer_database_owners = conn.execute(
             """SELECT d.datname, r.rolname, r.rolsuper, r.rolcreatedb,
                       r.rolcreaterole, r.rolreplication, r.rolbypassrls,
@@ -78,9 +94,9 @@ def enforce_database_connect_isolation(
             (peer_databases,),
         ).fetchall()
         owner_names = {row["rolname"] for row in peer_database_owners}
-        if migration_owner["rolname"] in owner_names:
+        if owner_names & ({migration_owner["rolname"], runtime} | set(peers) | set(extras)):
             raise DatabaseIsolationError(
-                "migration owner must not own another service database"
+                "migration, runtime and backup roles must not own another service database"
             )
         for owner in peer_database_owners:
             if (
@@ -129,7 +145,7 @@ def enforce_database_connect_isolation(
                 raise DatabaseIsolationError(
                     f"peer/backup role {role_info['rolname']!r} is privileged or owns this database"
                 )
-        for checked_role in [runtime, *sorted(set(peers) & {
+        for checked_role in [runtime, *sorted((set(peers) | owner_names) & {
             row["rolname"] for row in role_security
         }), *extras]:
             memberships = conn.execute(
