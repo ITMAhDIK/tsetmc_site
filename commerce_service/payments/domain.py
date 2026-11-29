@@ -70,3 +70,12 @@ def validate_verified_payment(*, expected_amount_toman: int, verified: VerifiedP
         raise PaymentRejected("verified amount does not match the order")
     if not verified.provider_event_id or not verified.provider_order_id:
         raise PaymentRejected("provider verification response is incomplete")
+
+
+@dataclass(frozen=True)
+class VerifiedRefund:
+    """Server-to-server provider confirmation of a refund's final state."""
+    provider_event_id: str
+    provider_refund_id: str
+    amount_toman: int
+    status: str  # "succeeded" or "failed"
