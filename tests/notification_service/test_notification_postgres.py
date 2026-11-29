@@ -199,3 +199,82 @@ def test_two_workers_claim_distinct_jobs_concurrently():
         assert len(rows) == 2
         assert all(row["status"] == "processing" for row in rows)
         conn.rollback()
+
+ 
+def test_notification_inbox_and_read_receipts_are_owner_scoped():
+    from fastapi import Request, HTTPException
+    from fastapi.testclient import TestClient
+    from notification_service.api import app
+    from notification_service.db import get_conn
+    from notification_service.identity import current_user
+
+    owner_id, other_id = uuid4(), uuid4()
+    owner_notification, other_notification = uuid4(), uuid4()
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """INSERT INTO notifications(id,user_id,template_key,payload,category,in_app_visible)
+               VALUES (%s,%s,'security_alert','{}'::jsonb,'security',TRUE),
+                      (%s,%s,'security_alert','{}'::jsonb,'security',TRUE)""",
+            (owner_notification, owner_id, other_notification, other_id),
+        )
+        conn.commit()
+
+    tokens = {
+        "owner-" + uuid4().hex: {"id": owner_id, "permissions": [], "roles": []},
+        "other-" + uuid4().hex: {"id": other_id, "permissions": [], "roles": []},
+    }
+    owner_token, other_token = list(tokens)
+
+    def database():
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
+            try:
+                yield conn
+            finally:
+                conn.rollback()
+
+    def identity(request: Request):
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        if token not in tokens:
+            raise HTTPException(401, detail="authentication required")
+        return tokens[token]
+
+    previous_db = app.dependency_overrides.get(get_conn)
+    previous_identity = app.dependency_overrides.get(current_user)
+    app.dependency_overrides[get_conn] = database
+    app.dependency_overrides[current_user] = identity
+    try:
+        with TestClient(app) as client:
+            own_inbox = client.get(
+                "/notifications",
+                headers={"Authorization": f"Bearer {owner_token}"},
+            )
+            assert own_inbox.status_code == 200, own_inbox.text
+            assert {row["id"] for row in own_inbox.json()["notifications"]} == {str(owner_notification)}
+
+            foreign_read = client.patch(
+                f"/notifications/{other_notification}/read",
+                headers={"Authorization": f"Bearer {owner_token}"},
+            )
+            assert foreign_read.status_code == 404
+
+            other_inbox = client.get(
+                "/notifications",
+                headers={"Authorization": f"Bearer {other_token}"},
+            )
+            assert other_inbox.status_code == 200, other_inbox.text
+            assert {row["id"] for row in other_inbox.json()["notifications"]} == {str(other_notification)}
+    finally:
+        if previous_db is None:
+            app.dependency_overrides.pop(get_conn, None)
+        else:
+            app.dependency_overrides[get_conn] = previous_db
+        if previous_identity is None:
+            app.dependency_overrides.pop(current_user, None)
+        else:
+            app.dependency_overrides[current_user] = previous_identity
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
+            conn.execute(
+                "DELETE FROM notifications WHERE id = ANY(%s)",
+                ([owner_notification, other_notification],),
+            )
+            conn.commit()
