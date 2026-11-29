@@ -794,13 +794,25 @@ def _request_backup_unlocked(conn, *, actor_id: UUID, kind: str, migration_id: s
     }
 
 
+DEFAULT_BACKUP_LOCK_PATH = "/tmp/tloomberg-saas-backup.lock"
+
+
+def _backup_lock_path(env):
+    """Single source of truth for the backup/retention lock path.
+
+    Production sets SAAS_BACKUP_LOCK_PATH to the persistent backup volume; the /tmp
+    default is only a development fallback (containers run read-only with a private tmpfs).
+    """
+    from pathlib import Path
+    return Path(env.get("SAAS_BACKUP_LOCK_PATH", DEFAULT_BACKUP_LOCK_PATH))
+
+
 def request_backup(conn, *, actor_id: UUID, kind: str, migration_id: str | None = None):
     """Serialize full dump/upload/retention operations across API workers."""
     import fcntl
     import os
-    from pathlib import Path
 
-    lock_path = Path(os.getenv("SAAS_BACKUP_LOCK_PATH", "/tmp/tloomberg-saas-backup.lock"))
+    lock_path = _backup_lock_path(os.environ)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+") as lock:
         try:
@@ -871,7 +883,7 @@ def delete_migration_backup(conn, *, actor_id: UUID, migration_id: str, confirme
     remote_dir = f"{remote_root}/migration/{migration_id}"
 
     # Serialize deletion against every backup operation using the shared lock.
-    lock_path = Path(env.get("SAAS_BACKUP_LOCK_PATH", "/tmp/tloomberg-saas-backup.lock"))
+    lock_path = _backup_lock_path(env)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     import fcntl
     with lock_path.open("a+") as lock:
