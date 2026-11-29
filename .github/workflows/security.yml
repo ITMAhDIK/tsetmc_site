@@ -360,6 +360,7 @@ jobs:
           SAAS_EXPECTED_DATABASE_NAME: tloomberg_saas
           SAAS_APP_DATABASE_ROLE: saas_runtime
           SAAS_BACKUP_DATABASE_URL: postgresql://saas_backup@db.internal:5432/tloomberg_saas?sslmode=verify-full
+          SAAS_BACKUP_DATABASE_ROLE: saas_backup
           SAAS_EXPECTED_DB_NAME: tloomberg_saas
           SAAS_BACKUP_AGE_RECIPIENT: age1ci-placeholder-public-recipient
           SAAS_BACKUP_REMOTE: ci-backup:tloomberg-saas
