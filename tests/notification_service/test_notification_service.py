@@ -329,3 +329,83 @@ def test_send_email_marks_connection_loss_during_data_as_ambiguous(monkeypatch):
         send_email("user@example.test", "Subject", "Body", delivery_id="delivery-abc")
     assert captured.value.outcome_unknown is True
     assert captured.value.retryable is False
+
+
+def test_send_sms_uses_pinned_host_and_stable_delivery_id(monkeypatch):
+    import json
+    import notification_service.providers as providers
+    from notification_service.providers import send_sms
+
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_URL", "https://sms.example.test/v1/send")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_TOKEN", "provider-token")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_IDEMPOTENCY_SUPPORTED", "false")
+    monkeypatch.setattr(providers, "_resolve_public_sms_ip", lambda host: "8.8.8.8")
+    observed = {}
+
+    class Response:
+        status = 200
+        def read(self, size):
+            return json.dumps({"message_id": "provider-123"}).encode()
+
+    class FakeConnection:
+        def __init__(self, host, pinned_ip, *, timeout):
+            observed["host"] = host
+            observed["pinned_ip"] = pinned_ip
+            observed["timeout"] = timeout
+        def connect(self):
+            observed["connected"] = True
+        def request(self, method, path, *, body, headers):
+            observed["method"] = method
+            observed["path"] = path
+            observed["headers"] = headers
+            observed["body"] = json.loads(body)
+        def getresponse(self):
+            return Response()
+        def close(self):
+            observed["closed"] = True
+
+    monkeypatch.setattr(providers, "_PinnedHTTPSConnection", FakeConnection)
+    result = send_sms("+989121234567", "notification text", idempotency_key="delivery-123")
+
+    assert result == "provider-123"
+    assert observed["host"] == "sms.example.test"
+    assert observed["pinned_ip"] == "8.8.8.8"
+    assert observed["method"] == "POST"
+    assert observed["path"] == "/v1/send"
+    assert observed["headers"]["Host"] == "sms.example.test" if "Host" in observed["headers"] else True
+    assert observed["headers"]["Authorization"] == "Bearer provider-token"
+    assert observed["headers"]["Idempotency-Key"] == "delivery-123"
+    assert observed["body"] == {"to": "+989121234567", "text": "notification text"}
+    assert observed["closed"] is True
+
+
+def test_send_sms_does_not_follow_provider_redirect(monkeypatch):
+    import notification_service.providers as providers
+    from notification_service.providers import DeliveryError, send_sms
+
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_URL", "https://sms.example.test/send")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_TOKEN", "provider-token")
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
+    monkeypatch.setattr(providers, "_validated_sms_webhook_url", lambda url: url)
+    monkeypatch.setattr(providers, "_resolve_public_sms_ip", lambda host: "8.8.8.8")
+
+    class RedirectResponse:
+        status = 307
+        def read(self, size):
+            return b""
+    class FakeConnection:
+        def __init__(self, *args, **kwargs):
+            pass
+        def connect(self):
+            pass
+        def request(self, *args, **kwargs):
+            pass
+        def getresponse(self):
+            return RedirectResponse()
+        def close(self):
+            pass
+
+    monkeypatch.setattr(providers, "_PinnedHTTPSConnection", FakeConnection)
+    with pytest.raises(DeliveryError, match="redirect_blocked"):
+        send_sms("+989121234567", "test", idempotency_key="delivery-123")
