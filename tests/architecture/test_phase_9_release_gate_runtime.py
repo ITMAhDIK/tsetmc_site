@@ -452,3 +452,40 @@ def test_libpq_service_file_indirection_cannot_hide_remote_migration_host(monkey
         enforce_remote_migration_release_gate(
             "service=production_migration", "test",
         )
+
+
+
+def test_production_launch_stays_blocked_without_real_external_security_evidence():
+    from scripts.saas_production_preflight import (
+        REQUIRED_GATES,
+        ReleaseGateError,
+        validate_evidence,
+    )
+
+    required_external_security = (
+        "public_dns_and_tls",
+        "production_secrets_and_rotation",
+        "hosting_firewall_and_network",
+        "web_application_firewall_and_origin_lockdown",
+        "independent_penetration_test",
+    )
+    assert set(required_external_security) <= set(REQUIRED_GATES)
+
+    document = _valid_evidence()
+    for gate in required_external_security:
+        document["gates"][gate]["status"] = "blocked"
+
+    with pytest.raises(ReleaseGateError) as captured:
+        validate_evidence(document)
+    message = str(captured.value)
+    for gate in required_external_security:
+        assert gate in message
+
+
+def test_checked_in_production_evidence_template_is_fail_closed():
+    template_path = ROOT / "docs/saas/PRODUCTION_RELEASE_EVIDENCE_TEMPLATE.json"
+    document = json.loads(template_path.read_text(encoding="utf-8"))
+    from scripts.saas_production_preflight import REQUIRED_GATES
+
+    assert set(document["gates"]) == set(REQUIRED_GATES)
+    assert all(document["gates"][name]["status"] == "blocked" for name in REQUIRED_GATES)
