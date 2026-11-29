@@ -138,6 +138,12 @@ def test_support_ticket_and_internal_note_are_isolated_by_user_and_role(client):
         for row in staff_detail.json()["messages"]
     )
 
+    customer_staff_access = client.get(
+        f"/support/manage/tickets/{ticket_id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert customer_staff_access.status_code == 403
+
     denied_staff = client.get(
         f"/support/manage/tickets/{ticket_id}",
         headers={"Authorization": f"Bearer {no_mfa_staff_token}"},
