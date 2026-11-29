@@ -82,3 +82,88 @@ def test_sms_delivery_persists_keyed_destination_hash(monkeypatch):
         assert row["provider_message_id"]=="provider-message-001"
         assert row["attempts"]==1
         conn.rollback()
+
+ 
+def test_provider_retry_backoff_then_success_is_recorded_once(monkeypatch):
+    import notification_service.service as service
+    from notification_service.providers import DeliveryError
+    from notification_service.service import enqueue, claim, deliver_one
+
+    user = uuid4()
+    key = "retry-integration-" + uuid4().hex
+    monkeypatch.setattr(service, "verified_contact", lambda _user: {
+        "email": "verified@example.test", "email_verified": True
+    })
+    calls = {"count": 0}
+
+    def flaky_provider(destination, subject, body, html_body):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise DeliveryError("provider_temporary_failure", True)
+        return None
+
+    monkeypatch.setattr(service, "send_email", flaky_provider)
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        enqueue(conn, [user], "welcome", {"name": "Test"}, ["email"], key)
+        first = claim(conn, 10)[0]
+        deliver_one(conn, first)
+        retry = conn.execute(
+            "SELECT status,attempts,last_error_code,next_attempt_at FROM notification_deliveries WHERE id=%s",
+            (first["id"],),
+        ).fetchone()
+        assert retry["status"] == "retry"
+        assert retry["attempts"] == 1
+        assert retry["last_error_code"] == "provider_temporary_failure"
+        conn.execute(
+            "UPDATE notification_deliveries SET next_attempt_at=now()-interval '1 second' WHERE id=%s",
+            (first["id"],),
+        )
+        second = claim(conn, 10)[0]
+        assert second["id"] == first["id"]
+        assert second["lock_token"] != first["lock_token"]
+        deliver_one(conn, second)
+        sent = conn.execute(
+            "SELECT status,attempts,sent_at FROM notification_deliveries WHERE id=%s",
+            (first["id"],),
+        ).fetchone()
+        assert sent["status"] == "sent"
+        assert sent["attempts"] == 2
+        assert sent["sent_at"] is not None
+        assert calls["count"] == 2
+        conn.rollback()
+
+
+def test_expired_lease_rejects_stale_worker_completion():
+    from notification_service.service import enqueue, claim, deliver_one
+
+    user = uuid4()
+    key = "lease-integration-" + uuid4().hex
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        result = enqueue(conn, [user], "welcome", {}, ["in_app"], key)
+        notification_id = result["notification_ids"][0]
+        stale_job = claim(conn, 1)[0]
+        conn.execute(
+            "UPDATE notification_deliveries SET locked_at=now()-interval '6 minutes' WHERE id=%s",
+            (stale_job["id"],),
+        )
+        fresh_job = claim(conn, 1)[0]
+        assert fresh_job["id"] == stale_job["id"]
+        assert fresh_job["lock_token"] != stale_job["lock_token"]
+
+        deliver_one(conn, stale_job)
+        still_processing = conn.execute(
+            "SELECT status,lock_token,attempts FROM notification_deliveries WHERE id=%s",
+            (stale_job["id"],),
+        ).fetchone()
+        assert still_processing["status"] == "processing"
+        assert still_processing["lock_token"] == fresh_job["lock_token"]
+        assert still_processing["attempts"] == 0
+
+        deliver_one(conn, fresh_job)
+        completed = conn.execute(
+            "SELECT status,attempts FROM notification_deliveries WHERE id=%s",
+            (stale_job["id"],),
+        ).fetchone()
+        assert completed["status"] == "sent"
+        assert completed["attempts"] == 1
+        conn.rollback()
