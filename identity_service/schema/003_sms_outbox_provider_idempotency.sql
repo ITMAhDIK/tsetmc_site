@@ -18,6 +18,9 @@ ALTER TABLE notification_outbox
 ALTER TABLE notification_outbox
     ALTER COLUMN kavenegar_local_id SET NOT NULL;
 
+ALTER SEQUENCE identity_notification_outbox_kavenegar_localid_seq
+    OWNED BY notification_outbox.kavenegar_local_id;
+
 DO $$
 BEGIN
     IF NOT EXISTS (
