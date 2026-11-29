@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from scripts.saas_production_preflight import REQUIRED_GATES
@@ -129,3 +130,45 @@ def test_each_production_api_and_public_edge_is_transitively_blocked_by_release_
     for api in api_migrations:
         assert f"{api}:" in edge, f"public edge must wait for {api}"
     assert edge.count("condition: service_healthy") >= len(api_migrations)
+
+
+
+def test_every_production_compose_service_has_a_dependency_path_to_the_release_gate():
+    compose = (ROOT / "docker-compose.saas.production.yml").read_text(encoding="utf-8")
+    services_section = compose.split("services:", 1)[1].split("\nvolumes:", 1)[0]
+    services = re.findall(r"^  ([a-z0-9_-]+):$", services_section, flags=re.MULTILINE)
+
+    def dependencies(service: str) -> set[str]:
+        block = _service_block(compose, service)
+        result: set[str] = set()
+        in_dependencies = False
+        for line in block.splitlines():
+            if line == "    depends_on:":
+                in_dependencies = True
+                continue
+            if in_dependencies and line.startswith("    ") and not line.startswith("      "):
+                break
+            if in_dependencies and line.startswith("      ") and line.endswith(":"):
+                result.add(line.strip()[:-1])
+        return result
+
+    def reaches_gate(service: str, seen: set[str] | None = None) -> bool:
+        if service == "saas-release-gate":
+            return True
+        visited = seen or set()
+        if service in visited:
+            return False
+        visited.add(service)
+        return any(
+            dependency == "saas-release-gate" or reaches_gate(dependency, visited)
+            for dependency in dependencies(service)
+        )
+
+    assert "saas-release-gate" in services
+    assert len(services) >= 15
+    for service in services:
+        if service == "saas-release-gate":
+            continue
+        assert reaches_gate(service), (
+            f"production service {service} can start without a successful release gate"
+        )
