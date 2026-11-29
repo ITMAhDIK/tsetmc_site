@@ -82,7 +82,8 @@ def enforce_database_connect_isolation(
             if (
                 role_info["rolsuper"] or role_info["rolcreatedb"]
                 or role_info["rolcreaterole"] or role_info["rolreplication"]
-                or role_info["rolbypassrls"] or role_info["owns_database"]
+                or role_info["rolbypassrls"] or not role_info["rolcanlogin"]
+                or role_info["owns_database"]
             ):
                 raise DatabaseIsolationError(
                     f"peer/backup role {role_info['rolname']!r} is privileged or owns this database"
