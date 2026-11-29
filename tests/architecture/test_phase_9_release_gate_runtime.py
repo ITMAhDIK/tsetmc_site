@@ -310,6 +310,7 @@ def test_gate_rejects_missing_records_symlinks_directories_and_world_accessible_
             "postgresql://migration:secret@db.example.invalid:5432/app", "test"
         )
 
+    target.chmod(0o600)
     target.write_text(json.dumps(_valid_evidence()), encoding="utf-8")
     target.chmod(0o400)
     link = tmp_path / "evidence-link.json"
