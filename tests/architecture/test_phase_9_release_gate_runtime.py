@@ -431,6 +431,12 @@ def test_local_migration_requires_an_explicit_nonproduction_environment(monkeypa
         )
 
     monkeypatch.setenv("APP_ENV", "development")
+    with pytest.raises(RuntimeError, match="MIGRATION_ALLOW_LOCAL_DATABASE=true"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@127.0.0.1:5432/disposable", "test",
+        )
+
+    monkeypatch.setenv("MIGRATION_ALLOW_LOCAL_DATABASE", "true")
     enforce_remote_migration_release_gate(
         "postgresql://migration:secret@127.0.0.1:5432/disposable", "test",
     )
