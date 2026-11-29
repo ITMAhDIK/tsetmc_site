@@ -1425,6 +1425,17 @@ def test_withdrawal_settlement_is_bound_to_one_withdrawal_even_if_idempotency_ke
         idempotency_key="withdrawal-settlement-shared-key",
     )
     assert settled["status"] == "paid"
+    assert settled["already_processed"] is False
+
+    exact_replay = settle_withdrawal(
+        db, withdrawal_id=first["id"], reviewer_id=USER_ID,
+        idempotency_key="withdrawal-settlement-shared-key",
+    )
+    assert exact_replay == {
+        "withdrawal_id": first["id"],
+        "status": "paid",
+        "already_processed": True,
+    }
 
     # A key already used for another withdrawal cannot make this withdrawal
     # appear paid or attach the first withdrawal's debit to the second.
@@ -1442,6 +1453,7 @@ def test_withdrawal_settlement_is_bound_to_one_withdrawal_even_if_idempotency_ke
         idempotency_key="withdrawal-settlement-second-key",
     )
     assert settled_second["status"] == "paid"
+    assert settled_second["already_processed"] is False
     assert db.execute(
         """SELECT count(*) AS n FROM wallet_ledger_entries
            WHERE entry_type='withdrawal_debit' AND reference_type='withdrawal'""",
