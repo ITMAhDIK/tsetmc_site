@@ -23,6 +23,14 @@ The SaaS product is not a single database/application with modules. The runtime 
 
 Market Data, Ownership, Portfolio and Screener remain independently owned Market services and their stores. SaaS services do not share the Market database. Caddy routes public requests; it does not host domain logic. Identity/Commerce/CRM/Analytics/Notification each retain their own migrations and runtime DB credentials.
 
+### PostgreSQL cross-service database isolation
+
+- Production migration commands now enforce database-level ACL isolation on every service-owned database: revoke `CONNECT` from `PUBLIC`, revoke it from the other five known service runtime roles when those roles exist on the same PostgreSQL cluster, and grant it only to the owning service runtime role.
+- Runtime roles are rejected if they are superuser, database owner, have `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`. Migration-owner credentials remain separate and are not passed to API containers.
+- SaaS backup is the only additional explicitly allowed connection role on the SaaS database. Provision `SAAS_BACKUP_DATABASE_ROLE` to match the username in `SAAS_BACKUP_DATABASE_URL`; the migration verifies that role exists before granting it CONNECT. Its table privileges remain read-only and separately provisioned.
+- Production migration containers receive peer runtime role names only (not peer passwords) so they can revoke stale explicit CONNECT grants as well as PUBLIC access. The Analytics legacy import source/target DSNs remain confined to the Analytics migration container and are not exposed to Analytics API/worker processes.
+- A live PostgreSQL integration test creates two databases and three independent login roles on the same cluster, deliberately grants cross-database CONNECT, applies the isolation guard, and proves that only each database's owning runtime role can connect. It also proves PUBLIC/outsider connections fail. This is an automated disposable-cluster proof; production DB ACLs still require environment-side verification before release.
+
 Historical tables for service-owned domains may remain in the old SaaS schema for cutover/retention, but the SaaS runtime role receives read-only access to those tables. Active domain writes and authoritative reads go to the owning service APIs.
 
 ## Code and CI safeguards added
