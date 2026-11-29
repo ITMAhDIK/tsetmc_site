@@ -103,7 +103,11 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION guard_commerce_wallet_ledger_insert()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
 DECLARE
   cash_balance BIGINT;
   gift_balance BIGINT;
@@ -160,7 +164,11 @@ CREATE TRIGGER trg_commerce_wallet_ledger_balance
 -- Withdrawal reservations are part of the same serialized wallet row. The
 -- database, not the request handler, prevents concurrent over-reservation.
 CREATE OR REPLACE FUNCTION guard_commerce_withdrawal_reservation()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
 DECLARE
   cash_balance BIGINT;
   reserved_cash BIGINT;
