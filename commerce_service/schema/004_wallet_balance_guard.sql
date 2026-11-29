@@ -2,6 +2,7 @@
 -- Materialize their zeroed account rows before checking and backfilling balances.
 INSERT INTO wallet_accounts(user_id)
 SELECT DISTINCT user_id FROM withdrawal_requests
+WHERE true
 ON CONFLICT (user_id) DO NOTHING;
 
 -- Refuse to install the guard over already-invalid financial state. Such
