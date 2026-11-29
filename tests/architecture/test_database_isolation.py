@@ -117,6 +117,17 @@ def test_real_postgres_blocks_peer_and_public_database_connections():
         for database in (db_a, db_b):
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
             created_databases.append(database)
+        # Seed explicit peer grants as well as PostgreSQL's default PUBLIC CONNECT.
+        admin.execute(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                sql.Identifier(db_a), sql.Identifier(role_b)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                sql.Identifier(db_b), sql.Identifier(role_a)
+            )
+        )
 
     try:
         with psycopg.connect(make_conninfo(admin_url, dbname=db_a), autocommit=True) as conn_a:
