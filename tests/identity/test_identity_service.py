@@ -480,3 +480,148 @@ def test_superadmin_directory_rejects_non_superadmin_even_with_users_read_and_mf
 
     response = client.get("/internal/admin/users", headers=headers)
     assert response.status_code == 403
+
+
+
+def test_superadmin_direct_api_security_matrix_covers_rbac_mfa_and_session_binding(client,db):
+    """Every Identity-owned Super Admin API must independently enforce service auth,
+    a live actor session, the Super Admin role, the endpoint permission and recent
+    MFA bound to that exact session.
+    """
+    from saas_core.auth.mfa import totp_code
+    from saas_core.auth.service import hash_session_token
+
+    service_token = "identity-test-service-token-" + "x" * 24
+    service_headers = {"X-Identity-Service-Token": service_token}
+
+    root_id, root_token = create_user(db, "identity_matrix_root")
+    target_id, _ = create_user(db, "identity_matrix_target")
+    nonroot_id, nonroot_token = create_user(db, "identity_matrix_admin")
+    required = ("superadmin.console.access", "users.read", "users.manage",
+                "roles.manage", "audit.read")
+
+    # Build an intentionally over-privileged ordinary admin. The explicit
+    # superadmin role check must still prevent direct API access.
+    db.execute("DELETE FROM user_roles WHERE user_id IN (%s,%s)", (root_id, nonroot_id))
+    db.execute(
+        "INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='superadmin'",
+        (root_id,),
+    )
+    db.execute(
+        "INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='admin'",
+        (nonroot_id,),
+    )
+    for permission in required:
+        db.execute(
+            """INSERT INTO role_permissions(role_id,permission_id)
+               SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
+               WHERE r.code='admin' AND p.code=%s ON CONFLICT DO NOTHING""",
+            (permission,),
+        )
+    # Even a fully permissioned non-superadmin with an enabled MFA device and
+    # a fresh MFA timestamp must not cross the role boundary.
+    encrypted = __import__("identity_service.api", fromlist=["_mfa_cipher"])._mfa_cipher().encrypt(
+        b"JBSWY3DPEHPK3PXP"
+    ).decode("ascii")
+    db.execute(
+        """INSERT INTO user_admin_mfa(user_id,encrypted_secret,enabled_at,last_verified_counter)
+           VALUES (%s,%s,now(),100)""",
+        (nonroot_id, encrypted),
+    )
+    db.execute(
+        "UPDATE sessions SET mfa_verified_at=now() WHERE token_hash=%s",
+        (hash_session_token(nonroot_token),),
+    )
+    db.commit()
+
+    base = [
+        ("GET", "/internal/admin/users", None),
+        ("GET", f"/internal/admin/users/{target_id}", None),
+        ("GET", "/internal/admin/roles", None),
+        ("GET", "/internal/admin/audit-logs", None),
+        ("POST", f"/internal/users/{target_id}/status",
+         {"status": "suspended", "reason": "security matrix test"}),
+        ("PUT", f"/internal/users/{target_id}/roles/support", {"grant": True}),
+    ]
+
+    def call(method, path, token=None, *, service=True, payload=None):
+        headers = dict(service_headers) if service else {}
+        if token:
+            headers["X-Identity-User-Token"] = token
+        return client.request(method, path, headers=headers, json=payload)
+
+    # A private endpoint is never public, even when a valid user session is
+    # supplied without the independent service credential.
+    for method, path, payload in base:
+        assert call(method, path, root_token, service=False, payload=payload).status_code == 401
+        assert call(method, path, None, service=True, payload=payload).status_code == 401
+
+    # An ordinary admin with every relevant permission and fresh MFA still
+    # cannot call any Super Admin endpoint directly.
+    for method, path, payload in base:
+        denied = call(method, path, nonroot_token, payload=payload)
+        assert denied.status_code == 403, (method, path, denied.text)
+
+    # Correct role and service authentication are still insufficient before
+    # the current browser session completes TOTP verification.
+    for method, path, payload in base:
+        denied = call(method, path, root_token, payload=payload)
+        assert denied.status_code == 403, (method, path, denied.text)
+
+    # Enroll and verify MFA through the actual private Identity HTTP endpoints.
+    root_headers = {
+        **service_headers,
+        "X-Identity-User-Token": root_token,
+    }
+    setup = client.post("/internal/mfa/setup", headers=root_headers)
+    assert setup.status_code == 200, setup.text
+    confirmed = client.post(
+        "/internal/mfa/confirm",
+        headers=root_headers,
+        json={"code": totp_code(setup.json()["secret"])},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    # A second session for the same Super Admin must not inherit the first
+    # session's MFA proof.
+    second_token = "session-" + uuid4().hex
+    db.execute(
+        "INSERT INTO sessions(user_id,token_hash,expires_at) VALUES (%s,%s,now()+interval '1 day')",
+        (root_id, hash_session_token(second_token)),
+    )
+    db.commit()
+    sibling = call("GET", "/internal/admin/users", second_token)
+    assert sibling.status_code == 403, sibling.text
+
+    # Once this exact session has verified MFA, direct API calls are authorized
+    # only for the explicit permission assigned to the Super Admin role.
+    for method, path, payload in base[:4]:
+        allowed = call(method, path, root_token)
+        assert allowed.status_code == 200, (method, path, allowed.text)
+
+    status_change = call(
+        "POST", f"/internal/users/{target_id}/status", root_token,
+        payload={"status": "suspended", "reason": "security matrix test"},
+    )
+    assert status_change.status_code == 200, status_change.text
+    assert db.execute(
+        "SELECT status FROM users WHERE id=%s", (target_id,)
+    ).fetchone()["status"] == "suspended"
+
+    role_change = call(
+        "PUT", f"/internal/users/{target_id}/roles/support", root_token,
+        payload={"grant": True},
+    )
+    assert role_change.status_code == 200, role_change.text
+    assert db.execute(
+        """SELECT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+           WHERE ur.user_id=%s AND r.code='support') AS granted""",
+        (target_id,),
+    ).fetchone()["granted"] is True
+
+    # Logout revokes the authoritative Identity session. Possession of the
+    # old bearer token plus the service token must no longer authorize requests.
+    logged_out = client.post("/auth/logout", headers={"Authorization": f"Bearer {root_token}"})
+    assert logged_out.status_code == 200, logged_out.text
+    revoked = call("GET", "/internal/admin/users", root_token)
+    assert revoked.status_code == 401, revoked.text
