@@ -326,11 +326,19 @@ def request_payment_refund(
         create_refund_request, mark_refund_submitted,
     )
     try:
-        refund = create_refund_request(
-            conn, order_id=order_id, requested_by=user["id"],
-            amount_toman=body.amount_toman, idempotency_key=idempotency_key,
-            reason=body.reason,
-        )
+        # Commit the refund request and its audit record before the provider
+        # network call. A timeout must not erase evidence that an operator
+        # initiated the refund.
+        with conn.transaction():
+            refund = create_refund_request(
+                conn, order_id=order_id, requested_by=user["id"],
+                amount_toman=body.amount_toman, idempotency_key=idempotency_key,
+                reason=body.reason,
+            )
+            if not refund["already_processed"]:
+                _audit(conn, user["id"], "commerce.payment.refund.request",
+                       "payment_refund", refund["id"],
+                       {"order_id": order_id, "amount_toman": refund["amount_toman"]})
     except LookupError as exc:
         raise HTTPException(404, detail=str(exc)) from None
     except ValueError as exc:
@@ -360,8 +368,6 @@ def request_payment_refund(
         # requested record so an idempotent retry can safely query/submit it.
         raise HTTPException(502, detail="provider refund outcome is unknown; reconcile before retrying") from exc
 
-    _audit(conn, user["id"], "commerce.payment.refund.request", "payment_refund",
-           refund["id"], {"order_id": order_id, "amount_toman": refund["amount_toman"]})
     return {"refund": {**refund, **submitted, "provider_refund_id": provider_refund_id},
             "already_processed": False}
 
