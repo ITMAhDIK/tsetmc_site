@@ -119,12 +119,16 @@ jobs:
           SAAS_METRICS_TOKEN: ci-placeholder-metrics-token-with-more-than-32-chars
           SAAS_METRICS_TOKEN_FILE: /tmp/saas_metrics_token
           PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+          SAAS_RELEASE_EVIDENCE_FILE: /tmp/saas-release-evidence.json
           MARKET_API_IMAGE: tloomberg-market-api:ci
           MARKET_DATA_API_IMAGE: tloomberg-market-data:ci
           OWNERSHIP_API_IMAGE: tloomberg-ownership:ci
           PORTFOLIO_API_IMAGE: tloomberg-portfolio:ci
           SCREENER_API_IMAGE: tloomberg-screener:ci
         run: |
+          printf '{"fixture":"ci-only"}\n' > /tmp/saas-release-evidence.json
+          chown 10001:10001 /tmp/saas-release-evidence.json
+          chmod 0440 /tmp/saas-release-evidence.json
           cp .env.saas.example .env.saas
           docker compose --env-file .env.saas -f docker-compose.saas.yml config --quiet
           docker compose -f docker-compose.saas.production.yml config --quiet
