@@ -72,6 +72,17 @@ def test_direct_remote_migration_invocation_cannot_bypass_missing_release_eviden
     assert "connection refused" not in combined.lower()
 
 
+def test_production_mode_requires_evidence_even_when_migration_database_is_local(monkeypatch):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("SAAS_RELEASE_EVIDENCE_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="SAAS_RELEASE_EVIDENCE_FILE is required"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@127.0.0.1:5432/app", "test"
+        )
+
+
 def test_hostaddr_only_remote_dsn_cannot_hide_behind_libpq_localhost_default(monkeypatch):
     from scripts.production_release_guard import enforce_remote_migration_release_gate
 
