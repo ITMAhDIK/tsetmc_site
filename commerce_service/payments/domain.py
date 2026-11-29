@@ -55,8 +55,18 @@ class PaymentGateway(Protocol):
     def verify(self, *, provider_order_id: str, callback_data: dict) -> VerifiedPayment:
         """Verify payment server-to-server; never trust browser callback fields."""
 
+    def reconcile_payment(
+        self, *, provider_order_id: str | None, idempotency_key: str,
+    ) -> VerifiedPayment:
+        """Query the provider by order reference or stable initiation key."""
+
     def refund(self, *, provider_order_id: str, amount_toman: int, idempotency_key: str) -> str:
-        """Request a provider refund and return its refund reference."""
+        """Request an idempotent provider refund and return its refund reference."""
+
+    def verify_refund(
+        self, *, provider_order_id: str, provider_refund_id: str,
+    ) -> "VerifiedRefund":
+        """Query the provider server-to-server for a final refund result."""
 
 def validate_order_amount(amount_toman: int) -> None:
     if isinstance(amount_toman, bool) or not isinstance(amount_toman, int) or amount_toman <= 0:
