@@ -81,7 +81,7 @@ def deliver_one(conn,job):
   else:
    dest=contact.get("phone_e164") if contact.get("phone_verified") else None
    if not dest: raise DeliveryError("verified_phone_unavailable",False)
-   msg=send_sms(dest,body); dh=_hash(dest)
+   msg=send_sms(dest,body); dh=_destination_hash(dest)
   conn.execute("UPDATE notification_deliveries SET status='sent',sent_at=now(),attempts=attempts+1,locked_at=NULL,lock_token=NULL,destination_hash=%s,provider_message_id=%s,last_error_code=NULL WHERE id=%s AND lock_token=%s",(dh,msg,row["id"],row["lock_token"]))
  except DeliveryError as e:
   attempts=row["attempts"]+1; status="retry" if e.retryable and attempts<row["max_attempts"] else "dead"
