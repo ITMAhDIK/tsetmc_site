@@ -131,7 +131,11 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION apply_commerce_wallet_ledger_insert()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
 BEGIN
   UPDATE wallet_accounts
      SET cash_balance_toman = cash_balance_toman
@@ -202,7 +206,11 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION apply_commerce_withdrawal_reservation()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
 DECLARE
   old_reserved BIGINT := 0;
   new_reserved BIGINT := 0;
