@@ -320,3 +320,12 @@ def test_saas_and_identity_outbox_migrations_add_localid_and_uncertain_state():
         assert "lock_token UUID" in sql
         assert "notification_outbox_audit" in sql
         assert "sms.delivery.explicit_replay" in sql
+
+
+def test_production_kavenegar_worker_uses_one_delivery_per_lease():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "saas_core/notifications.py").read_text(encoding="utf-8")
+    worker = source.split("def run_sms_worker()", 1)[1]
+    assert "batch_size=1" in worker
