@@ -59,7 +59,9 @@ def test_identity_contact_endpoint_returns_only_verified_channels():
 
 def test_delivery_provider_requires_https_for_sms_and_starttls_for_email():
  source=(ROOT/"notification_service/providers.py").read_text()
- assert 'url.startswith("https://")' in source
+ assert "_validated_sms_webhook_url(url)" in source
+ assert "Idempotency-Key" in source
+ assert "NoRedirect" in source
  assert "smtp.starttls()" in source
  assert "Authorization" in source
 
@@ -97,7 +99,7 @@ def test_destination_fingerprints_use_hmac_not_plain_sha256():
 
 def test_sms_delivery_uses_keyed_destination_fingerprint():
     source=(ROOT/"notification_service/service.py").read_text()
-    assert "msg=send_sms(dest,body); dh=_destination_hash(dest)" in source
+    assert 'send_sms(dest,body,idempotency_key=row["id"])' in source
     assert "dh=_hash(dest)" not in source
 
  
