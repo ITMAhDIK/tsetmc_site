@@ -54,7 +54,7 @@ def test_direct_remote_migration_invocation_cannot_bypass_missing_release_eviden
 ):
     env = os.environ.copy()
     env.pop("SAAS_RELEASE_EVIDENCE_FILE", None)
-    env[url_var] = f"postgresql://migration:secret@db.example.invalid:5432/{db_name}"
+    env[url_var] = f"postgresql://migration:secret@db.example.invalid:5432/{db_name}?sslmode=verify-full"
     env[name_var] = db_name
     result = subprocess.run(
         [os.sys.executable, script, "--apply"],
