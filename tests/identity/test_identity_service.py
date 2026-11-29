@@ -17,7 +17,7 @@ def verify_identity_db():
         if name!=EXPECTED: pytest.fail("Identity tests refuse a non-disposable or unexpected database")
         missing=conn.execute("""SELECT count(*) AS n FROM unnest(%s::text[]) t(name)
                                WHERE to_regclass('public.'||t.name) IS NULL""",
-                             (["users","sessions","roles","permissions","user_roles","legal_acceptances","notification_outbox"],)).fetchone()["n"]
+                             (["users","sessions","roles","permissions","user_roles","legal_acceptances","notification_outbox","notification_outbox_audit"],)).fetchone()["n"]
         if missing: pytest.fail("Identity migrations are incomplete")
 
 @pytest.fixture()
