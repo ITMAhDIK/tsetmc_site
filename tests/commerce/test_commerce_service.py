@@ -578,7 +578,17 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
     ).fetchone()
     assert attempt == {"status": "failed", "failure_code": "TimeoutError"}
 
-    # The same ambiguous outcome must block a second gateway initiation too.
+    # A retry cannot silently switch providers while the first provider's
+    # outcome is unknown; it must reuse the same provider-scoped attempt key.
+    switched_provider = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "digipay"},
+    )
+    assert switched_provider.status_code == 409
+    assert len(gateway.idempotency_keys) == 1
+
+    # Repeating the same provider retries the same attempt with the same key.
     retry_checkout = client.post(
         f"/payments/orders/{order_id}/checkout",
         headers=auth_headers(),
