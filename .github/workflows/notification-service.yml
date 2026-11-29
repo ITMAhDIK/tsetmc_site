@@ -143,10 +143,15 @@ jobs:
           PORTFOLIO_API_IMAGE: tloomberg-portfolio:ci
           SCREENER_API_IMAGE: tloomberg-screener:ci
         run: |
-          mkdir -p /tmp/saas-alerting-config
+          mkdir -p /tmp/saas-alerting-config /tmp/tloomberg-saas-backups
+          chmod 0750 /tmp/saas-alerting-config
           printf 'ci-only-webhook-token' > /tmp/saas-alert-webhook-token
           printf 'ci-only-metrics-token' > /tmp/saas_metrics_token
+          printf 'ci-only-pgpass' > /tmp/saas-backup.pgpass
+          printf 'ci-only-rclone-config' > /tmp/rclone.conf
           chmod 0440 /tmp/saas-alert-webhook-token /tmp/saas_metrics_token
+          chmod 0600 /tmp/saas-backup.pgpass /tmp/rclone.conf
+          chmod 0700 /tmp/tloomberg-saas-backups
           printf '{"fixture":"ci-only"}\n' > /tmp/saas-release-evidence.json
           chmod 0440 /tmp/saas-release-evidence.json
           cp .env.saas.example .env.saas
