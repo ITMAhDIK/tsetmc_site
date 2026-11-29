@@ -62,34 +62,54 @@ def get_order_for_user(conn, *, order_id: UUID, user_id: UUID):
         return cur.fetchone()
 
 def create_payment_attempt(conn, *, order_id: UUID, provider: str):
+    """Create one attempt, or safely resume an unknown request with the same key."""
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
-                """SELECT id,amount_toman,status,expires_at FROM payment_orders
-                   WHERE id=%s FOR UPDATE""", (order_id,)
+                """SELECT id,amount_toman,status,expires_at
+                   FROM payment_orders WHERE id=%s FOR UPDATE""",
+                (order_id,),
             )
             order = cur.fetchone()
             if not order:
                 raise LookupError("order not found")
-            if order["status"] not in {"created","pending"}:
+            if order["status"] not in {"created", "pending"}:
                 raise ValueError("order is not payable")
             if order["expires_at"] and order["expires_at"] <= datetime.now(timezone.utc):
                 raise ValueError("order has expired")
+
             cur.execute(
-                """SELECT id FROM payment_attempts
+                """SELECT id,provider,provider_order_id,status,failure_code,
+                          amount_toman
+                   FROM payment_attempts
                    WHERE order_id=%s
                      AND (
                          status IN ('initiated','pending','verified')
-                         OR (
-                             status='failed'
-                             AND COALESCE(failure_code,'') NOT IN
-                                 ('PaymentNotConfigured','ProviderConfirmedFailure')
-                         )
+                         OR (status='failed' AND COALESCE(failure_code,'') NOT IN
+                             ('PaymentNotConfigured','ProviderConfirmedFailure'))
                      )
-                   LIMIT 1 FOR UPDATE""", (order_id,)
+                   ORDER BY created_at DESC,id DESC
+                   LIMIT 1 FOR UPDATE""",
+                (order_id,),
             )
-            if cur.fetchone():
+            existing = cur.fetchone()
+            if existing:
+                # The provider may have accepted a request before our HTTP
+                # response timed out. Reissue only the same attempt with the
+                # same deterministic provider idempotency key; never create a
+                # second provider transaction for this order.
+                if (existing["status"] == "failed"
+                        and existing["provider_order_id"] is None):
+                    cur.execute(
+                        """UPDATE payment_attempts
+                           SET status='initiated',failure_code=NULL,failure_message=NULL
+                           WHERE id=%s
+                           RETURNING id,order_id,provider,amount_toman,status""",
+                        (existing["id"],),
+                    )
+                    return cur.fetchone()
                 raise ValueError("a prior payment attempt has an unresolved provider outcome")
+
             cur.execute(
                 """INSERT INTO payment_attempts(order_id,provider,amount_toman,currency,status)
                    VALUES (%s,%s,%s,'toman','initiated')
@@ -152,7 +172,7 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
             row = cur.fetchone()
             if not row or row["provider"] != provider:
                 raise LookupError("payment attempt not found")
-            if row["provider_order_id"] != verified.provider_order_id:
+            if row["provider_order_id"] and row["provider_order_id"] != verified.provider_order_id:
                 raise PaymentRejected("provider order reference mismatch")
 
             # A retry is successful only when it is byte-for-byte bound to the
@@ -214,8 +234,11 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
                 raise PaymentRejected("provider event was already received and needs reconciliation")
 
             cur.execute(
-                "UPDATE payment_attempts SET status='verified',verified_at=now(),settled_at=now() WHERE id=%s",
-                (attempt_id,),
+                """UPDATE payment_attempts
+                   SET status='verified',provider_order_id=COALESCE(provider_order_id,%s),
+                       verified_at=now(),settled_at=now(),failure_code=NULL,failure_message=NULL
+                   WHERE id=%s""",
+                (verified.provider_order_id,attempt_id),
             )
             cur.execute(
                 "UPDATE payment_orders SET status='paid',paid_at=now(),updated_at=now() WHERE id=%s",
@@ -713,7 +736,7 @@ def record_verified_payment_failure(
             row = cur.fetchone()
             if not row or row["provider"] != provider:
                 raise LookupError("payment attempt not found")
-            if row["provider_order_id"] != verified.provider_order_id:
+            if row["provider_order_id"] and row["provider_order_id"] != verified.provider_order_id:
                 raise PaymentRejected("provider order reference mismatch")
             if verified.amount_toman != row["amount_toman"] or row["attempt_amount_toman"] != row["amount_toman"]:
                 raise PaymentRejected("provider failure amount does not match the order")
@@ -755,11 +778,12 @@ def record_verified_payment_failure(
 
             cur.execute(
                 """UPDATE payment_attempts
-                   SET status='failed',failure_code='ProviderConfirmedFailure',
+                   SET status='failed',provider_order_id=COALESCE(provider_order_id,%s),
+                       failure_code='ProviderConfirmedFailure',
                        failure_message='Provider confirmed payment failure',
                        settled_at=now()
                    WHERE id=%s""",
-                (attempt_id,),
+                (verified.provider_order_id,attempt_id),
             )
             cur.execute(
                 """UPDATE payment_orders SET status='created',updated_at=now()
