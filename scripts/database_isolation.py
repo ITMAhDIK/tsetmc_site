@@ -84,6 +84,23 @@ def enforce_database_connect_isolation(
         if owner_membership:
             raise DatabaseIsolationError("migration owner must not inherit other PostgreSQL roles")
 
+        owner_membership = conn.execute(
+            """WITH RECURSIVE inherited(role_oid) AS (
+                 SELECT oid FROM pg_roles WHERE rolname = current_user
+                 UNION
+                 SELECT am.roleid
+                 FROM pg_auth_members am
+                 JOIN inherited i ON am.member = i.role_oid
+               )
+               SELECT parent.rolname
+               FROM pg_auth_members am
+               JOIN pg_roles parent ON parent.oid = am.roleid
+               WHERE am.member IN (SELECT role_oid FROM inherited)
+               LIMIT 1"""
+        ).fetchone()
+        if owner_membership:
+            raise DatabaseIsolationError("migration owner must not inherit other PostgreSQL roles")
+
         peer_database_owners = conn.execute(
             """SELECT d.datname, r.rolname, r.rolsuper, r.rolcreatedb,
                       r.rolcreaterole, r.rolreplication, r.rolbypassrls,
