@@ -108,3 +108,22 @@ def test_legacy_reconciliation_notes_are_validated_before_commerce_import():
                 "id": "note-3", "observed_status": "paid", "note": "  "
             }]
         })
+
+
+def test_commerce_wallet_balance_guard_migration_is_ordered_and_database_enforced():
+    from pathlib import Path
+
+    migrations = load_migrations()
+    versions = [item[0] for item in migrations]
+    assert "004_wallet_balance_guard" in versions
+    assert versions.index("004_wallet_balance_guard") == len(versions) - 1
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "commerce_service" / "schema" / "004_wallet_balance_guard.sql"
+    ).read_text(encoding="utf-8")
+    assert "FOR UPDATE" in source
+    assert "reserved_cash" in source
+    assert "trg_commerce_wallet_balance_guard" in source
+    assert "uq_commerce_withdrawal_ledger_reference" in source
+    assert "uq_commerce_purchase_ledger_reference_bucket" in source
+    assert "wallet migration blocked" in source
