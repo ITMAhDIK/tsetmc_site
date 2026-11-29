@@ -51,7 +51,8 @@ def enforce_remote_migration_release_gate(dsn: str, service: str) -> None:
         except ValueError:
             remote_host = True
 
-    if not remote_host:
+    production_mode = os.getenv("APP_ENV", "").strip().lower() == "production"
+    if not remote_host and not production_mode:
         return
 
     evidence_path = os.getenv("SAAS_RELEASE_EVIDENCE_FILE", "").strip()
