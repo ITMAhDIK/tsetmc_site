@@ -134,7 +134,7 @@ CREATE OR REPLACE FUNCTION apply_commerce_wallet_ledger_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = 'pg_catalog, public'
 AS $
 BEGIN
   UPDATE wallet_accounts
@@ -209,7 +209,7 @@ CREATE OR REPLACE FUNCTION apply_commerce_withdrawal_reservation()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = 'pg_catalog, public'
 AS $
 DECLARE
   old_reserved BIGINT := 0;
