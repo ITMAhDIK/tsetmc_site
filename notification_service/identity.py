@@ -12,7 +12,8 @@ from fastapi import Depends,HTTPException,Request as FastAPIRequest
 from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 bearer=HTTPBearer(auto_error=False); COOKIE_NAME="tloomberg_session"
 def _call(path,body=None,notification_contact=False):
- try: base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL",""))\n except ValueError: raise RuntimeError("Identity unavailable") from None
+ try: base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL",""))
+ except ValueError: raise RuntimeError("Identity unavailable") from None
  token=os.getenv("NOTIFICATION_IDENTITY_SERVICE_TOKEN" if notification_contact else "IDENTITY_SERVICE_TOKEN","").strip()
  auth_header="X-Notification-Service-Token" if notification_contact else "X-Identity-Service-Token"
  if len(token)<32: raise RuntimeError("Identity unavailable")
