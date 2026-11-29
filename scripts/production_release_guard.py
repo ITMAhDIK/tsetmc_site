@@ -57,7 +57,14 @@ def enforce_remote_migration_release_gate(dsn: str, service: str) -> None:
             remote_host = True
 
     environment = os.getenv("APP_ENV", "").strip().lower()
+    local_migration_allowed = os.getenv("MIGRATION_ALLOW_LOCAL_DATABASE", "").strip().lower() in {
+        "1", "true", "yes",
+    }
     if not remote_host and environment in {"development", "test", "ci"}:
+        if not local_migration_allowed:
+            raise RuntimeError(
+                f"{service} migration blocked: set MIGRATION_ALLOW_LOCAL_DATABASE=true only for an explicitly disposable local database"
+            )
         return
     if environment not in {"development", "test", "ci", "staging", "production"}:
         raise RuntimeError(
