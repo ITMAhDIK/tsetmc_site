@@ -1116,8 +1116,12 @@ def test_refunds_are_idempotent_provider_verified_and_reconciled_without_wallet_
             )
 
     gateway = FakeGateway()
+    real_get_gateway = gateway_module.get_gateway
     monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: gateway)
-    monkeypatch.setattr(gateway_module, "get_gateway", lambda _provider: gateway)
+    # The real adapter is deliberately unconfigured. A refund request must
+    # persist as requested and fail closed; later adapter activation can resume
+    # the same idempotency key without creating a second refund.
+    monkeypatch.setattr(gateway_module, "get_gateway", real_get_gateway)
     monkeypatch.setenv(
         "COMMERCE_PAYMENT_CALLBACK_URL",
         "https://saas.example.test/api/v1/payments/providers/snappay/return",
@@ -1159,6 +1163,24 @@ def test_refunds_are_idempotent_provider_verified_and_reconciled_without_wallet_
     _make_superadmin(monkeypatch)
     headers = {**auth_headers(), "Idempotency-Key": "refund-request-300k-001"}
     request_body = {"amount_toman": 300000, "reason": "Customer refund request"}
+    unconfigured = client.post(
+        f"/admin/payments/orders/{order_id}/refunds",
+        headers=headers, json=request_body,
+    )
+    assert unconfigured.status_code == 503
+    queued = db.execute(
+        "SELECT id,status,provider_refund_id FROM payment_refunds WHERE idempotency_key=%s",
+        ("refund-request-300k-001",),
+    ).fetchone()
+    assert queued["status"] == "requested"
+    assert queued["provider_refund_id"] is None
+    assert db.execute(
+        """SELECT count(*) AS n FROM commerce_admin_audit_logs
+           WHERE action='commerce.payment.refund.request' AND target_id=%s""",
+        (str(queued["id"]),),
+    ).fetchone()["n"] == 1
+
+    monkeypatch.setattr(gateway_module, "get_gateway", lambda _provider: gateway)
     submitted = client.post(
         f"/admin/payments/orders/{order_id}/refunds",
         headers=headers, json=request_body,
