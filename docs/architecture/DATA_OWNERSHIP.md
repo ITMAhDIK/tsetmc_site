@@ -93,7 +93,9 @@ These are written by site endpoints and are not derived from the TSETMC database
 | Holder observations and identity resolution | Ownership | Pipeline DB and refresh-worker-built Sidecar projections; independent read-only API process |
 | Portfolio reconstruction | Portfolio | Derived read model/cache; calculations from Ownership and Market contracts |
 | Screener | Screener Service | Independent API process; read-only market source/projection contracts |
-| Saved filters and watchlists | User Workspace / Account | User-scoped SaaS Core persistence after an explicit ownership migration |
+| Watchlists | `watchlist-service` (ADR-0003; supersedes the earlier "User Workspace / Account" target) | Dedicated Watchlist PostgreSQL keyed by `user_id` + `instrument_id`; symbol validity via Market Data API; plan limits via Commerce contract; no cross-database access |
+| Saved filters | **Undecided** (open decision in ADR-0003) | Same ownership question as watchlists; must be decided before migration |
+| Market operations admin (manifests, errors, ingestion, identity approval) | `market-admin-api` (ADR-0003), private and separate from the public read-only Market API | No data store of its own; identity-approval decisions are durable state owned by the Ownership Service (gap recorded in ADR-0003) |
 | Identity, sessions, roles | Identity | Dedicated Identity PostgreSQL database |
 | Plans, payments, wallet | Commerce | Dedicated Commerce PostgreSQL database with transactional ledger and verified provider callbacks |
 | Tickets and FAQs | Support / SaaS Core | SaaS PostgreSQL until Support is separately extracted |
