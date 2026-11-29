@@ -120,7 +120,7 @@ def test_analytics_service_exposes_expected_routes():
 
     paths = set(app.openapi()["paths"])
     expected = {
-        "/health", "/ready", "/analytics/consent", "/analytics/events",
+        "/health", "/ready", "/analytics/consent", "/analytics/events", "/analytics/me/data",
         "/analytics/admin/overview", "/analytics/admin/pages",
         "/analytics/admin/heatmap", "/analytics/admin/funnel",
         "/analytics/admin/retention", "/analytics/admin/paths",
