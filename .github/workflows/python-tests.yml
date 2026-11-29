@@ -108,6 +108,8 @@ jobs:
         run: |
           python scripts/manage_crm_migrations.py --apply
           python scripts/manage_crm_migrations.py --check
+      - name: Run cross-service PostgreSQL database isolation tests
+        run: python -m pytest -q tests/architecture/test_database_isolation.py
       - name: Run CRM and Support API/PostgreSQL tests
         run: python -m pytest -q tests/crm_service
       - name: Run Analytics unit and PostgreSQL integration tests
