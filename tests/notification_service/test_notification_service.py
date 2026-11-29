@@ -94,8 +94,58 @@ def test_destination_fingerprints_use_hmac_not_plain_sha256():
  assert "_request_hash(canonical)" in source
  assert "NOTIFICATION_DESTINATION_HMAC_SECRET" in (ROOT/"notification_service/worker.py").read_text()
 
- 
+
 def test_sms_delivery_uses_keyed_destination_fingerprint():
     source=(ROOT/"notification_service/service.py").read_text()
     assert "msg=send_sms(dest,body); dh=_destination_hash(dest)" in source
     assert "dh=_hash(dest)" not in source
+
+ 
+def test_sms_webhook_url_requires_exact_public_host_allowlist(monkeypatch):
+    import socket
+    from notification_service.providers import DeliveryError, _validated_sms_webhook_url
+
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.10", 443))
+        ],
+    )
+    # Documentation-only TEST-NET IPs are not globally routable; use a
+    # globally routable fixture address for the positive validation case.
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+        ],
+    )
+    assert _validated_sms_webhook_url("https://sms.example.test/send") == "https://sms.example.test/send"
+
+    for url in (
+        "http://sms.example.test/send",
+        "https://user:pass@sms.example.test/send",
+        "https://127.0.0.1/send",
+        "https://metadata.google.internal/latest",
+        "https://not-allowlisted.example/send",
+    ):
+        with pytest.raises(DeliveryError):
+            _validated_sms_webhook_url(url)
+
+
+def test_sms_webhook_rejects_dns_resolution_to_private_network(monkeypatch):
+    import socket
+    from notification_service.providers import DeliveryError, _validated_sms_webhook_url
+
+    monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))
+        ],
+    )
+    with pytest.raises(DeliveryError, match="non_public"):
+        _validated_sms_webhook_url("https://sms.example.test/send")
