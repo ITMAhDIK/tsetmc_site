@@ -742,3 +742,71 @@ def test_commerce_audit_log_endpoint_returns_financial_audit_records(client, db,
         row["action"] == "commerce.wallet.adjust" and row["target_id"] == str(target)
         for row in logs.json()["logs"]
     )
+
+
+def test_every_commerce_superadmin_route_denies_nonroot_and_unverified_sessions(client, monkeypatch):
+    """Exercise Commerce-owned admin APIs directly, bypassing the SaaS BFF."""
+    from commerce_service import identity as identity_module
+
+    now = datetime.now(timezone.utc).isoformat()
+    target = uuid4()
+    plan = uuid4()
+    subscription = uuid4()
+    order = uuid4()
+    withdrawal = uuid4()
+    full_permissions = [
+        "superadmin.console.access", "users.read", "subscriptions.manage",
+        "payments.read", "wallet.read", "wallet.adjust", "withdrawals.review",
+        "audit.read",
+    ]
+    requests = (
+        ("GET", "/admin/plans", None, {}),
+        ("PATCH", f"/admin/plans/{plan}", {"title": "Updated plan"}, {}),
+        ("GET", "/admin/subscriptions", None, {}),
+        ("POST", f"/admin/subscriptions/{subscription}/cancel",
+         {"reason": "security matrix"}, {}),
+        ("GET", "/admin/payments/orders", None, {}),
+        ("POST", f"/admin/payments/orders/{order}/reconciliation-notes",
+         {"note": "security matrix"}, {"Idempotency-Key": "admin-matrix-note-001"}),
+        ("GET", f"/admin/payments/orders/{order}/reconciliation-notes", None, {}),
+        ("GET", f"/admin/users/{target}/wallet", None, {}),
+        ("POST", f"/admin/users/{target}/wallet/adjustments",
+         {"bucket": "cash", "amount_toman": 1000, "reason": "security matrix"},
+         {"Idempotency-Key": "admin-matrix-wallet-001"}),
+        ("GET", "/admin/withdrawals", None, {}),
+        ("POST", f"/admin/withdrawals/{withdrawal}/review",
+         {"decision": "approved", "note": "security matrix"}, {}),
+        ("GET", "/admin/referrals", None, {}),
+        ("GET", "/admin/commerce-audit-logs", None, {}),
+    )
+
+    # Even the full permission set and a valid recent MFA timestamp cannot
+    # substitute for the explicit Super Admin role.
+    nonroot = {
+        "user": {"id": str(USER_ID), "status": "active"},
+        "roles": ["admin"],
+        "permissions": full_permissions,
+        "mfa_enabled": True,
+        "mfa_verified_at": now,
+    }
+    monkeypatch.setattr(identity_module, "_request_identity", lambda _token: nonroot)
+    for method, path, payload, extra_headers in requests:
+        response = client.request(
+            method, path, headers={**auth_headers(), **extra_headers}, json=payload,
+        )
+        assert response.status_code == 403, (method, path, response.text)
+
+    # A true Super Admin must still complete MFA in the current session before
+    # any direct Commerce admin endpoint can be used.
+    unverified_root = {
+        **nonroot,
+        "roles": ["superadmin"],
+        "mfa_enabled": False,
+        "mfa_verified_at": None,
+    }
+    monkeypatch.setattr(identity_module, "_request_identity", lambda _token: unverified_root)
+    for method, path, payload, extra_headers in requests:
+        response = client.request(
+            method, path, headers={**auth_headers(), **extra_headers}, json=payload,
+        )
+        assert response.status_code == 403, (method, path, response.text)
