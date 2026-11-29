@@ -96,9 +96,12 @@
 - روش: تست خروجی طلایی (golden) روی داده‌ی فعلی، سپس refactor تدریجی.
 - ریسک بالا؛ فقط با پوشش تست قبل از شروع.
 
-### مرحله ۸ — حذف منطق تکراری بین `server.py` و میکروسرویس‌ها
-- اثبات برابری رفتار (parity) بین نسخه‌ی monolith و میکروسرویس، سپس حذف مسیر قدیمی.
-- **نیازمند تصمیم شما:** کدام مسیر مرجع است. Caddy الان ownership/portfolio/screener/market-data را به میکروسرویس‌ها می‌فرستد؛ بقیه‌ی `/api/v1/*` هنوز به `market-api` می‌رود.
+### مرحله ۸ — وارونه‌سازی وابستگی بین `server.py` و میکروسرویس‌ها (۸.۱ و ۸.۲ ✅ انجام شد)
+گزارش کامل: `docs/architecture/MARKET_API_ROUTE_INVENTORY.md`.
+- **یافته‌ی اصلی:** `server.py` فقط لایه‌ی سازگاری نیست. Ownership، Portfolio و Screener `SiteApi` را از `server.py` import می‌کنند و ایمیج‌هایشان کل `server.py` را کپی می‌کنند؛ فقط Market Data واقعاً مستقل است. ۱۶ مسیر از ۲۹ مسیر هیچ میکروسرویس معادلی ندارند (۲ مورد هم ۵۰۱ می‌دهند).
+- **هدف:** منطق از `server.py` به بسته‌های متعلق به همان سرویس منتقل شود؛ `server.py` در صورت ماندن فقط Adapter باشد. تا آن زمان حذف یا کوچک‌سازی آن ممنوع است.
+- **زیرمراحل:** 8.3 تست Characterization (اول ۴ مسیر بدون تست خروجی) ← 8.4 کرنل مشترک (تقویم جلالی، SQLite، خطاها) ← 8.5 انتقال `refresh_summaries` (۸۹۹ خط) به Refresh Worker با تست golden ← 8.6 حذف `SiteApi` از runtimeها و `COPY server.py` از Dockerfileها ← 8.7 انتقال مسیرهای «فقط‌قدیمی» ← 8.8 حذف کلاینت‌های proxy پس از اثبات Edge.
+- **تصمیم‌های باز:** مالک `market/overview`، `market/watch`، `stocks/{symbol}`، `corporate-actions`، `data-quality`؛ و نگه‌داشتن کلاینت‌های proxy تا اثبات Edge.
 
 ### مرحله ۹ — `global` pool و lifecycle
 - جایگزینی singletonهای `_POOL` با lifespan اپ FastAPI. اولویت پایین.
