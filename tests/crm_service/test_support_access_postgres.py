@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg.rows import dict_row
 from fastapi.testclient import TestClient
 
 from crm_service.api import app
@@ -26,7 +27,7 @@ _PRINCIPALS = {}
 @pytest.fixture()
 def client():
     def database():
-        with psycopg.connect(DSN) as conn:
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
             try:
                 yield conn
             finally:
@@ -47,7 +48,7 @@ def client():
     app.dependency_overrides[current_user] = identity
     try:
         with psycopg.connect(DSN) as conn:
-            assert conn.execute("SELECT current_database()").fetchone()[0] == EXPECTED
+            assert conn.execute("SELECT current_database() AS name").fetchone()["name"] == EXPECTED
         yield TestClient(app)
     finally:
         if old_db is None:
