@@ -121,6 +121,7 @@ def test_sms_webhook_url_requires_exact_public_host_allowlist(monkeypatch):
 
     for url in (
         "http://sms.example.test/send",
+        "https://sms.example.test:invalid/send",
         "https://user:pass@sms.example.test/send",
         "https://127.0.0.1/send",
         "https://metadata.google.internal/latest",
