@@ -550,7 +550,8 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
         def verify(self, *, provider_order_id, callback_data):
             raise AssertionError("verification is not part of this timeout test")
 
-    monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: TimeoutGateway())
+    gateway = TimeoutGateway()
+    monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: gateway)
     monkeypatch.setenv(
         "COMMERCE_PAYMENT_CALLBACK_URL",
         "https://saas.example.test/api/v1/payments/providers/snappay/return",
@@ -584,8 +585,8 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
         json={"provider": "snappay"},
     )
     assert retry_checkout.status_code == 502
-    assert len(payment_api.get_gateway("snappay").idempotency_keys) == 2
-    assert payment_api.get_gateway("snappay").idempotency_keys[0] == payment_api.get_gateway("snappay").idempotency_keys[1]
+    assert len(gateway.idempotency_keys) == 2
+    assert gateway.idempotency_keys[0] == gateway.idempotency_keys[1]
     assert db.execute(
         "SELECT count(*) AS n FROM payment_attempts WHERE order_id=%s",
         (order_id,),
