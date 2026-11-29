@@ -56,7 +56,7 @@ The production Compose template is `docker-compose.saas.production.yml`. It requ
 - Immutable image digests for each API/worker, including Identity, Commerce, CRM, Analytics, Notification, SaaS API and Edge.
 - A separate migration-owner DSN and runtime DSN for each database (Identity, Commerce, CRM, Analytics, Notification and SaaS); each service-specific migration runner checks its expected database and TLS configuration.
 - A read-only backup identity for each database and a separately scoped backup destination; do not reuse SaaS credentials for other service databases.
-- Identity-owned secrets: `IDENTITY_OTP_HMAC_SECRET`, `IDENTITY_OUTBOX_FERNET_KEY`, `IDENTITY_ADMIN_MFA_FERNET_KEY`, identity service credentials and provider credentials scoped to the Identity worker.
+- Identity-owned secrets: `IDENTITY_OTP_HMAC_SECRET`, `IDENTITY_OUTBOX_FERNET_KEY`, `IDENTITY_ADMIN_MFA_FERNET_KEY`, identity service credentials and provider credentials scoped to the Identity worker. The Kavenegar API key and sender line are supplied only to the Identity SMS worker (and separately to the legacy SaaS worker only while that compatibility path remains enabled).
 - Commerce-owned provider signing keys, payment credentials and financial service credentials; do not reuse Identity secrets.
 - `SAAS_TRUSTED_HOSTS` and `SAAS_ALLOWED_ORIGINS`: explicit hostnames and HTTPS origins.
 - `SAAS_RELEASE_EVIDENCE_FILE`, `SAAS_ALERT_WEBHOOK_URL`, protected token files, `SAAS_ONCALL_OWNER` and `SAAS_ALERTING_CONFIG_HOST_DIR` as required by the production gate/monitoring renderer.
