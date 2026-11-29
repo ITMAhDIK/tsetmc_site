@@ -6,7 +6,10 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
-from production_release_guard import enforce_remote_migration_release_gate
+try:
+    from .production_release_guard import enforce_remote_migration_release_gate
+except ImportError:  # direct execution via python scripts/manage_*_migrations.py
+    from production_release_guard import enforce_remote_migration_release_gate
 from psycopg.rows import dict_row
 ROOT=Path(__file__).resolve().parents[1]; DIR=ROOT/"notification_service"/"schema"
 PAT=re.compile(r"^[0-9]{3}_[a-z0-9_]+\.sql$")
