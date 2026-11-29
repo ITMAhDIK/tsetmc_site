@@ -31,7 +31,7 @@ def _dsn():
     enforce_remote_migration_release_gate(value, "Identity")
     return value
 
-def load()
+def load():
     result=[]
     for path in sorted(MIGRATION_DIR.glob("*.sql")):
         if not NAME.fullmatch(path.name): raise MigrationError(f"Unexpected migration filename: {path.name}")
