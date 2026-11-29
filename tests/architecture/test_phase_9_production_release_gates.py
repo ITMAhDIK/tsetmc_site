@@ -86,3 +86,46 @@ def test_phase9_docs_do_not_equate_ci_or_application_rate_limits_with_production
     assert "independent penetration test" in docs
     assert "on-call owner" in docs
     assert "jurisdiction-specific" in docs
+
+
+
+def test_remote_migration_entrypoints_and_compose_services_enforce_the_same_evidence_file():
+    compose = (ROOT / "docker-compose.saas.production.yml").read_text(encoding="utf-8")
+    migration_scripts = {
+        "identity-migrate": "scripts/manage_identity_migrations.py",
+        "commerce-migrate": "scripts/manage_commerce_migrations.py",
+        "analytics-migrate": "scripts/manage_analytics_migrations.py",
+        "saas-migrate": "scripts/manage_saas_migrations.py",
+        "crm-migrate": "scripts/manage_crm_migrations.py",
+        "notification-migrate": "scripts/manage_notification_migrations.py",
+    }
+    for service, script in migration_scripts.items():
+        block = _service_block(compose, service)
+        source = (ROOT / script).read_text(encoding="utf-8")
+        assert "enforce_remote_migration_release_gate" in source, script
+        assert "SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json" in block
+        assert "source: ${SAAS_RELEASE_EVIDENCE_FILE:?" in block
+        assert "target: /run/secrets/saas_release_evidence.json" in block
+        assert "read_only: true" in block
+        assert "create_host_path: false" in block
+
+
+def test_each_production_api_and_public_edge_is_transitively_blocked_by_release_gate():
+    compose = (ROOT / "docker-compose.saas.production.yml").read_text(encoding="utf-8")
+    api_migrations = {
+        "identity-api": "identity-migrate",
+        "commerce-api": "commerce-migrate",
+        "analytics-api": "analytics-migrate",
+        "saas-api": "saas-migrate",
+        "crm-api": "crm-migrate",
+        "notification-api": "notification-migrate",
+    }
+    for api, migration in api_migrations.items():
+        block = _service_block(compose, api)
+        assert f"{migration}:" in block, api
+        assert "condition: service_completed_successfully" in block, api
+
+    edge = _service_block(compose, "saas-edge")
+    for api in api_migrations:
+        assert f"{api}:" in edge, f"public edge must wait for {api}"
+    assert edge.count("condition: service_healthy") >= len(api_migrations)
