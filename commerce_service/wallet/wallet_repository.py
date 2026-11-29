@@ -25,37 +25,44 @@ def _lock_wallet(conn, user_id: UUID):
 
 
 def get_wallet_balances(conn, user_id: UUID):
+    # One SQL statement gives a single MVCC snapshot. Separate aggregate and
+    # counter queries could otherwise observe different commits during a
+    # concurrent purchase/withdrawal and report a false integrity alarm.
     with conn.cursor() as cur:
         cur.execute(
             """SELECT
-                 COALESCE(SUM(amount_toman) FILTER (WHERE bucket='cash'),0)::bigint AS cash,
-                 COALESCE(SUM(amount_toman) FILTER (WHERE bucket='gift'),0)::bigint AS gift
-               FROM wallet_ledger_entries WHERE user_id=%s""", (user_id,)
+                 COALESCE((
+                   SELECT SUM(amount_toman) FROM wallet_ledger_entries
+                    WHERE user_id=%s AND bucket='cash'
+                 ),0)::bigint AS cash,
+                 COALESCE((
+                   SELECT SUM(amount_toman) FROM wallet_ledger_entries
+                    WHERE user_id=%s AND bucket='gift'
+                 ),0)::bigint AS gift,
+                 COALESCE((
+                   SELECT SUM(amount_toman) FROM withdrawal_requests
+                    WHERE user_id=%s AND status IN ('requested','approved')
+                 ),0)::bigint AS reserved,
+                 (SELECT cash_balance_toman FROM wallet_accounts WHERE user_id=%s)
+                   AS counter_cash,
+                 (SELECT gift_balance_toman FROM wallet_accounts WHERE user_id=%s)
+                   AS counter_gift,
+                 (SELECT reserved_cash_toman FROM wallet_accounts WHERE user_id=%s)
+                   AS counter_reserved""",
+            (user_id,user_id,user_id,user_id,user_id,user_id),
         )
-        ledger = cur.fetchone()
-        cur.execute(
-            """SELECT COALESCE(SUM(amount_toman),0)::bigint AS reserved
-               FROM withdrawal_requests
-               WHERE user_id=%s AND status IN ('requested','approved')""", (user_id,)
-        )
-        reserved = cur.fetchone()["reserved"]
-        cur.execute(
-            """SELECT cash_balance_toman,gift_balance_toman,reserved_cash_toman
-               FROM wallet_accounts WHERE user_id=%s""",
-            (user_id,),
-        )
-        counters = cur.fetchone()
+        row = cur.fetchone()
 
-    if counters and (
-        counters["cash_balance_toman"] != ledger["cash"]
-        or counters["gift_balance_toman"] != ledger["gift"]
-        or counters["reserved_cash_toman"] != reserved
+    if row["counter_cash"] is not None and (
+        row["counter_cash"] != row["cash"]
+        or row["counter_gift"] != row["gift"]
+        or row["counter_reserved"] != row["reserved"]
     ):
         raise RuntimeError(
             "wallet balance counters diverged from the immutable ledger/reservations; "
             "halt financial writes and reconcile before continuing"
         )
-    return WalletBalances(ledger["cash"], ledger["gift"], reserved)
+    return WalletBalances(row["cash"], row["gift"], row["reserved"])
 
 
 def list_wallet_ledger(conn, user_id: UUID, *, limit: int = 50):
