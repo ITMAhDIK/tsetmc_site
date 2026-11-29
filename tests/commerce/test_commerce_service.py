@@ -1693,3 +1693,91 @@ def test_database_allows_only_one_unresolved_provider_attempt_per_order(client, 
         "SELECT status FROM payment_attempts WHERE id=%s",
         (attempt["id"],),
     ).fetchone()["status"] == "initiated"
+
+
+def test_concurrent_partial_refunds_serialize_and_mark_fully_refunded_order(client, db):
+    import hashlib
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    from commerce_service.payments.domain import VerifiedRefund
+    from commerce_service.payments.repository import (
+        create_refund_request, mark_refund_submitted, record_verified_refund,
+    )
+
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "refund-race-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = UUID(created.json()["order"]["id"])
+    attempt_id = uuid4()
+    db.execute(
+        "UPDATE payment_orders SET status='paid',paid_at=now() WHERE id=%s",
+        (order_id,),
+    )
+    db.execute(
+        """INSERT INTO payment_attempts
+           (id,order_id,provider,provider_order_id,amount_toman,currency,status,verified_at,settled_at)
+           VALUES (%s,%s,'snappay','refund-race-provider-order',899000,'toman','verified',now(),now())""",
+        (attempt_id,order_id),
+    )
+    first = create_refund_request(
+        db, order_id=order_id, requested_by=USER_ID, amount_toman=449500,
+        idempotency_key="refund-race-first-001", reason="First partial refund",
+    )
+    second = create_refund_request(
+        db, order_id=order_id, requested_by=USER_ID, amount_toman=449500,
+        idempotency_key="refund-race-second-001", reason="Second partial refund",
+    )
+    mark_refund_submitted(
+        db, refund_id=first["id"], provider_refund_id="refund-race-provider-1",
+    )
+    mark_refund_submitted(
+        db, refund_id=second["id"], provider_refund_id="refund-race-provider-2",
+    )
+    db.commit()
+
+    def finalize(refund_id, provider_refund_id, event_id):
+        verified = VerifiedRefund(
+            provider_event_id=event_id,
+            provider_refund_id=provider_refund_id,
+            amount_toman=449500,
+            status="succeeded",
+        )
+        canonical = {
+            "provider_event_id": verified.provider_event_id,
+            "provider_refund_id": verified.provider_refund_id,
+            "amount_toman": verified.amount_toman,
+            "status": verified.status,
+        }
+        digest = hashlib.sha256(
+            json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        with psycopg.connect(DSN, row_factory=dict_row) as connection:
+            return record_verified_refund(
+                connection, refund_id=refund_id, verified=verified,
+                payload_sha256=digest,
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda args: finalize(*args),
+            [
+                (first["id"], "refund-race-provider-1", "refund-race-event-1"),
+                (second["id"], "refund-race-provider-2", "refund-race-event-2"),
+            ],
+        ))
+
+    assert all(result["status"] == "succeeded" for result in results)
+    assert db.execute(
+        "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+    ).fetchone()["status"] == "refunded"
+    assert db.execute(
+        "SELECT count(*) AS n FROM payment_refunds WHERE order_id=%s AND status='succeeded'",
+        (order_id,),
+    ).fetchone()["n"] == 2
+    assert db.execute(
+        "SELECT sum(amount_toman) AS total FROM payment_refunds WHERE order_id=%s AND status='succeeded'",
+        (order_id,),
+    ).fetchone()["total"] == 899000
