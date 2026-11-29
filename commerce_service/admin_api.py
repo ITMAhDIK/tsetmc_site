@@ -599,6 +599,16 @@ def review_withdrawal(
     if len(note) < 3:
         raise HTTPException(422, detail="review note must contain at least 3 characters")
     with conn.transaction():
+        # Match the wallet repository lock order (wallet account, then
+        # withdrawal row) so review cannot deadlock against cancellation or
+        # payout settlement.
+        owner = conn.execute(
+            "SELECT user_id FROM withdrawal_requests WHERE id=%s",
+            (withdrawal_id,),
+        ).fetchone()
+        if not owner:
+            raise HTTPException(404, detail="withdrawal not found")
+        _lock_wallet(conn, owner["user_id"])
         before = conn.execute(
             "SELECT user_id,status,amount_toman FROM withdrawal_requests WHERE id=%s FOR UPDATE",
             (withdrawal_id,),
