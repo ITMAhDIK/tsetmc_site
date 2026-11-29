@@ -6,7 +6,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.conninfo import conninfo_to_dict
-from scripts.production_release_guard import enforce_remote_migration_release_gate
+from production_release_guard import enforce_remote_migration_release_gate
 ROOT=Path(__file__).resolve().parents[1]; DIR=ROOT/"crm_service"/"schema"
 PAT=re.compile(r"^(?P<version>[0-9]{3}_[a-z0-9_]+)\.sql$")
 def main():
