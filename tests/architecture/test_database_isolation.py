@@ -93,15 +93,17 @@ def test_legacy_analytics_database_import_credentials_are_migration_only():
     not os.getenv("SAAS_TEST_DATABASE_URL"),
     reason="requires the disposable PostgreSQL superuser provided by CI",
 )
-def test_real_postgres_blocks_peer_and_public_database_connections():
+def test_real_postgres_blocks_peer_runtime_and_migration_database_connections():
     from scripts.database_isolation import enforce_database_connect_isolation
 
     admin_url = os.environ["SAAS_TEST_DATABASE_URL"]
     suffix = uuid.uuid4().hex[:8]
     services = ("identity", "commerce", "analytics", "saas", "crm", "notification")
     databases = {service: f"iso_{service}_{suffix}" for service in services}
-    roles = {service: f"iso_{service}_{suffix}" for service in services}
-    passwords = {service: f"only-{service}-{suffix}" for service in services}
+    runtime_roles = {service: f"iso_app_{service}_{suffix}" for service in services}
+    migration_roles = {service: f"iso_mig_{service}_{suffix}" for service in services}
+    runtime_passwords = {service: f"app-{service}-{suffix}" for service in services}
+    migration_passwords = {service: f"mig-{service}-{suffix}" for service in services}
     outsider = f"iso_outsider_{suffix}"
     outsider_password = f"outsider-{suffix}"
     created_roles: list[str] = []
@@ -109,12 +111,16 @@ def test_real_postgres_blocks_peer_and_public_database_connections():
 
     with psycopg.connect(admin_url, autocommit=True) as admin:
         for service in services:
-            admin.execute(
-                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
-                    sql.Identifier(roles[service]), sql.Literal(passwords[service])
+            for role, password in (
+                (runtime_roles[service], runtime_passwords[service]),
+                (migration_roles[service], migration_passwords[service]),
+            ):
+                admin.execute(
+                    sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                        sql.Identifier(role), sql.Literal(password)
+                    )
                 )
-            )
-            created_roles.append(roles[service])
+                created_roles.append(role)
         admin.execute(
             sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
                 sql.Identifier(outsider), sql.Literal(outsider_password)
@@ -124,62 +130,82 @@ def test_real_postgres_blocks_peer_and_public_database_connections():
 
         for service in services:
             database = databases[service]
-            admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+            admin.execute(
+                sql.SQL("CREATE DATABASE {} OWNER {}").format(
+                    sql.Identifier(database), sql.Identifier(migration_roles[service])
+                )
+            )
             created_databases.append(database)
 
-        # Seed explicit cross-service grants in addition to PostgreSQL's default PUBLIC CONNECT.
+        # Seed explicit peer grants as well as PostgreSQL's default PUBLIC CONNECT.
         for owner in services:
             for peer in services:
                 if peer == owner:
                     continue
-                admin.execute(
-                    sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-                        sql.Identifier(databases[owner]), sql.Identifier(roles[peer])
+                for role in (runtime_roles[peer], migration_roles[peer]):
+                    admin.execute(
+                        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                            sql.Identifier(databases[owner]), sql.Identifier(role)
+                        )
                     )
-                )
 
     try:
         for owner in services:
-            peer_roles = [roles[peer] for peer in services if peer != owner]
-            with psycopg.connect(
-                make_conninfo(admin_url, dbname=databases[owner]), autocommit=True
-            ) as conn:
+            peer_runtime_roles = [
+                runtime_roles[peer] for peer in services if peer != owner
+            ]
+            peer_database_names = [
+                databases[peer] for peer in services if peer != owner
+            ]
+            migration_dsn = make_conninfo(
+                admin_url,
+                dbname=databases[owner],
+                user=migration_roles[owner],
+                password=migration_passwords[owner],
+            )
+            with psycopg.connect(migration_dsn, autocommit=True) as conn:
                 result = enforce_database_connect_isolation(
-                    conn, runtime_role=roles[owner], peer_roles=peer_roles
+                    conn,
+                    runtime_role=runtime_roles[owner],
+                    peer_roles=peer_runtime_roles,
+                    peer_database_names=peer_database_names,
                 )
                 assert result["public_connect"] is False
+                assert result["migration_owner"] == migration_roles[owner]
                 conn.execute("CREATE TABLE public.private_marker (value text)")
                 conn.execute(
                     "INSERT INTO public.private_marker VALUES (%s)",
                     (f"{owner}-secret",),
                 )
 
-        # Every service can connect to its own database.
+        # Each service runtime and migration owner can connect to its own database.
         for service in services:
-            dsn = make_conninfo(
-                admin_url,
-                dbname=databases[service],
-                user=roles[service],
-                password=passwords[service],
-            )
-            with psycopg.connect(dsn, connect_timeout=5) as conn:
-                assert conn.execute("SELECT current_database()").fetchone()[0] == databases[service]
+            for role, password in (
+                (runtime_roles[service], runtime_passwords[service]),
+                (migration_roles[service], migration_passwords[service]),
+            ):
+                dsn = make_conninfo(
+                    admin_url, dbname=databases[service], user=role, password=password
+                )
+                with psycopg.connect(dsn, connect_timeout=5) as conn:
+                    assert conn.execute("SELECT current_database()").fetchone()[0] == databases[service]
 
-        # No service role can open a session to any peer service database.
+        # No runtime or migration role can open a session to any peer database.
         for service in services:
             for peer in services:
                 if peer == service:
                     continue
-                dsn = make_conninfo(
-                    admin_url,
-                    dbname=databases[peer],
-                    user=roles[service],
-                    password=passwords[service],
-                )
-                with pytest.raises(
-                    psycopg.OperationalError, match="permission denied for database"
+                for role, password in (
+                    (runtime_roles[service], runtime_passwords[service]),
+                    (migration_roles[service], migration_passwords[service]),
                 ):
-                    psycopg.connect(dsn, connect_timeout=3)
+                    dsn = make_conninfo(
+                        admin_url, dbname=databases[peer], user=role, password=password
+                    )
+                    with pytest.raises(
+                        psycopg.OperationalError, match="permission denied for database"
+                    ):
+                        psycopg.connect(dsn, connect_timeout=3)
 
         for service in services:
             outsider_dsn = make_conninfo(
