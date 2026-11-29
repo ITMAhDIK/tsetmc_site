@@ -1609,61 +1609,58 @@ def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(client, db
     from scripts.manage_commerce_migrations import _grant_runtime_role
 
     client.get("/wallet", headers=auth_headers())
-    role = "commerce_wallet_guard_test"
-    db.execute(f"DROP ROLE IF EXISTS {role}")
+    # The disposable CI database is discarded after this job. A unique role
+    # avoids requiring CREATEROLE's separate admin-option semantics for DROP.
+    role = "commerce_wallet_guard_" + uuid4().hex[:12]
     db.execute(f"CREATE ROLE {role} LOGIN")
-    try:
-        _grant_runtime_role(db, role)
-        privileges = db.execute(
-            """SELECT has_table_privilege(%s,'public.wallet_accounts','SELECT') AS can_select,
-                      has_table_privilege(%s,'public.wallet_accounts','INSERT') AS can_insert,
-                      has_table_privilege(%s,'public.wallet_accounts','UPDATE') AS can_update,
-                      has_table_privilege(%s,'public.wallet_accounts','DELETE') AS can_delete,
-                      has_table_privilege(%s,'public.wallet_ledger_entries','INSERT') AS can_post_ledger""",
-            (role,role,role,role,role),
-        ).fetchone()
-        assert privileges == {
-            "can_select": True,
-            "can_insert": True,
-            "can_update": False,
-            "can_delete": False,
-            "can_post_ledger": True,
-        }
-        functions = db.execute(
-            """SELECT p.proname,p.prosecdef,p.proconfig
-               FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-               WHERE n.nspname='public'
-                 AND p.proname IN (
-                   'guard_commerce_wallet_ledger_insert',
-                   'apply_commerce_wallet_ledger_insert',
-                   'guard_commerce_withdrawal_reservation',
-                   'apply_commerce_withdrawal_reservation'
-                 )"""
-        ).fetchall()
-        assert len(functions) == 4
-        assert all(row["prosecdef"] for row in functions)
-        assert all(
-            any("search_path=pg_catalog, public" in item for item in (row["proconfig"] or []))
-            for row in functions
-        )
-        # Prove the restricted role can still post an immutable ledger entry;
-        # its SECURITY DEFINER trigger updates the protected cached balance.
-        with db.transaction():
-            db.execute(f"SET LOCAL ROLE {role}")
-            db.execute(
-                """INSERT INTO wallet_ledger_entries
-                   (user_id,bucket,entry_type,amount_toman,idempotency_key)
-                   VALUES (%s,'cash','topup',12345,'runtime-role-wallet-credit-001')""",
-                (USER_ID,),
-            )
-        assert db.execute(
-            "SELECT cash_balance_toman FROM wallet_accounts WHERE user_id=%s",
-            (USER_ID,),
-        ).fetchone()["cash_balance_toman"] == 12345
-    finally:
-        db.execute(f"DROP OWNED BY {role}")
-        db.execute(f"DROP ROLE IF EXISTS {role}")
+    _grant_runtime_role(db, role)
 
+    privileges = db.execute(
+        """SELECT has_table_privilege(%s,'public.wallet_accounts','SELECT') AS can_select,
+                  has_table_privilege(%s,'public.wallet_accounts','INSERT') AS can_insert,
+                  has_table_privilege(%s,'public.wallet_accounts','UPDATE') AS can_update,
+                  has_table_privilege(%s,'public.wallet_accounts','DELETE') AS can_delete,
+                  has_table_privilege(%s,'public.wallet_ledger_entries','INSERT') AS can_post_ledger""",
+        (role,role,role,role,role),
+    ).fetchone()
+    assert privileges == {
+        "can_select": True,
+        "can_insert": True,
+        "can_update": False,
+        "can_delete": False,
+        "can_post_ledger": True,
+    }
+    functions = db.execute(
+        """SELECT p.proname,p.prosecdef,p.proconfig
+           FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public'
+             AND p.proname IN (
+               'guard_commerce_wallet_ledger_insert',
+               'apply_commerce_wallet_ledger_insert',
+               'guard_commerce_withdrawal_reservation',
+               'apply_commerce_withdrawal_reservation'
+             )"""
+    ).fetchall()
+    assert len(functions) == 4
+    assert all(row["prosecdef"] for row in functions)
+    assert all(
+        any("search_path=pg_catalog, public" in item for item in (row["proconfig"] or []))
+        for row in functions
+    )
+    # Prove the restricted role can still post an immutable ledger entry;
+    # its SECURITY DEFINER triggers update protected counters atomically.
+    with db.transaction():
+        db.execute(f"SET LOCAL ROLE {role}")
+        db.execute(
+            """INSERT INTO wallet_ledger_entries
+               (user_id,bucket,entry_type,amount_toman,idempotency_key)
+               VALUES (%s,'cash','topup',12345,%s)""",
+            (USER_ID, "runtime-role-wallet-credit-" + role[-12:]),
+        )
+    assert db.execute(
+        "SELECT cash_balance_toman FROM wallet_accounts WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()["cash_balance_toman"] == 12345
 
 def test_database_allows_only_one_unresolved_provider_attempt_per_order(client, db):
     from commerce_service.payments.repository import create_payment_attempt
