@@ -507,6 +507,28 @@ def test_phase8_superadmin_bff_enforces_identity_rbac_mfa_and_fails_closed(
     denied_before_mfa = saas_client.get("/admin/users", headers=admin_headers)
     assert denied_before_mfa.status_code == 403, denied_before_mfa.text
 
+    # Exercise every Super Admin BFF route directly, not only the UI entry
+    # point. A valid Identity session and Super Admin role without session MFA
+    # must be denied consistently for reads and mutations.
+    bff_no_mfa_requests = (
+        ("GET", "/admin/dashboard", None),
+        ("GET", "/admin/users", None),
+        ("GET", f"/admin/users/{target_id}", None),
+        ("PATCH", f"/admin/users/{target_id}/status",
+         {"status": "suspended", "reason": "BFF MFA gate matrix"}),
+        ("GET", "/admin/roles", None),
+        ("PUT", f"/admin/users/{target_id}/roles/support", {"grant": True}),
+        ("GET", "/admin/audit-logs", None),
+        ("GET", "/admin/identity-audit-logs", None),
+        ("GET", "/admin/backups", None),
+        ("POST", "/admin/backups", {"kind": "daily"}),
+    )
+    for method, path, payload in bff_no_mfa_requests:
+        response = saas_client.request(
+            method, path, headers=admin_headers, json=payload,
+        )
+        assert response.status_code == 403, (method, path, response.text)
+
     # Direct calls to Identity's private admin API also require the private
     # service credential and an independently authorized acting superadmin.
     missing_service_auth = identity_client.get(
