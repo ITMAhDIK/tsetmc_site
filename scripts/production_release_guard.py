@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from psycopg.conninfo import conninfo_to_dict
 
-from scripts.saas_production_preflight import (
+from saas_production_preflight import (
     ReleaseGateError,
     _read_evidence_file,
     validate_evidence,
