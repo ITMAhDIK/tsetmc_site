@@ -160,6 +160,19 @@ def consent_update(body: ConsentBody, user=Depends(current_user), conn=Depends(g
     return {"consent": row}
 
 
+@router.delete("/me/data")
+def delete_my_analytics_data(user=Depends(current_user), conn=Depends(get_conn)):
+    """Erase the authenticated user's raw analytics data and ingestion state.
+
+    Consent and immutable audit evidence are retained as compliance records.
+    """
+    try:
+        deleted = erase_user_analytics_data(conn, user_id=user["id"])
+        return {"deleted_events": deleted, "deleted": True}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Analytics data erasure unavailable") from None
+
+
 @router.post("/events")
 def capture_events(body: EventBatch, user=Depends(current_user), conn=Depends(get_conn)):
     try:
