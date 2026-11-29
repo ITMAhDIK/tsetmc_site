@@ -30,6 +30,7 @@ class PaymentRequest:
     amount_toman: int
     callback_url: str
     description: str
+    idempotency_key: str
 
 @dataclass(frozen=True)
 class PaymentStart:
