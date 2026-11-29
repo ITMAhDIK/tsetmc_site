@@ -1,0 +1,18 @@
+# Blocking lint gate (CI). Deliberately small: only rules that indicate real defects
+# or dead code. Broader style rules are tracked in docs/architecture/BACKEND_REPAIR_PLAN.md.
+target-version = "py312"
+extend-exclude = ["docs", "data", "venv"]
+
+[lint]
+select = [
+  "E9",    # syntax / io errors
+  "F821",  # undefined name (caused the SMS NameError fixed in step 1)
+  "F811",  # redefinition of unused name
+  "F401",  # unused import
+  "F541",  # f-string without placeholders
+]
+
+[lint.per-file-ignores]
+# server.py re-exports names that tests and runtime modules import from it
+# (e.g. _build_screener_xlsx, ApiError). Do not remove until Step 8 proves parity.
+"server.py" = ["F401"]

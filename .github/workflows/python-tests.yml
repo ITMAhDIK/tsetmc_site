@@ -52,6 +52,10 @@ jobs:
           python-version: "3.12"
       - name: Install SaaS test dependencies
         run: python -m pip install -r requirements-saas.txt
+      - name: Lint (blocking - undefined names, dead imports)
+        run: |
+          python -m pip install "ruff==0.17.6"
+          ruff check .
       - name: Validate and test the frontend analytics SDK
         run: |
           node --check docs/analytics-config.js

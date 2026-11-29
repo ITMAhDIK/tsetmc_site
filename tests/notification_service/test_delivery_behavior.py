@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 
 import notification_service.service as svc
+from notification_service.providers import DeliveryError
 
 SECRET = "x" * 40
 
@@ -84,3 +85,61 @@ def test_nothing_is_sent_when_fingerprint_key_is_missing(providers, monkeypatch,
     sql, params = conn.final_update
     assert params[0] == "dead"  # non-retryable configuration error
     assert "destination_hash_key_unavailable" in params
+
+
+def _raises(exc):
+    def _provider(*_args, **_kwargs):
+        raise exc
+    return _provider
+
+
+def _status_params(conn):
+    sql, params = conn.final_update
+    return sql, params
+
+
+def test_retryable_provider_error_is_requeued_with_backoff(providers, monkeypatch):
+    monkeypatch.setattr(svc, "send_sms", _raises(DeliveryError("sms_provider_unreachable")))
+    conn = FakeConn("sms")
+    svc.deliver_one(conn, _job(conn))
+    _, params = _status_params(conn)
+    status, attempts, delay, code = params[:4]
+    assert (status, attempts, code) == ("retry", 1, "sms_provider_unreachable")
+    assert 30 <= delay <= 3600
+
+
+def test_non_retryable_provider_error_goes_dead_immediately(providers, monkeypatch):
+    monkeypatch.setattr(svc, "send_email", _raises(DeliveryError("email_recipient_rejected", False)))
+    conn = FakeConn("email")
+    svc.deliver_one(conn, _job(conn))
+    status, attempts, _delay, code = _status_params(conn)[1][:4]
+    assert (status, attempts, code) == ("dead", 1, "email_recipient_rejected")
+
+
+def test_retryable_error_on_last_attempt_goes_dead(providers, monkeypatch):
+    monkeypatch.setattr(svc, "send_sms", _raises(DeliveryError("sms_provider_unreachable")))
+    conn = FakeConn("sms")
+    conn.row["attempts"] = conn.row["max_attempts"] - 1
+    svc.deliver_one(conn, _job(conn))
+    assert _status_params(conn)[1][0] == "dead"
+
+
+def test_unexpected_provider_exception_is_masked_and_requeued(providers, monkeypatch):
+    def boom(*_):
+        raise RuntimeError("secret provider detail must not be stored")
+
+    monkeypatch.setattr(svc, "send_sms", boom)
+    conn = FakeConn("sms")
+    svc.deliver_one(conn, _job(conn))
+    sql, params = _status_params(conn)
+    assert params[0] == "retry" and "provider_internal_error" in sql
+    assert "secret provider detail" not in repr(params)
+
+
+def test_unverified_phone_is_never_messaged(providers, monkeypatch):
+    monkeypatch.setattr(svc, "verified_contact", lambda _uid: {"phone_e164": "+989120000000", "phone_verified": False})
+    conn = FakeConn("sms")
+    svc.deliver_one(conn, _job(conn))
+    assert providers["sms"] == 0
+    status, _attempts, _delay, code = _status_params(conn)[1][:4]
+    assert (status, code) == ("dead", "verified_phone_unavailable")
