@@ -1200,3 +1200,106 @@ def test_refunds_are_idempotent_provider_verified_and_reconciled_without_wallet_
     )
     assert history.status_code == 200
     assert len(history.json()["refunds"]) == 2
+
+
+@pytest.mark.parametrize("provider_success", [True, False])
+def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_provider(
+    client, db, monkeypatch, provider_success,
+):
+    from commerce_service.payments import api as payment_api
+    from commerce_service.payments.domain import VerifiedPayment
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+
+    class AmbiguousGateway:
+        configured = True
+
+        def __init__(self):
+            self.attempt_key = None
+
+        def initiate(self, request):
+            self.attempt_key = request.idempotency_key
+            # The provider may have accepted this request; its response was lost.
+            raise TimeoutError("gateway response was lost after provider acceptance")
+
+        def reconcile_payment(self, *, provider_order_id, idempotency_key):
+            assert idempotency_key == self.attempt_key
+            assert provider_order_id is None
+            return VerifiedPayment(
+                provider_event_id="provider-reconcile-event-001",
+                provider_order_id="provider-order-reconcile-001",
+                amount_toman=899000,
+                success=provider_success,
+                reference="provider-server-query",
+            )
+
+    gateway = AmbiguousGateway()
+    monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: gateway)
+    monkeypatch.setenv(
+        "COMMERCE_PAYMENT_CALLBACK_URL",
+        "https://saas.example.test/api/v1/payments/providers/snappay/return",
+    )
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "reconcile-unknown-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = created.json()["order"]["id"]
+
+    checkout = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "snappay"},
+    )
+    assert checkout.status_code == 502
+    attempt = db.execute(
+        "SELECT status,failure_code,provider_order_id FROM payment_attempts WHERE order_id=%s",
+        (order_id,),
+    ).fetchone()
+    assert attempt == {
+        "status": "failed",
+        "failure_code": "TimeoutError",
+        "provider_order_id": None,
+    }
+
+    _make_superadmin(monkeypatch)
+    reconciled = client.post(
+        f"/admin/payments/orders/{order_id}/reconcile",
+        headers=auth_headers(),
+    )
+    assert reconciled.status_code == 200, reconciled.text
+
+    if provider_success:
+        assert reconciled.json()["status"] if "status" in reconciled.json() else "paid"
+        assert db.execute(
+            "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+        ).fetchone()["status"] == "paid"
+        assert db.execute(
+            "SELECT status FROM payment_attempts WHERE order_id=%s", (order_id,)
+        ).fetchone()["status"] == "verified"
+        assert db.execute(
+            "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id=%s",
+            (order_id,),
+        ).fetchone()["n"] == 1
+    else:
+        assert reconciled.json()["status"] == "failed"
+        assert db.execute(
+            "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+        ).fetchone()["status"] == "created"
+        assert db.execute(
+            "SELECT failure_code FROM payment_attempts WHERE order_id=%s", (order_id,)
+        ).fetchone()["failure_code"] == "ProviderConfirmedFailure"
+        assert db.execute(
+            "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id=%s",
+            (order_id,),
+        ).fetchone()["n"] == 0
+        post_ledger_entry(
+            db, user_id=USER_ID, bucket="cash", entry_type="topup",
+            amount_toman=899000, idempotency_key="reconcile-failure-wallet-seed-001",
+        )
+        db.commit()
+        paid_from_wallet = client.post(
+            f"/payments/orders/{order_id}/wallet-pay",
+            headers={**auth_headers(), "Idempotency-Key": "reconcile-failure-wallet-pay-001"},
+        )
+        assert paid_from_wallet.status_code == 200, paid_from_wallet.text
