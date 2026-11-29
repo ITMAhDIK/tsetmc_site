@@ -167,3 +167,35 @@ def test_expired_lease_rejects_stale_worker_completion():
         assert completed["status"] == "sent"
         assert completed["attempts"] == 1
         conn.rollback()
+
+ 
+def test_two_workers_claim_distinct_jobs_concurrently():
+    from concurrent.futures import ThreadPoolExecutor
+    from notification_service.service import enqueue, claim
+
+    key = "parallel-claim-" + uuid4().hex
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        users = [uuid4(), uuid4()]
+        result = enqueue(conn, users, "security_alert", {}, ["in_app"], key)
+        assert len(result["notification_ids"]) == 2
+        conn.commit()
+
+    def claim_one():
+        with psycopg.connect(DSN, row_factory=dict_row) as worker_conn:
+            jobs = claim(worker_conn, 1)
+            worker_conn.commit()
+            assert len(jobs) == 1
+            return jobs[0]["id"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claimed = list(pool.map(lambda _index: claim_one(), range(2)))
+    assert len(set(claimed)) == 2
+
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        rows = conn.execute(
+            "SELECT id,status FROM notification_deliveries WHERE notification_id=ANY(%s)",
+            (result["notification_ids"],),
+        ).fetchall()
+        assert len(rows) == 2
+        assert all(row["status"] == "processing" for row in rows)
+        conn.rollback()
