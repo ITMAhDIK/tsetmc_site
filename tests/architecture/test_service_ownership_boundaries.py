@@ -149,3 +149,15 @@ def test_saas_documentation_states_the_canonical_service_owners():
         assert "only" in content.lower()
     assert "saas_core.domain.product_analytics" not in product
     assert "SaaS PostgreSQL database and owns support" not in readme
+
+
+def test_production_deploys_exactly_one_identity_owned_otp_sms_worker():
+    compose = read("docker-compose.saas.production.yml")
+    assert "  identity-sms-worker:" in compose
+    assert "- scripts/identity_sms_worker.py" in compose
+    assert "  saas-sms-worker:" not in compose
+    assert "scripts/saas_sms_worker.py" not in compose
+    identity_worker = compose.split("  identity-sms-worker:", 1)[1].split("\n  ", 1)[0]
+    assert "identity-migrate:" in identity_worker
+    assert "IDENTITY_DATABASE_URL:" in identity_worker
+    assert "IDENTITY_OUTBOX_FERNET_KEY:" in identity_worker
