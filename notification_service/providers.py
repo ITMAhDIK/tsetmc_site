@@ -28,13 +28,17 @@ class _NoRedirect(HTTPRedirectHandler):
 def _validated_sms_webhook_url(url: str) -> str:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").rstrip(".").lower()
+    try:
+        port = parsed.port
+    except ValueError:
+        raise DeliveryError("sms_provider_url_invalid", False) from None
     if (
         parsed.scheme != "https"
         or not host
         or parsed.username is not None
         or parsed.password is not None
         or parsed.fragment
-        or parsed.port not in (None, 443)
+        or port not in (None, 443)
     ):
         raise DeliveryError("sms_provider_url_invalid", False)
     try:
