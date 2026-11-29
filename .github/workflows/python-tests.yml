@@ -132,6 +132,13 @@ jobs:
             tests/test_portfolio_service.py::test_phase_9_cross_platform_end_to_end_smoke \
             tests/crm_service \
             tests/test_portfolio_service.py::test_phase_10_crm_and_support_run_alongside_market_without_cross_database_access
+      - name: Run live Caddy edge-routing integration
+        run: |
+          docker info
+          docker pull caddy:2.9-alpine
+          python -m pytest -q tests/architecture/test_phase_8_caddy_runtime.py
+      - name: Run Phase 8 Super Admin API integration against isolated PostgreSQL services
+        run: python -m pytest -q tests/architecture/test_phase_2_3_4_integration.py::test_phase8_superadmin_bff_enforces_identity_rbac_mfa_and_fails_closed
       - name: Run Phases 2–4 Identity, Account and Commerce integration
         run: python -m pytest -q tests/architecture/test_phase_2_3_4_integration.py
       - name: Run complete test suite (including PostgreSQL integration tests)
