@@ -8,6 +8,7 @@ release gate.
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 from pathlib import Path
 from psycopg.conninfo import conninfo_to_dict
@@ -38,7 +39,19 @@ def enforce_remote_migration_release_gate(dsn: str, service: str) -> None:
         if value.strip()
     ]
     local_hosts = {"localhost", "127.0.0.1", "::1"}
-    if not any(host not in local_hosts for host in hosts):
+    remote_host = any(host not in local_hosts for host in hosts)
+
+    # libpq permits hostaddr without host; do not let a remote IP hide behind
+    # the default host=localhost value.
+    addresses = [value.strip() for value in params.get("hostaddr", "").split(",") if value.strip()]
+    for address in addresses:
+        try:
+            if not ipaddress.ip_address(address).is_loopback:
+                remote_host = True
+        except ValueError:
+            remote_host = True
+
+    if not remote_host:
         return
 
     evidence_path = os.getenv("SAAS_RELEASE_EVIDENCE_FILE", "").strip()
