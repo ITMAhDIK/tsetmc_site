@@ -1673,8 +1673,15 @@ def test_database_allows_only_one_unresolved_provider_attempt_per_order(client, 
     assert created.status_code == 201, created.text
     order_id = UUID(created.json()["order"]["id"])
     attempt = create_payment_attempt(db, order_id=order_id, provider="snappay")
+    db.execute(
+        "UPDATE payment_attempts SET status='failed',failure_code='TimeoutError' WHERE id=%s",
+        (attempt["id"],),
+    )
     db.commit()
 
+    # The legacy partial index covers only initiated/pending rows. The new
+    # invariant must also keep an ambiguous failed attempt reserved until
+    # provider reconciliation confirms success or final failure.
     with pytest.raises(psycopg.errors.UniqueViolation):
         db.execute(
             """INSERT INTO payment_attempts(order_id,provider,amount_toman,currency,status)
@@ -1687,9 +1694,9 @@ def test_database_allows_only_one_unresolved_provider_attempt_per_order(client, 
         (order_id,),
     ).fetchone()["n"] == 1
     assert db.execute(
-        "SELECT status FROM payment_attempts WHERE id=%s",
+        "SELECT status,failure_code FROM payment_attempts WHERE id=%s",
         (attempt["id"],),
-    ).fetchone()["status"] == "initiated"
+    ).fetchone() == {"status": "failed", "failure_code": "TimeoutError"}
 
 
 def test_concurrent_partial_refunds_serialize_and_mark_fully_refunded_order(client, db):
