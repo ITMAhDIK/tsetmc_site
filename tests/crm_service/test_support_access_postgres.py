@@ -1,0 +1,143 @@
+"""Real PostgreSQL authorization tests for CRM support ticket isolation."""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from crm_service.api import app
+from crm_service.db import get_conn
+from crm_service.identity import current_user
+
+DSN = os.getenv("CRM_TEST_DATABASE_URL", "").strip()
+EXPECTED = os.getenv("CRM_EXPECTED_DATABASE_NAME", "").strip()
+pytestmark = pytest.mark.skipif(
+    not DSN or not EXPECTED,
+    reason="requires explicitly named disposable CRM PostgreSQL database",
+)
+
+_PRINCIPALS = {}
+
+
+@pytest.fixture()
+def client():
+    def database():
+        with psycopg.connect(DSN) as conn:
+            try:
+                yield conn
+            finally:
+                # Each HTTP request is rolled back after its assertions. This
+                # keeps immutable support-message fixtures isolated and repeatable.
+                conn.rollback()
+
+    def identity(request):
+        from fastapi import HTTPException
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        if not token or token not in _PRINCIPALS:
+            raise HTTPException(401, detail="authentication required")
+        return _PRINCIPALS[token]
+
+    old_db = app.dependency_overrides.get(get_conn)
+    old_identity = app.dependency_overrides.get(current_user)
+    app.dependency_overrides[get_conn] = database
+    app.dependency_overrides[current_user] = identity
+    try:
+        with psycopg.connect(DSN) as conn:
+            assert conn.execute("SELECT current_database()").fetchone()[0] == EXPECTED
+        yield TestClient(app)
+    finally:
+        if old_db is None:
+            app.dependency_overrides.pop(get_conn, None)
+        else:
+            app.dependency_overrides[get_conn] = old_db
+        if old_identity is None:
+            app.dependency_overrides.pop(current_user, None)
+        else:
+            app.dependency_overrides[current_user] = old_identity
+        _PRINCIPALS.clear()
+
+
+def _principal(*, permissions=(), mfa=False):
+    now = datetime.now(timezone.utc).isoformat() if mfa else None
+    return {
+        "id": uuid4(),
+        "permissions": list(permissions),
+        "roles": [],
+        "mfa_enabled": mfa,
+        "mfa_verified_at": now,
+    }
+
+
+def test_support_ticket_and_internal_note_are_isolated_by_user_and_role(client):
+    owner_token = "owner-" + uuid4().hex
+    other_token = "other-" + uuid4().hex
+    staff_token = "staff-" + uuid4().hex
+    no_mfa_staff_token = "staff-no-mfa-" + uuid4().hex
+    owner = _principal()
+    other = _principal()
+    staff = _principal(permissions=("tickets.manage",), mfa=True)
+    no_mfa_staff = _principal(permissions=("tickets.manage",), mfa=False)
+    _PRINCIPALS.update({
+        owner_token: owner,
+        other_token: other,
+        staff_token: staff,
+        no_mfa_staff_token: no_mfa_staff,
+    })
+
+    created = client.post(
+        "/support/tickets",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"subject": "Private support issue", "message": "Owner-only message"},
+    )
+    assert created.status_code == 201, created.text
+    ticket_id = created.json()["ticket"]["id"]
+
+    note = client.post(
+        f"/support/manage/tickets/{ticket_id}/internal-notes",
+        headers={"Authorization": f"Bearer {staff_token}"},
+        json={"message": "Confidential internal investigation note"},
+    )
+    assert note.status_code == 201, note.text
+
+    owner_detail = client.get(
+        f"/support/tickets/{ticket_id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert owner_detail.status_code == 200, owner_detail.text
+    owner_messages = owner_detail.json()["messages"]
+    assert all(not row["is_internal_note"] for row in owner_messages)
+    assert "Confidential internal investigation note" not in str(owner_messages)
+
+    other_detail = client.get(
+        f"/support/tickets/{ticket_id}",
+        headers={"Authorization": f"Bearer {other_token}"},
+    )
+    assert other_detail.status_code == 404
+
+    other_list = client.get(
+        "/support/tickets",
+        headers={"Authorization": f"Bearer {other_token}"},
+    )
+    assert other_list.status_code == 200
+    assert ticket_id not in {row["id"] for row in other_list.json()["tickets"]}
+
+    staff_detail = client.get(
+        f"/support/manage/tickets/{ticket_id}",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert staff_detail.status_code == 200, staff_detail.text
+    assert any(
+        row["is_internal_note"]
+        and row["body"] == "Confidential internal investigation note"
+        for row in staff_detail.json()["messages"]
+    )
+
+    denied_staff = client.get(
+        f"/support/manage/tickets/{ticket_id}",
+        headers={"Authorization": f"Bearer {no_mfa_staff_token}"},
+    )
+    assert denied_staff.status_code == 403
