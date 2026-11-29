@@ -1490,3 +1490,75 @@ def test_ledger_idempotent_replay_returns_original_entry_after_balance_is_spent(
         (USER_ID,),
     ).fetchone()["n"] == 2
     assert client.get("/wallet", headers=auth_headers()).json()["cash_toman"] == 0
+
+
+def test_concurrent_wallet_purchase_and_withdrawal_share_one_atomic_cash_limit(client, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from commerce_service.payments.repository import pay_order_with_wallet
+    from commerce_service.wallet.wallet_repository import post_ledger_entry, request_withdrawal
+
+    client.get("/wallet", headers=auth_headers())
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=899000, idempotency_key="mixed-wallet-race-seed-001",
+    )
+    bank_id = uuid4()
+    db.execute(
+        """INSERT INTO wallet_bank_accounts
+           (id,user_id,account_fingerprint,encrypted_account_token,verification_status,verified_at)
+           VALUES (%s,%s,%s,'vault-reference:mixed-race','verified',now())""",
+        (bank_id, USER_ID, "c" * 64),
+    )
+    db.commit()
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "mixed-wallet-race-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = UUID(created.json()["order"]["id"])
+
+    def purchase():
+        try:
+            with psycopg.connect(DSN, row_factory=dict_row) as connection:
+                return ("purchase", pay_order_with_wallet(
+                    connection, order_id=order_id, user_id=USER_ID,
+                    idempotency_key="mixed-wallet-race-purchase-001",
+                ))
+        except ValueError as exc:
+            return ("purchase_rejected", str(exc))
+
+    def withdraw():
+        try:
+            with psycopg.connect(DSN, row_factory=dict_row) as connection:
+                return ("withdrawal", request_withdrawal(
+                    connection, user_id=USER_ID, amount_toman=899000,
+                    bank_account_id=bank_id,
+                    idempotency_key="mixed-wallet-race-withdrawal-001",
+                ))
+        except ValueError as exc:
+            return ("withdrawal_rejected", str(exc))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda fn: fn(), (purchase, withdraw)))
+
+    assert sum(kind == "purchase" for kind, _ in results) + sum(
+        kind == "withdrawal" for kind, _ in results
+    ) == 1, results
+    assert sum(kind == "purchase_rejected" for kind, _ in results) + sum(
+        kind == "withdrawal_rejected" for kind, _ in results
+    ) == 1, results
+
+    wallet = client.get("/wallet", headers=auth_headers()).json()
+    counters = db.execute(
+        """SELECT cash_balance_toman,reserved_cash_toman
+           FROM wallet_accounts WHERE user_id=%s""",
+        (USER_ID,),
+    ).fetchone()
+    assert counters["cash_balance_toman"] == wallet["cash_toman"]
+    assert counters["reserved_cash_toman"] == wallet["reserved_cash_toman"]
+    assert counters["cash_balance_toman"] >= counters["reserved_cash_toman"] >= 0
+    assert (
+        counters["cash_balance_toman"],
+        counters["reserved_cash_toman"],
+    ) in {(0, 0), (899000, 899000)}
