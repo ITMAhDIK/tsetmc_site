@@ -228,3 +228,78 @@ def test_real_production_compose_refuses_to_render_without_release_evidence():
     )
     assert result.returncode != 0, "production Compose accepted missing release evidence"
     assert "SAAS_RELEASE_EVIDENCE_FILE" in (result.stdout + result.stderr)
+
+
+
+@pytest.mark.parametrize(
+    "field,value,expected",
+    [
+        ("status", "blocked", "status is not verified"),
+        ("owner", "TODO", "owner is missing or a placeholder"),
+        ("evidence_ref", "https://example.com/pending", "evidence reference is missing or a placeholder"),
+        ("verified_at", "2999-01-01T00:00:00Z", "timestamp is in the future"),
+        ("verified_at", "not-a-timestamp", "ISO-8601 UTC timestamp"),
+        ("verified_at", "2026-11-29T12:00:00", "include a UTC timezone"),
+        ("expires_at", "2000-01-01T00:00:00Z", "evidence has expired"),
+        ("expires_at", "2020-01-01T00:00:00+03:00", "recorded in UTC"),
+    ],
+)
+def test_gate_rejects_invalid_status_ownership_references_and_timestamps(
+    tmp_path: Path, monkeypatch, field: str, value: str, expected: str
+):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    document = _valid_evidence()
+    first_gate = next(iter(document["gates"].values()))
+    first_gate[field] = value
+    path = tmp_path / "evidence.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    path.chmod(0o400)
+    monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(path))
+    with pytest.raises(RuntimeError, match=expected):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
+
+def test_gate_rejects_missing_records_symlinks_directories_and_world_accessible_files(
+    tmp_path: Path, monkeypatch
+):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    valid = _valid_evidence()
+    valid["gates"].pop(next(iter(valid["gates"])))
+    path = tmp_path / "incomplete.json"
+    path.write_text(json.dumps(valid), encoding="utf-8")
+    path.chmod(0o400)
+    monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(path))
+    with pytest.raises(RuntimeError, match="missing evidence record"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
+    target = tmp_path / "target.json"
+    target.write_text(json.dumps(_valid_evidence()), encoding="utf-8")
+    target.chmod(0o400)
+    link = tmp_path / "evidence-link.json"
+    link.symlink_to(target)
+    monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(link))
+    with pytest.raises(RuntimeError, match="non-symlink"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
+    directory = tmp_path / "evidence-dir"
+    directory.mkdir()
+    monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(directory))
+    with pytest.raises(RuntimeError, match="regular, non-symlink"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
+
+    target.chmod(0o444)
+    monkeypatch.setenv("SAAS_RELEASE_EVIDENCE_FILE", str(target))
+    with pytest.raises(RuntimeError, match="world-accessible"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+        )
