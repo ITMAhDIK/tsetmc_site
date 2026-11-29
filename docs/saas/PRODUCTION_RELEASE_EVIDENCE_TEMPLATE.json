@@ -39,7 +39,7 @@
       "evidence_ref": null,
       "verified_at": null,
       "expires_at": null,
-      "description": "Official SMS provider sandbox and controlled end-to-end delivery."
+      "description": "Official SMS provider sandbox, handset delivery evidence, and duplicate-request/lost-response test proving the upstream Idempotency-Key contract (or documented manual reconciliation when idempotency is unavailable)."
     },
     "payment_provider_sandbox_and_callbacks": {
       "status": "blocked",
