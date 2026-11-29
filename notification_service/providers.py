@@ -6,6 +6,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import smtplib
 import socket
 import ssl
@@ -51,7 +52,16 @@ def _canonical_hostname(value: str) -> str:
         host = host.encode("idna").decode("ascii")
     except UnicodeError:
         raise DeliveryError("sms_provider_host_invalid", False) from None
-    if not host or len(host) > 253 or any(not label or len(label) > 63 for label in host.split(".")):
+    labels = host.split(".")
+    if (
+        not host
+        or len(host) > 253
+        or len(labels) < 2
+        or any(
+            not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+            for label in labels
+        )
+    ):
         raise DeliveryError("sms_provider_host_invalid", False)
     return host
 
@@ -105,11 +115,13 @@ def _validated_sms_webhook_url(url: str) -> str:
         raise DeliveryError("sms_provider_url_invalid", False)
 
     try:
-        literal_ip = ipaddress.ip_address(host)
+        ipaddress.ip_address(host)
     except ValueError:
-        literal_ip = None
-    if literal_ip is not None and not literal_ip.is_global:
-        raise DeliveryError("sms_provider_host_not_public", False)
+        pass
+    else:
+        # This adapter accepts allowlisted DNS names only. Literal IP URLs make
+        # certificate identity and provider-domain policy harder to audit.
+        raise DeliveryError("sms_provider_ip_literal_not_allowed", False)
     if host in {"localhost", "localhost.localdomain", "metadata.google.internal"}:
         raise DeliveryError("sms_provider_host_not_public", False)
 
