@@ -434,3 +434,14 @@ def test_local_migration_requires_an_explicit_nonproduction_environment(monkeypa
     enforce_remote_migration_release_gate(
         "postgresql://migration:secret@127.0.0.1:5432/disposable", "test",
     )
+
+
+def test_libpq_service_file_indirection_cannot_hide_remote_migration_host(monkeypatch):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.delenv("SAAS_RELEASE_EVIDENCE_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="SAAS_RELEASE_EVIDENCE_FILE is required"):
+        enforce_remote_migration_release_gate(
+            "service=production_migration", "test",
+        )
