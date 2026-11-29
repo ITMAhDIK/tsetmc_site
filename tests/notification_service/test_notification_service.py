@@ -144,3 +144,35 @@ def test_sms_webhook_rejects_dns_resolution_to_private_network(monkeypatch):
     )
     with pytest.raises(DeliveryError, match="non_public"):
         _validated_sms_webhook_url("https://sms.example.test/send")
+
+ 
+def test_internal_notification_ingest_rejects_missing_and_forged_tokens(monkeypatch):
+    from fastapi.testclient import TestClient
+    from notification_service.api import app
+    from notification_service.db import get_conn
+
+    monkeypatch.setenv("NOTIFICATION_INGEST_TOKEN", "correct-ingest-secret-" + "i" * 32)
+    previous = app.dependency_overrides.get(get_conn)
+    app.dependency_overrides[get_conn] = lambda: object()
+    try:
+        with TestClient(app) as client:
+            payload = {
+                "user_ids": [str(uuid4())],
+                "template_key": "security_alert",
+                "payload": {},
+                "channels": ["in_app"],
+                "idempotency_key": "forged-token-test-001",
+            }
+            missing = client.post("/internal/notifications", json=payload)
+            forged = client.post(
+                "/internal/notifications",
+                headers={"X-Notification-Token": "attacker-controlled-token"},
+                json=payload,
+            )
+            assert missing.status_code == 401
+            assert forged.status_code == 401
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(get_conn, None)
+        else:
+            app.dependency_overrides[get_conn] = previous
