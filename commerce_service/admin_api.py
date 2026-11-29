@@ -263,6 +263,10 @@ def reconcile_payment_order(
         raise HTTPException(409, detail="provider payment reconciliation was rejected") from exc
     except (LookupError, ValueError) as exc:
         raise HTTPException(409, detail=str(exc)) from None
+    except Exception as exc:
+        raise HTTPException(
+            502, detail="provider reconciliation is unavailable; payment remains unresolved",
+        ) from exc
 
     _audit(conn, user["id"], "commerce.payment.reconcile", "payment_order", order_id,
            {"status": "paid" if verified.success else "provider_failed",
@@ -418,6 +422,10 @@ def reconcile_payment_refund(
         raise HTTPException(409, detail="provider refund verification was rejected") from exc
     except (ValueError, LookupError) as exc:
         raise HTTPException(409, detail=str(exc)) from None
+    except Exception as exc:
+        raise HTTPException(
+            502, detail="provider refund reconciliation is unavailable; refund remains pending",
+        ) from exc
     _audit(conn, user["id"], "commerce.payment.refund.reconcile", "payment_refund",
            refund_id, {"status": result["status"], "already_processed": result["already_processed"]})
     return result
