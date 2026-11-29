@@ -365,6 +365,19 @@ def test_gateway_checkout_settlement_and_exact_callback_replay_are_idempotent(
             )
 
         def verify(self, *, provider_order_id, callback_data):
+            import hashlib
+            import hmac
+            import json
+            from commerce_service.payments.domain import PaymentRejected
+
+            signature = callback_data.get("signature", "")
+            unsigned = {key: value for key, value in callback_data.items() if key != "signature"}
+            canonical = json.dumps(
+                unsigned, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            expected = hmac.new(b"commerce-test-provider-secret", canonical, hashlib.sha256).hexdigest()
+            if not isinstance(signature, str) or not hmac.compare_digest(signature, expected):
+                raise PaymentRejected("invalid provider callback signature")
             return VerifiedPayment(
                 provider_event_id=callback_data["event_id"],
                 provider_order_id=provider_order_id,
@@ -398,11 +411,36 @@ def test_gateway_checkout_settlement_and_exact_callback_replay_are_idempotent(
     assert gateway.request is not None
     assert gateway.request.amount_toman == 899000
 
-    payload = {
+    import hashlib
+    import hmac
+    import json
+    from commerce_service.payments.domain import PaymentRejected
+
+    unsigned_payload = {
         "provider_order_id": "fake-provider-order-001",
         "event_id": "fake-provider-event-001",
         "amount_toman": 899000,
     }
+    # An attacker can guess the public order reference and amount, but cannot
+    # manufacture the provider-authenticated callback.
+    forged = client.post(
+        "/payments/providers/snappay/return", json=unsigned_payload,
+    )
+    assert forged.status_code == 400
+    assert db.execute(
+        "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+    ).fetchone()["status"] == "pending"
+    assert db.execute(
+        "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id=%s",
+        (order_id,),
+    ).fetchone()["n"] == 0
+
+    signature = hmac.new(
+        b"commerce-test-provider-secret",
+        json.dumps(unsigned_payload, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    payload = {**unsigned_payload, "signature": signature}
     callback = client.post("/payments/providers/snappay/return", json=payload)
     assert callback.status_code == 200, callback.text
     assert callback.json()["received"] is True
