@@ -93,3 +93,9 @@ def test_destination_fingerprints_use_hmac_not_plain_sha256():
  assert "hmac.new(secret.encode(),value.encode(),hashlib.sha256)" in source
  assert "_request_hash(canonical)" in source
  assert "NOTIFICATION_DESTINATION_HMAC_SECRET" in (ROOT/"notification_service/worker.py").read_text()
+
+ 
+def test_sms_delivery_uses_keyed_destination_fingerprint():
+    source=(ROOT/"notification_service/service.py").read_text()
+    assert "msg=send_sms(dest,body); dh=_destination_hash(dest)" in source
+    assert "dh=_hash(dest)" not in source
