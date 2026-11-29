@@ -56,3 +56,29 @@ def test_missing_verified_contact_is_permanent_delivery_failure(monkeypatch):
   assert state["status"]=="dead"
   assert state["last_error_code"]=="verified_email_unavailable"
   conn.rollback()
+
+ 
+def test_sms_delivery_persists_keyed_destination_hash(monkeypatch):
+    import notification_service.service as service
+    from notification_service.service import enqueue, claim, deliver_one
+    user=uuid4(); key="sms-integration-"+uuid4().hex
+    monkeypatch.setenv("NOTIFICATION_DESTINATION_HMAC_SECRET","h"*48)
+    monkeypatch.setattr(service,"verified_contact",lambda _user:{
+        "phone_e164":"+989121234567","phone_verified":True
+    })
+    monkeypatch.setattr(service,"send_sms",lambda destination,body:"provider-message-001")
+    with psycopg.connect(DSN,row_factory=dict_row) as conn:
+        assert conn.execute("SELECT current_database() AS n").fetchone()["n"]==EXPECTED
+        result=enqueue(conn,[user],"security_alert",{},["sms"],key)
+        jobs=claim(conn,10)
+        sms_job=next(job for job in jobs if job["channel"]=="sms")
+        deliver_one(conn,sms_job)
+        row=conn.execute(
+            "SELECT status,destination_hash,provider_message_id,attempts FROM notification_deliveries WHERE id=%s",
+            (sms_job["id"],),
+        ).fetchone()
+        assert row["status"]=="sent"
+        assert row["destination_hash"]==service._destination_hash("+989121234567")
+        assert row["provider_message_id"]=="provider-message-001"
+        assert row["attempts"]==1
+        conn.rollback()
