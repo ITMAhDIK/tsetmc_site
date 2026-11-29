@@ -17,7 +17,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
-from scripts.production_release_guard import enforce_remote_migration_release_gate
+from production_release_guard import enforce_remote_migration_release_gate
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = ROOT / "analytics_service" / "schema"
