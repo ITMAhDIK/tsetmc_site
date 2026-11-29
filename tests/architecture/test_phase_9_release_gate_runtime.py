@@ -418,3 +418,19 @@ def test_all_six_migration_entrypoints_refuse_invalid_or_expired_release_evidenc
     expected = "not readable valid JSON" if failure == "invalid-json" else "evidence has expired"
     assert expected in combined, combined
     assert "connection refused" not in combined.lower(), combined
+
+
+def test_local_migration_requires_an_explicit_nonproduction_environment(monkeypatch):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("SAAS_RELEASE_EVIDENCE_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="APP_ENV must explicitly"):
+        enforce_remote_migration_release_gate(
+            "postgresql://migration:secret@127.0.0.1:5432/disposable", "test",
+        )
+
+    monkeypatch.setenv("APP_ENV", "development")
+    enforce_remote_migration_release_gate(
+        "postgresql://migration:secret@127.0.0.1:5432/disposable", "test",
+    )
