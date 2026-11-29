@@ -1,6 +1,12 @@
+-- Pre-existing withdrawal rows can predate the wallet-account projection.
+-- Materialize their zeroed account rows before checking and backfilling balances.
+INSERT INTO wallet_accounts(user_id)
+SELECT DISTINCT user_id FROM withdrawal_requests
+ON CONFLICT (user_id) DO NOTHING;
+
 -- Refuse to install the guard over already-invalid financial state. Such
 -- balances must be reconciled explicitly before this migration is approved.
-DO $$
+DO $
 BEGIN
   IF EXISTS (
     SELECT 1 FROM wallet_ledger_entries
@@ -242,3 +248,39 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_commerce_purchase_ledger_reference_bucket
   WHERE entry_type='purchase_debit'
     AND reference_type='payment_order'
     AND reference_id IS NOT NULL;
+
+
+
+-- Cached balances are an internal serialization aid, never writable by normal
+-- application SQL. Only the nested ledger/reservation triggers may mutate them.
+CREATE OR REPLACE FUNCTION guard_commerce_wallet_counter_insert()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.cash_balance_toman <> 0
+     OR NEW.gift_balance_toman <> 0
+     OR NEW.reserved_cash_toman <> 0 THEN
+    RAISE EXCEPTION 'wallet balance counters cannot be initialized by application SQL';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION guard_commerce_wallet_counter_update()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_trigger_depth() <= 1 THEN
+    RAISE EXCEPTION 'wallet balance counters are maintained only by ledger and reservation triggers';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_commerce_wallet_counter_insert_guard ON wallet_accounts;
+DROP TRIGGER IF EXISTS trg_commerce_wallet_counter_update_guard ON wallet_accounts;
+CREATE TRIGGER trg_commerce_wallet_counter_insert_guard
+  BEFORE INSERT ON wallet_accounts
+  FOR EACH ROW EXECUTE FUNCTION guard_commerce_wallet_counter_insert();
+CREATE TRIGGER trg_commerce_wallet_counter_update_guard
+  BEFORE UPDATE OF cash_balance_toman,gift_balance_toman,reserved_cash_toman
+  ON wallet_accounts
+  FOR EACH ROW EXECUTE FUNCTION guard_commerce_wallet_counter_update();
