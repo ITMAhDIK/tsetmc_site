@@ -88,25 +88,28 @@ def enforce_database_connect_isolation(
                 raise DatabaseIsolationError(
                     f"peer/backup role {role_info['rolname']!r} is privileged or owns this database"
                 )
-        memberships = conn.execute(
-            """WITH RECURSIVE inherited(role_oid) AS (
-                 SELECT oid FROM pg_roles WHERE rolname = %s
-                 UNION
-                 SELECT am.roleid
-                 FROM pg_auth_members am
-                 JOIN inherited i ON am.member = i.role_oid
-               )
-               SELECT parent.rolname
-               FROM pg_auth_members am
-               JOIN pg_roles parent ON parent.oid = am.roleid
-               WHERE am.member IN (SELECT role_oid FROM inherited)
-               LIMIT 1""",
-            (runtime,),
-        ).fetchone()
-        if memberships:
-            raise DatabaseIsolationError(
-                f"runtime role {runtime!r} must not inherit other PostgreSQL roles"
-            )
+        for checked_role in [runtime, *sorted(set(peers) & {
+            row["rolname"] for row in role_security
+        }), *extras]:
+            memberships = conn.execute(
+                """WITH RECURSIVE inherited(role_oid) AS (
+                     SELECT oid FROM pg_roles WHERE rolname = %s
+                     UNION
+                     SELECT am.roleid
+                     FROM pg_auth_members am
+                     JOIN inherited i ON am.member = i.role_oid
+                   )
+                   SELECT parent.rolname
+                   FROM pg_auth_members am
+                   JOIN pg_roles parent ON parent.oid = am.roleid
+                   WHERE am.member IN (SELECT role_oid FROM inherited)
+                   LIMIT 1""",
+                (checked_role,),
+            ).fetchone()
+            if memberships:
+                raise DatabaseIsolationError(
+                    f"database role {checked_role!r} must not inherit other PostgreSQL roles"
+                )
 
         existing = {
             row["rolname"]
