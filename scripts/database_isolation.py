@@ -47,6 +47,8 @@ def enforce_database_connect_isolation(
     peer_databases = sorted({name.strip() for name in peer_database_names if name.strip()})
     if runtime in peers:
         raise DatabaseIsolationError("runtime role cannot also be listed as a peer role")
+    if runtime in extras:
+        raise DatabaseIsolationError("runtime role cannot also be an additional backup role")
     if set(extras) & set(peers):
         raise DatabaseIsolationError("an allowed backup role cannot also be a peer role")
 
