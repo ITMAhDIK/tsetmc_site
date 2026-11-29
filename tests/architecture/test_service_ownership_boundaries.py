@@ -173,3 +173,8 @@ def test_production_deploys_exactly_one_identity_owned_otp_sms_worker():
     assert "identity-migrate:" in identity_worker
     assert "IDENTITY_DATABASE_URL:" in identity_worker
     assert "IDENTITY_OUTBOX_FERNET_KEY:" in identity_worker
+    assert "commerce-migrate:" not in identity_worker
+    assert "analytics-migrate:" not in identity_worker
+    assert "saas-migrate:" not in identity_worker
+    assert "crm-migrate:" not in identity_worker
+    assert "notification-migrate:" not in identity_worker
