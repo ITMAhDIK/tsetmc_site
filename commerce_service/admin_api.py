@@ -22,6 +22,9 @@ router = APIRouter(prefix="/admin", tags=["commerce-admin"])
 
 
 def _require(principal: dict, permission: str) -> None:
+    roles = principal.get("roles")
+    if not isinstance(roles, list) or "superadmin" not in roles:
+        raise HTTPException(403, detail="Super Admin role required")
     permissions = principal.get("permissions")
     if not isinstance(permissions, list) or "superadmin.console.access" not in permissions or permission not in permissions:
         raise HTTPException(403, detail="superadmin permission required")
