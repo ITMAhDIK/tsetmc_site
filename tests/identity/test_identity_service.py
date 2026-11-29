@@ -679,7 +679,11 @@ def test_identity_kavenegar_outbox_reuses_provider_localid_after_ambiguous_respo
         batch_size=1,
         max_attempts=3,
     )
-    assert first["deferred"] == 1
+    first_state = db.execute(
+        "SELECT status,last_error,attempts,lock_token,kavenegar_local_id FROM notification_outbox WHERE id=%s",
+        (row["id"],),
+    ).fetchone()
+    assert first["deferred"] == 1, {"result": first, "state": first_state, "calls": calls}
     assert first["uncertain"] == 0
     assert calls[0][2] == row["kavenegar_local_id"]
 
@@ -777,7 +781,11 @@ def test_identity_kavenegar_expired_lease_is_quarantined_and_replay_is_audited(d
         encryption_key=cipher.decode("ascii"),
         batch_size=1,
     )
-    assert replay["delivered"] == 1
+    replay_state = db.execute(
+        "SELECT status,last_error,attempts,lock_token,kavenegar_local_id,provider_message_id FROM notification_outbox WHERE id=%s",
+        (row["id"],),
+    ).fetchone()
+    assert replay["delivered"] == 1, {"result": replay, "state": replay_state}
     audit = db.execute(
         """SELECT action,metadata->>'kavenegar_local_id' AS local_id
            FROM notification_outbox_audit
