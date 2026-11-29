@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import urlparse
-
 from psycopg.conninfo import conninfo_to_dict
 
 try:
