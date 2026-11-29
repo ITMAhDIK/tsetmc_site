@@ -30,8 +30,9 @@ def verify_commerce_database():
         missing = conn.execute(
             """SELECT count(*) AS n FROM unnest(%s::text[]) t(name)
                WHERE to_regclass('public.'||t.name) IS NULL""",
-            (["users", "plans", "payment_orders", "subscriptions",
-              "wallet_ledger_entries", "withdrawal_requests", "referrals", "wallet_order_payments",
+            (["users", "plans", "payment_orders", "payment_attempts", "payment_refunds",
+              "gateway_events", "subscriptions", "wallet_ledger_entries",
+              "withdrawal_requests", "referrals", "wallet_order_payments",
               "payment_reconciliation_notes", "commerce_admin_audit_logs"],),
         ).fetchone()["n"]
         if missing:
@@ -1006,3 +1007,185 @@ def test_concurrent_withdrawal_reservations_cannot_reserve_the_same_cash_twice(c
         "SELECT count(*) AS n FROM withdrawal_requests WHERE user_id=%s AND status='requested'",
         (USER_ID,),
     ).fetchone()["n"] == 1
+
+
+def test_refunds_are_idempotent_provider_verified_and_reconciled_without_wallet_credit(
+    client, db, monkeypatch,
+):
+    import hashlib
+    import hmac
+    import json
+    from commerce_service.payments import api as payment_api
+    from commerce_service.payments import gateways as gateway_module
+    from commerce_service.payments.domain import PaymentStart, VerifiedPayment, VerifiedRefund
+
+    class FakeGateway:
+        configured = True
+
+        def __init__(self):
+            self.refund_calls = {}
+            self.refund_states = {}
+
+        def initiate(self, request):
+            return PaymentStart(
+                provider_order_id="provider-order-refund-001",
+                redirect_url="https://checkout.example.test/refund-session",
+            )
+
+        def verify(self, *, provider_order_id, callback_data):
+            unsigned = {k: v for k, v in callback_data.items() if k != "signature"}
+            canonical = json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()
+            expected = hmac.new(b"refund-test-secret", canonical, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(callback_data.get("signature", ""), expected):
+                from commerce_service.payments.domain import PaymentRejected
+                raise PaymentRejected("forged callback")
+            return VerifiedPayment(
+                provider_event_id=callback_data["event_id"],
+                provider_order_id=provider_order_id,
+                amount_toman=callback_data["amount_toman"],
+                success=True,
+            )
+
+        def refund(self, *, provider_order_id, amount_toman, idempotency_key):
+            if idempotency_key not in self.refund_calls:
+                provider_id = f"provider-refund-{len(self.refund_calls) + 1}"
+                self.refund_calls[idempotency_key] = provider_id
+                self.refund_states[provider_id] = "pending"
+            return self.refund_calls[idempotency_key]
+
+        def verify_refund(self, *, provider_order_id, provider_refund_id):
+            return VerifiedRefund(
+                provider_event_id=f"refund-event-{provider_refund_id}",
+                provider_refund_id=provider_refund_id,
+                amount_toman=300000 if provider_refund_id == "provider-refund-1" else 599000,
+                status=self.refund_states[provider_refund_id],
+            )
+
+    gateway = FakeGateway()
+    monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: gateway)
+    monkeypatch.setattr(gateway_module, "get_gateway", lambda _provider: gateway)
+    monkeypatch.setenv(
+        "COMMERCE_PAYMENT_CALLBACK_URL",
+        "https://saas.example.test/api/v1/payments/providers/snappay/return",
+    )
+
+    created = client.post(
+        "/payments/orders",
+        headers={**auth_headers(), "Idempotency-Key": "refund-test-order-001"},
+        json={"plan_code": "premium_monthly"},
+    )
+    assert created.status_code == 201, created.text
+    order_id = created.json()["order"]["id"]
+    checkout = client.post(
+        f"/payments/orders/{order_id}/checkout",
+        headers=auth_headers(),
+        json={"provider": "snappay"},
+    )
+    assert checkout.status_code == 200, checkout.text
+
+    callback_data = {
+        "provider_order_id": "provider-order-refund-001",
+        "event_id": "provider-payment-event-refund-001",
+        "amount_toman": 899000,
+    }
+    callback_data["signature"] = hmac.new(
+        b"refund-test-secret",
+        json.dumps(callback_data, sort_keys=True, separators=(",", ":")).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    settled = client.post(
+        "/payments/providers/snappay/return", json=callback_data,
+    )
+    assert settled.status_code == 200, settled.text
+    ledger_before = db.execute(
+        "SELECT count(*) AS n FROM wallet_ledger_entries WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()["n"]
+
+    _make_superadmin(monkeypatch)
+    headers = {**auth_headers(), "Idempotency-Key": "refund-request-300k-001"}
+    request_body = {"amount_toman": 300000, "reason": "Customer refund request"}
+    submitted = client.post(
+        f"/admin/payments/orders/{order_id}/refunds",
+        headers=headers, json=request_body,
+    )
+    assert submitted.status_code == 202, submitted.text
+    refund_id = submitted.json()["refund"]["id"]
+    assert submitted.json()["refund"]["status"] == "pending"
+    assert submitted.json()["refund"]["provider_refund_id"] == "provider-refund-1"
+    assert len(gateway.refund_calls) == 1
+
+    replay = client.post(
+        f"/admin/payments/orders/{order_id}/refunds",
+        headers=headers, json=request_body,
+    )
+    assert replay.status_code == 202
+    assert replay.json()["already_processed"] is True
+    assert len(gateway.refund_calls) == 1
+
+    conflict = client.post(
+        f"/admin/payments/orders/{order_id}/refunds",
+        headers=headers, json={"amount_toman": 200000, "reason": "Different amount"},
+    )
+    assert conflict.status_code == 409
+
+    over_refund = client.post(
+        f"/admin/payments/orders/{order_id}/refunds",
+        headers={**auth_headers(), "Idempotency-Key": "refund-request-over-001"},
+        json={"amount_toman": 700000, "reason": "Exceeds remaining amount"},
+    )
+    assert over_refund.status_code == 409
+
+    # A client cannot mark a refund successful by posting a forged status.
+    forged_reconcile = client.post(
+        f"/admin/payments/refunds/{refund_id}/reconcile",
+        headers=auth_headers(),
+        json={"status": "succeeded", "provider_refund_id": "attacker-controlled"},
+    )
+    assert forged_reconcile.status_code == 409
+    assert db.execute(
+        "SELECT status FROM payment_refunds WHERE id=%s", (refund_id,)
+    ).fetchone()["status"] == "pending"
+
+    gateway.refund_states["provider-refund-1"] = "succeeded"
+    partial = client.post(
+        f"/admin/payments/refunds/{refund_id}/reconcile", headers=auth_headers(),
+    )
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["status"] == "succeeded"
+    assert partial.json()["fully_refunded"] is False
+    assert db.execute(
+        "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+    ).fetchone()["status"] == "paid"
+
+    second = client.post(
+        f"/admin/payments/orders/{order_id}/refunds",
+        headers={**auth_headers(), "Idempotency-Key": "refund-request-remainder-001"},
+        json={"amount_toman": 599000, "reason": "Refund remaining balance"},
+    )
+    assert second.status_code == 202, second.text
+    second_id = second.json()["refund"]["id"]
+    gateway.refund_states["provider-refund-2"] = "succeeded"
+    completed = client.post(
+        f"/admin/payments/refunds/{second_id}/reconcile", headers=auth_headers(),
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["fully_refunded"] is True
+    assert db.execute(
+        "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
+    ).fetchone()["status"] == "refunded"
+    assert db.execute(
+        "SELECT status FROM subscriptions WHERE payment_order_id=%s", (order_id,)
+    ).fetchone()["status"] == "refunded"
+
+    # Provider refunds go back to the original payment method; they must not
+    # silently create a second wallet credit.
+    assert db.execute(
+        "SELECT count(*) AS n FROM wallet_ledger_entries WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()["n"] == ledger_before
+    history = client.get(
+        f"/admin/payments/orders/{order_id}/refunds", headers=auth_headers(),
+    )
+    assert history.status_code == 200
+    assert len(history.json()["refunds"]) == 2
