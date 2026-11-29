@@ -94,6 +94,8 @@ def create_payment_attempt(conn, *, order_id: UUID, provider: str):
             )
             existing = cur.fetchone()
             if existing:
+                if existing["provider"] != provider:
+                    raise ValueError("an unresolved payment attempt must be retried with its original provider")
                 # The provider may have accepted a request before our HTTP
                 # response timed out. Reissue only the same attempt with the
                 # same deterministic provider idempotency key; never create a
