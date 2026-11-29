@@ -6,7 +6,11 @@ against Identity using a dedicated service token and the caller's session token.
 import json
 import os
 from urllib.error import HTTPError, URLError
-from urllib.request import Request as UrlRequest, urlopen
+from urllib.request import Request as UrlRequest
+from shared_security.internal_http import validate_internal_service_base_url, service_urlopen
+
+def urlopen(request, timeout=3.0):
+    return service_urlopen(request, timeout=timeout)
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -23,9 +27,9 @@ class IdentityUnavailable(RuntimeError):
 def _request_identity(token: str) -> dict:
     if not isinstance(token, str) or not token or len(token) > 256:
         raise IdentityUnavailable("invalid session token")
-    base_url = os.getenv("IDENTITY_SERVICE_URL", "").strip().rstrip("/")
+    try:\n        base_url = validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL", ""))\n    except ValueError:\n        raise IdentityUnavailable("private Identity URL is invalid") from None
     service_token = os.getenv("IDENTITY_SERVICE_TOKEN", "").strip()
-    if not base_url or len(service_token) < 32:
+    if len(service_token) < 32:
         raise IdentityUnavailable("private Identity connection is not configured")
     request = UrlRequest(
         base_url + "/internal/introspect",
