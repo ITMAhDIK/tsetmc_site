@@ -595,8 +595,12 @@ def test_commerce_owns_superadmin_financial_routes_and_requires_privileged_mfa(c
         "user": {"id": str(USER_ID), "status": "active",
                  "phone_e164": "+989121234567",
                  "phone_verified_at": datetime.now(timezone.utc).isoformat()},
-        "roles": ["admin"], "permissions": ["wallet.adjust"],
-        "mfa_enabled": False, "mfa_verified_at": None,
+        # Deliberately over-grant root permissions and a fresh MFA proof to an
+        # ordinary admin. Commerce must still enforce the explicit role.
+        "roles": ["admin"],
+        "permissions": ["superadmin.console.access", "subscriptions.manage"],
+        "mfa_enabled": True,
+        "mfa_verified_at": datetime.now(timezone.utc).isoformat(),
     }
     monkeypatch.setattr(identity_module, "_request_identity", lambda _token: denied_principal)
     denied = client.get("/admin/plans", headers=auth_headers())
