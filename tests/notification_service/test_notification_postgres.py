@@ -201,6 +201,13 @@ def test_two_workers_claim_distinct_jobs_concurrently():
         assert all(row["status"] == "processing" for row in rows)
         conn.rollback()
 
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            "DELETE FROM notifications WHERE id = ANY(%s)",
+            (result["notification_ids"],),
+        )
+        conn.commit()
+
  
 def test_notification_inbox_and_read_receipts_are_owner_scoped():
     from fastapi import Request, HTTPException
