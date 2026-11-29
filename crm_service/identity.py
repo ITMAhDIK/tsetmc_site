@@ -2,7 +2,11 @@
 from __future__ import annotations
 import json,os
 from datetime import datetime
-from urllib.request import Request,urlopen
+from urllib.request import Request
+from shared_security.internal_http import validate_internal_service_base_url, service_urlopen
+
+def urlopen(request, timeout=3):
+    return service_urlopen(request, timeout=timeout)
 from urllib.error import HTTPError,URLError
 from uuid import UUID
 from datetime import datetime, timezone
@@ -12,8 +16,8 @@ from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 COOKIE_NAME="tloomberg_session"
 bearer=HTTPBearer(auto_error=False)
 def _introspect(token):
-    base=os.getenv("IDENTITY_SERVICE_URL","").strip().rstrip("/"); secret=os.getenv("IDENTITY_SERVICE_TOKEN","").strip()
-    if not base or len(secret)<32: raise RuntimeError("Identity unavailable")
+    base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL","")); secret=os.getenv("IDENTITY_SERVICE_TOKEN","").strip()
+    if len(secret)<32: raise RuntimeError("Identity unavailable")
     req=Request(base+"/internal/introspect",data=json.dumps({"token":token}).encode(),headers={"Content-Type":"application/json","X-Identity-Service-Token":secret},method="POST")
     try:
         with urlopen(req,timeout=3) as response: raw=response.read(65537)
@@ -87,9 +91,9 @@ def current_user(
 
 def user_has_staff_role(user_id: UUID) -> bool:
     """Ask Identity whether a UUID is an active support/admin assignee."""
-    base=os.getenv("IDENTITY_SERVICE_URL","").strip().rstrip("/")
+    base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL",""))
     secret=os.getenv("IDENTITY_SERVICE_TOKEN","").strip()
-    if not base or len(secret)<32:
+    if len(secret)<32:
         raise RuntimeError("Identity unavailable")
     req=Request(
         base+f"/internal/users/{user_id}/authorization",
