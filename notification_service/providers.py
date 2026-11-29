@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 import smtplib
+import socket
 from email.message import EmailMessage
 from email.utils import make_msgid
 from urllib.error import HTTPError, URLError
@@ -51,6 +52,15 @@ def _validated_sms_webhook_url(url: str) -> str:
     }
     if not allowed or host not in allowed:
         raise DeliveryError("sms_provider_host_not_allowlisted", False)
+    try:
+        resolved = {
+            ipaddress.ip_address(item[4][0].split("%", 1)[0])
+            for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        }
+    except OSError:
+        raise DeliveryError("sms_provider_dns_failure", True) from None
+    if not resolved or any(not address.is_global for address in resolved):
+        raise DeliveryError("sms_provider_resolved_to_non_public_address", False)
     return url
 
 
