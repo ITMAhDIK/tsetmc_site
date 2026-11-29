@@ -135,7 +135,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = 'pg_catalog, public'
-AS $
+AS $wallet$
 BEGIN
   UPDATE wallet_accounts
      SET cash_balance_toman = cash_balance_toman
@@ -145,7 +145,7 @@ BEGIN
    WHERE user_id=NEW.user_id;
   RETURN NEW;
 END;
-$$;
+$wallet$;
 
 DROP TRIGGER IF EXISTS trg_commerce_wallet_balance_guard ON wallet_ledger_entries;
 DROP TRIGGER IF EXISTS trg_commerce_wallet_ledger_guard ON wallet_ledger_entries;
@@ -210,7 +210,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = 'pg_catalog, public'
-AS $
+AS $wallet$
 DECLARE
   old_reserved BIGINT := 0;
   new_reserved BIGINT := 0;
@@ -233,7 +233,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$wallet$;
 
 DROP TRIGGER IF EXISTS trg_commerce_withdrawal_reservation_guard ON withdrawal_requests;
 DROP TRIGGER IF EXISTS trg_commerce_withdrawal_reservation_apply ON withdrawal_requests;
