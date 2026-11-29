@@ -134,6 +134,45 @@ secret, outbox Fernet key, MFA Fernet key, database credentials and legal
 version values. Outbox and MFA encryption keys must not be reused. Database
 URLs and secrets are injected from the protected environment, not committed.
 
+## OTP SMS provider safety
+
+The Identity-owned OTP outbox (and the retained legacy SaaS outbox) use the
+dedicated Kavenegar worker in `saas_core/notifications.py`. Migrations
+`identity_service/schema/003_sms_outbox_provider_idempotency.sql` and
+`saas_core/schema/016_sms_outbox_provider_idempotency.sql` add a durable
+numeric `kavenegar_local_id`, lease token, provider message ID and an
+append-only outbox audit trail. The two database sequences use separate numeric
+ranges so one account-level Kavenegar local-ID namespace cannot collide between
+the Identity and legacy SaaS databases.
+
+Kavenegar's documented `localid` parameter is a `Long` and suppresses a
+duplicate send when that local ID already exists in the account's send list;
+the provider returns the existing message record. The same database-persisted
+local ID is therefore passed on every retry. This is a real provider-side
+deduplication contract, not a client-generated HTTP header. The worker does
+not generate a new local ID on retry.
+
+The worker resolves all DNS A/AAAA answers for `api.kavenegar.com`, rejects
+the entire set if any answer is non-public, and connects directly to one
+validated IP. TLS SNI and certificate hostname verification remain bound to
+`api.kavenegar.com`. It uses a direct HTTP client with no redirect handling;
+3xx responses fail closed. The API key remains in the HTTPS path as required
+by Kavenegar and is never included in application errors or logs.
+
+A timeout after POST may be retried with the same Kavenegar local ID. An
+expired worker lease is different: its result is not known, so the row moves
+to `uncertain` and is not claimed automatically. Operators first reconcile
+the stable local ID via Kavenegar `StatusByLocalid` or the provider panel.
+That API exposes lookup for the last 12 hours only; older cases require the
+provider panel/support evidence. Explicitly moving an uncertain row back to
+`pending` is audited in `notification_outbox_audit`. Do not reset its
+`kavenegar_local_id` when replaying it.
+
+Both database migrations must be applied before either SMS worker is started.
+The Identity cutover does not silently move OTP delivery into the independent
+Notification Service; the provider and worker remain separate from business
+notifications.
+
 ## Validation included
 
 The Identity-specific PostgreSQL/API suite covers schema readiness, service
