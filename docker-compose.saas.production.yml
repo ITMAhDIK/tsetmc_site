@@ -559,50 +559,9 @@ services:
       saas-backend:
         ipv4_address: 172.31.240.20
 
-  saas-sms-worker:
-    image: ${SAAS_API_IMAGE:?Set an immutable SaaS API image reference (prefer a registry digest)}
-    command:
-      - python
-      - scripts/saas_sms_worker.py
-    environment:
-      APP_ENV: production
-      SAAS_DATABASE_URL: ${SAAS_DATABASE_URL:?Set the separate low-privilege runtime database connection string}
-      SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set the expected SaaS PostgreSQL database name}
-      SAAS_OUTBOX_FERNET_KEY: ${SAAS_OUTBOX_FERNET_KEY:?Set the dedicated Fernet key}
-      SMS_PROVIDER: ${SMS_PROVIDER:?Set SMS_PROVIDER=kavenegar}
-      SMS_API_KEY: ${SMS_API_KEY:?Set the Kavenegar API key in protected server secrets}
-      SMS_SENDER: ${SMS_SENDER:?Set your approved Kavenegar sender line}
-      SAAS_NOTIFICATION_POLL_SECONDS: ${SAAS_NOTIFICATION_POLL_SECONDS:-2}
-    depends_on:
-      saas-migrate:
-        condition: service_completed_successfully
-      identity-migrate:
-        condition: service_completed_successfully
-      commerce-migrate:
-        condition: service_completed_successfully
-      analytics-migrate:
-        condition: service_completed_successfully
-      crm-migrate:
-        condition: service_completed_successfully
-      notification-migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    init: true
-    read_only: true
-    tmpfs:
-      - /tmp:size=16m,noexec,nosuid,nodev
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    pids_limit: 50
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "5"
-    networks:
-      - saas-backend
+  # OTP outbox ownership moved to Identity. The former SaaS worker is
+  # intentionally not deployed: the SaaS runtime role is read-only on the
+  # historical outbox and must never race the Identity-owned OTP dispatcher.
 
   saas-alerting-config:
     image: ${SAAS_API_IMAGE:?Set an immutable SaaS API image reference}
