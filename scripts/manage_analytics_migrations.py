@@ -246,6 +246,7 @@ def run(*, apply: bool, grant_role: str | None = None) -> int:
             enforce_database_connect_isolation(
                 conn, runtime_role=grant_role,
                 peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+                peer_database_names=os.getenv("SERVICE_DATABASE_PEER_DATABASE_NAMES", "").split(","),
             )
 
         final_recorded = _recorded_migrations(conn)
