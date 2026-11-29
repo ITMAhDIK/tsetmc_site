@@ -539,8 +539,12 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
     class TimeoutGateway:
         configured = True
 
+        def __init__(self):
+            self.idempotency_keys = []
+
         def initiate(self, request):
             # Model a timeout after the provider may have accepted the request.
+            self.idempotency_keys.append(request.idempotency_key)
             raise TimeoutError("provider response was lost")
 
         def verify(self, *, provider_order_id, callback_data):
@@ -579,7 +583,13 @@ def test_checkout_unknown_provider_outcome_is_persisted_and_blocks_wallet_fallba
         headers=auth_headers(),
         json={"provider": "snappay"},
     )
-    assert retry_checkout.status_code == 409
+    assert retry_checkout.status_code == 502
+    assert len(payment_api.get_gateway("snappay").idempotency_keys) == 2
+    assert payment_api.get_gateway("snappay").idempotency_keys[0] == payment_api.get_gateway("snappay").idempotency_keys[1]
+    assert db.execute(
+        "SELECT count(*) AS n FROM payment_attempts WHERE order_id=%s",
+        (order_id,),
+    ).fetchone()["n"] == 1
 
     post_ledger_entry(
         db, user_id=USER_ID, bucket="gift", entry_type="referral_reward",
