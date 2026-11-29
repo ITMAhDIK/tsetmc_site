@@ -43,6 +43,11 @@ def enforce_remote_migration_release_gate(dsn: str, service: str) -> None:
 
     # libpq permits hostaddr without host; do not let a remote IP hide behind
     # the default host=localhost value.
+    # A libpq service file can hide its actual host from conninfo_to_dict.
+    # Treat service indirection as remote/unknown and require release evidence.
+    if params.get("service") or params.get("servicefile"):
+        remote_host = True
+
     addresses = [value.strip() for value in params.get("hostaddr", "").split(",") if value.strip()]
     for address in addresses:
         try:
