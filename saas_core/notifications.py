@@ -320,6 +320,7 @@ def dispatch_sms_batch(
             else:
                 # Another worker/operator changed the row while the provider call
                 # was in flight. Do not claim success or overwrite that decision.
+                pass
         except SmsDeliveryError as error:
             with conn.transaction():
                 status = _record_sms_failure(conn,row,error,max_attempts)
