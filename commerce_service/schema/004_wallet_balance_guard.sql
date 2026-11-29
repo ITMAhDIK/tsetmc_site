@@ -7,7 +7,7 @@ ON CONFLICT (user_id) DO NOTHING;
 
 -- Refuse to install the guard over already-invalid financial state. Such
 -- balances must be reconciled explicitly before this migration is approved.
-DO $
+DO $wallet_preflight$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM wallet_ledger_entries
@@ -51,7 +51,7 @@ BEGIN
     RAISE EXCEPTION 'wallet migration blocked: duplicate purchase debit ledger references exist';
   END IF;
 END;
-$$;
+$wallet_preflight$;
 
 -- Maintain atomic per-wallet counters. A BEFORE trigger locks and validates
 -- the current row; an AFTER trigger changes counters only for an INSERT that
