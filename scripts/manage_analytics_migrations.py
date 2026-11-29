@@ -17,6 +17,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+from scripts.production_release_guard import enforce_remote_migration_release_gate
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = ROOT / "analytics_service" / "schema"
@@ -81,6 +82,7 @@ def _connect():
     if not dsn:
         raise MigrationError("ANALYTICS_MIGRATION_DATABASE_URL is required; do not use the runtime app role")
     validate_connection_tls(dsn)
+    enforce_remote_migration_release_gate(dsn, "Analytics")
     conn = psycopg.connect(dsn, connect_timeout=5, autocommit=True, row_factory=dict_row)
     actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
     expected = _expected_database_name()
