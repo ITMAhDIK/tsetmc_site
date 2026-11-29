@@ -72,6 +72,11 @@ class ReconciliationNoteBody(StrictBody):
     note: str = Field(min_length=3, max_length=2000)
 
 
+class RefundRequestBody(StrictBody):
+    amount_toman: int = Field(strict=True, gt=0, le=2**63 - 1)
+    reason: str = Field(min_length=3, max_length=300)
+
+
 class WalletAdjustmentBody(StrictBody):
     bucket: str = Field(pattern="^(cash|gift)$")
     amount_toman: int = Field(strict=True, ge=-(2**63)+1, le=2**63-1)
@@ -238,6 +243,131 @@ def add_reconciliation_note(
         _audit(conn, user["id"], "commerce.payment.reconciliation_note", "payment_order", order_id,
                {"note_id": row["id"], "observed_status": order["status"]})
         return {"note": row, "already_processed": False}
+
+
+@router.post("/payments/orders/{order_id}/refunds", status_code=202)
+def request_payment_refund(
+    order_id: UUID,
+    body: RefundRequestBody,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=120),
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    """Submit an idempotent provider refund; acceptance is not treated as settlement."""
+    _require(user, "payments.read")
+    from commerce_service.payments.domain import PaymentNotConfigured
+    from commerce_service.payments.gateways import get_gateway
+    from commerce_service.payments.repository import (
+        create_refund_request, mark_refund_submitted,
+    )
+    try:
+        refund = create_refund_request(
+            conn, order_id=order_id, requested_by=user["id"],
+            amount_toman=body.amount_toman, idempotency_key=idempotency_key,
+            reason=body.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+
+    if refund["status"] in {"pending", "succeeded", "failed", "cancelled"}:
+        return {"refund": refund, "already_processed": True}
+
+    gateway = get_gateway(refund["provider"])
+    if not getattr(gateway, "configured", False):
+        raise HTTPException(503, detail="provider refund adapter is not configured; refund remains safely queued")
+    try:
+        # The same key is reused after an unknown network outcome. The provider
+        # adapter contract must map it to its own idempotency mechanism.
+        provider_refund_id = gateway.refund(
+            provider_order_id=refund["provider_order_id"],
+            amount_toman=refund["amount_toman"],
+            idempotency_key=refund["idempotency_key"],
+        )
+        submitted = mark_refund_submitted(
+            conn, refund_id=refund["id"], provider_refund_id=provider_refund_id,
+        )
+    except PaymentNotConfigured as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    except Exception as exc:
+        # A timeout is an unknown outcome, not a failed refund. Keep the
+        # requested record so an idempotent retry can safely query/submit it.
+        raise HTTPException(502, detail="provider refund outcome is unknown; reconcile before retrying") from exc
+
+    _audit(conn, user["id"], "commerce.payment.refund.request", "payment_refund",
+           refund["id"], {"order_id": order_id, "amount_toman": refund["amount_toman"]})
+    return {"refund": {**refund, **submitted, "provider_refund_id": provider_refund_id},
+            "already_processed": False}
+
+
+@router.post("/payments/refunds/{refund_id}/reconcile")
+def reconcile_payment_refund(
+    refund_id: UUID,
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    """Query the provider directly; caller-supplied status is never accepted."""
+    _require(user, "payments.read")
+    import hashlib
+    import json
+    from commerce_service.payments.domain import PaymentNotConfigured, PaymentRejected
+    from commerce_service.payments.gateways import get_gateway
+    from commerce_service.payments.repository import (
+        get_refund_for_reconciliation, record_verified_refund,
+    )
+    refund = get_refund_for_reconciliation(conn, refund_id=refund_id)
+    if not refund:
+        raise HTTPException(404, detail="refund not found")
+    if refund["status"] in {"succeeded", "failed", "cancelled"}:
+        return {"refund_id": refund_id, "status": refund["status"], "already_processed": True}
+    if not refund["provider_refund_id"]:
+        raise HTTPException(409, detail="refund has not been submitted to the provider")
+    gateway = get_gateway(refund["provider"])
+    try:
+        verified = gateway.verify_refund(
+            provider_order_id=refund["provider_order_id"],
+            provider_refund_id=refund["provider_refund_id"],
+        )
+        canonical = {
+            "provider_event_id": verified.provider_event_id,
+            "provider_refund_id": verified.provider_refund_id,
+            "amount_toman": verified.amount_toman,
+            "status": verified.status,
+        }
+        digest = hashlib.sha256(
+            json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        result = record_verified_refund(
+            conn, refund_id=refund_id, verified=verified, payload_sha256=digest,
+        )
+    except PaymentNotConfigured as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    except PaymentRejected as exc:
+        raise HTTPException(409, detail="provider refund verification was rejected") from exc
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+    _audit(conn, user["id"], "commerce.payment.refund.reconcile", "payment_refund",
+           refund_id, {"status": result["status"], "already_processed": result["already_processed"]})
+    return result
+
+
+@router.get("/payments/orders/{order_id}/refunds")
+def list_payment_refunds(
+    order_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    _require(user, "payments.read")
+    rows = conn.execute(
+        """SELECT id,order_id,payment_attempt_id,amount_toman,status,
+                  provider_refund_id,reason,requested_by,created_at,updated_at,completed_at
+           FROM payment_refunds WHERE order_id=%s
+           ORDER BY created_at DESC,id DESC LIMIT %s""",
+        (order_id, limit),
+    ).fetchall()
+    return {"refunds": rows}
 
 
 @router.get("/payments/orders/{order_id}/reconciliation-notes")
