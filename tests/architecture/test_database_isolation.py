@@ -70,12 +70,33 @@ def test_production_migration_containers_revoke_public_and_peer_database_access(
         source = (ROOT / script).read_text(encoding="utf-8")
         assert "enforce_database_connect_isolation" in source, script
         assert "SERVICE_DATABASE_PEER_ROLES:" in block, service
+        assert "SERVICE_DATABASE_PEER_DATABASE_NAMES:" in block, service
         assert own_role in block, service
         assert "--grant-role" in block, service
         for peer_role in peer_roles:
             assert peer_role in block, f"{service} is missing peer role {peer_role}"
     saas_migrate = _service_block(compose, "saas-migrate")
     assert "SAAS_BACKUP_DATABASE_ROLE:" in saas_migrate
+
+
+def test_no_production_runtime_service_starts_until_all_six_database_isolation_migrations_complete():
+    compose = (ROOT / "docker-compose.saas.production.yml").read_text(encoding="utf-8")
+    migrations = (
+        "identity-migrate", "commerce-migrate", "analytics-migrate",
+        "saas-migrate", "crm-migrate", "notification-migrate",
+    )
+    runtimes = (
+        "identity-api", "identity-sms-worker", "commerce-api", "analytics-api",
+        "analytics-retention-worker", "saas-api", "saas-sms-worker", "crm-api",
+        "notification-api", "notification-worker",
+    )
+    for service in runtimes:
+        block = _service_block(compose, service)
+        for migration in migrations:
+            assert f"      {migration}:" in block, (
+                f"{service} can start before {migration} hardens its database ACL"
+            )
+            assert "condition: service_completed_successfully" in block
 
 
 def test_legacy_analytics_database_import_credentials_are_migration_only():
