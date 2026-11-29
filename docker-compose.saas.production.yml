@@ -95,6 +95,16 @@ services:
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     restart: unless-stopped
@@ -197,6 +207,16 @@ services:
         condition: service_completed_successfully
       identity-api:
         condition: service_healthy
+      identity-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     restart: unless-stopped
@@ -305,6 +325,16 @@ services:
         condition: service_completed_successfully
       identity-api:
         condition: service_healthy
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     restart: unless-stopped
@@ -353,6 +383,16 @@ services:
       ANALYTICS_RETENTION_POLL_SECONDS: ${ANALYTICS_RETENTION_POLL_SECONDS:-3600}
     depends_on:
       analytics-migrate:
+        condition: service_completed_successfully
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
         condition: service_completed_successfully
     restart: unless-stopped
     init: true
@@ -460,6 +500,16 @@ services:
         condition: service_healthy
       saas-migrate:
         condition: service_completed_successfully
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     volumes:
@@ -525,6 +575,16 @@ services:
       SAAS_NOTIFICATION_POLL_SECONDS: ${SAAS_NOTIFICATION_POLL_SECONDS:-2}
     depends_on:
       saas-migrate:
+        condition: service_completed_successfully
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
         condition: service_completed_successfully
     restart: unless-stopped
     init: true
@@ -728,6 +788,16 @@ services:
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
     init: true
     read_only: true
@@ -810,6 +880,16 @@ services:
         condition: service_completed_successfully
       identity-api:
         condition: service_healthy
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      notification-migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     restart: unless-stopped
@@ -904,6 +984,16 @@ services:
         condition: service_completed_successfully
       identity-api:
         condition: service_healthy
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     restart: unless-stopped
@@ -959,6 +1049,16 @@ services:
         condition: service_completed_successfully
       identity-api:
         condition: service_healthy
+      identity-migrate:
+        condition: service_completed_successfully
+      commerce-migrate:
+        condition: service_completed_successfully
+      analytics-migrate:
+        condition: service_completed_successfully
+      saas-migrate:
+        condition: service_completed_successfully
+      crm-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
     init: true
     read_only: true
