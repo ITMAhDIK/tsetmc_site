@@ -1207,6 +1207,7 @@ def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_pr
     client, db, monkeypatch, provider_success,
 ):
     from commerce_service.payments import api as payment_api
+    from commerce_service.payments import gateways as gateway_module
     from commerce_service.payments.domain import VerifiedPayment
     from commerce_service.wallet.wallet_repository import post_ledger_entry
 
@@ -1234,6 +1235,7 @@ def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_pr
 
     gateway = AmbiguousGateway()
     monkeypatch.setattr(payment_api, "get_gateway", lambda _provider: gateway)
+    monkeypatch.setattr(gateway_module, "get_gateway", lambda _provider: gateway)
     monkeypatch.setenv(
         "COMMERCE_PAYMENT_CALLBACK_URL",
         "https://saas.example.test/api/v1/payments/providers/snappay/return",
