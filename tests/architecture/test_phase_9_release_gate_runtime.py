@@ -1,0 +1,200 @@
+"""Runtime tests for the Phase 9 production release gate.
+
+These tests execute the actual preflight script, migration entrypoints and
+Docker Compose dependency semantics. They never connect to a real database or
+deploy the production stack.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATION_COMMANDS = (
+    ("identity", "scripts/manage_identity_migrations.py", "IDENTITY_MIGRATION_DATABASE_URL", "IDENTITY_EXPECTED_DATABASE_NAME", "identity_db"),
+    ("commerce", "scripts/manage_commerce_migrations.py", "COMMERCE_MIGRATION_DATABASE_URL", "COMMERCE_EXPECTED_DATABASE_NAME", "commerce_db"),
+    ("analytics", "scripts/manage_analytics_migrations.py", "ANALYTICS_MIGRATION_DATABASE_URL", "ANALYTICS_EXPECTED_DATABASE_NAME", "analytics_db"),
+    ("saas", "scripts/manage_saas_migrations.py", "SAAS_MIGRATION_DATABASE_URL", "SAAS_EXPECTED_DATABASE_NAME", "saas_db"),
+    ("crm", "scripts/manage_crm_migrations.py", "CRM_MIGRATION_DATABASE_URL", "CRM_EXPECTED_DATABASE_NAME", "crm_db"),
+    ("notification", "scripts/manage_notification_migrations.py", "NOTIFICATION_MIGRATION_DATABASE_URL", "NOTIFICATION_EXPECTED_DATABASE_NAME", "notification_db"),
+)
+
+
+def _valid_evidence() -> dict:
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    verified = (now - timedelta(minutes=2)).isoformat().replace("+00:00", "Z")
+    expires = (now + timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    from scripts.saas_production_preflight import REQUIRED_GATES
+
+    return {
+        "version": 1,
+        "gates": {
+            name: {
+                "status": "verified",
+                "owner": "CI runtime test owner",
+                "evidence_ref": f"ci://phase9/{name}/evidence",
+                "verified_at": verified,
+                "expires_at": expires,
+            }
+            for name in REQUIRED_GATES
+        },
+    }
+
+
+@pytest.mark.parametrize("service,script,url_var,name_var,db_name", MIGRATION_COMMANDS)
+def test_direct_remote_migration_invocation_cannot_bypass_missing_release_evidence(
+    service: str, script: str, url_var: str, name_var: str, db_name: str
+):
+    env = os.environ.copy()
+    env.pop("SAAS_RELEASE_EVIDENCE_FILE", None)
+    env[url_var] = f"postgresql://migration:secret@db.example.invalid:5432/{db_name}"
+    env[name_var] = db_name
+    result = subprocess.run(
+        [os.sys.executable, script, "--apply"],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    combined = result.stdout + result.stderr
+    assert result.returncode != 0, f"{service} migration unexpectedly accepted a remote DSN"
+    assert "SAAS_RELEASE_EVIDENCE_FILE is required" in combined, combined
+    assert "could not translate host name" not in combined.lower()
+    assert "connection refused" not in combined.lower()
+
+
+def test_direct_remote_migration_rejects_invalid_and_expired_evidence(tmp_path: Path):
+    from scripts.production_release_guard import enforce_remote_migration_release_gate
+
+    evidence_path = tmp_path / "evidence.json"
+    evidence_path.write_text(json.dumps({"version": 1, "gates": {}}), encoding="utf-8")
+    evidence_path.chmod(0o400)
+    os.environ["SAAS_RELEASE_EVIDENCE_FILE"] = str(evidence_path)
+    try:
+        with pytest.raises(RuntimeError, match="production release evidence"):
+            enforce_remote_migration_release_gate(
+                "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+            )
+        expired = _valid_evidence()
+        for item in expired["gates"].values():
+            item["expires_at"] = "2000-01-01T00:00:00Z"
+        evidence_path.chmod(0o600)
+        evidence_path.write_text(json.dumps(expired), encoding="utf-8")
+        evidence_path.chmod(0o400)
+        with pytest.raises(RuntimeError, match="expired"):
+            enforce_remote_migration_release_gate(
+                "postgresql://migration:secret@db.example.invalid:5432/app", "test"
+            )
+    finally:
+        os.environ.pop("SAAS_RELEASE_EVIDENCE_FILE", None)
+
+
+@pytest.mark.skipif(
+    shutil.which("docker") is None,
+    reason="Docker is required for production Compose gate runtime integration",
+)
+def test_compose_does_not_start_migration_or_api_when_real_release_gate_fails(tmp_path: Path):
+    version = subprocess.run(
+        ["docker", "compose", "version"],
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if version.returncode:
+        pytest.skip("Docker Compose plugin is unavailable")
+
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text('{"version":1,"gates":{}}', encoding="utf-8")
+    evidence.chmod(0o400)
+    marker_dir = tmp_path / "markers"
+    marker_dir.mkdir()
+    scripts_dir = ROOT / "scripts"
+    uid = os.getuid() if hasattr(os, "getuid") else 1000
+    gid = os.getgid() if hasattr(os, "getgid") else 1000
+    compose = tmp_path / "compose.yml"
+    compose.write_text(
+        f"""services:
+  release-gate:
+    image: python:3.12-alpine
+    user: "{uid}:{gid}"
+    command: ["python", "/app/scripts/saas_production_preflight.py"]
+    environment:
+      SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/evidence.json
+    volumes:
+      - "{scripts_dir}:/app/scripts:ro"
+      - "{evidence}:/run/secrets/evidence.json:ro"
+    restart: "no"
+  migration:
+    image: python:3.12-alpine
+    user: "{uid}:{gid}"
+    command: ["python", "-c", "from pathlib import Path; Path('/markers/migration-ran').write_text('yes')"]
+    volumes:
+      - "{marker_dir}:/markers"
+    depends_on:
+      release-gate:
+        condition: service_completed_successfully
+    restart: "no"
+  api:
+    image: python:3.12-alpine
+    user: "{uid}:{gid}"
+    command: ["python", "-c", "from pathlib import Path; Path('/markers/api-ran').write_text('yes')"]
+    volumes:
+      - "{marker_dir}:/markers"
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    restart: "no"
+""",
+        encoding="utf-8",
+    )
+    project = f"phase9gate{os.getpid()}"
+    base = ["docker", "compose", "-p", project, "-f", str(compose)]
+    env = os.environ.copy()
+    env.pop("SAAS_RELEASE_EVIDENCE_FILE", None)
+    try:
+        failed = subprocess.run(
+            [*base, "up", "--no-build", "--abort-on-container-exit", "api"],
+            cwd=tmp_path,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+        assert failed.returncode != 0, failed.stdout + failed.stderr
+        assert not (marker_dir / "migration-ran").exists()
+        assert not (marker_dir / "api-ran").exists()
+
+        evidence.chmod(0o600)
+        evidence.write_text(json.dumps(_valid_evidence()), encoding="utf-8")
+        evidence.chmod(0o400)
+        passed = subprocess.run(
+            [*base, "up", "--no-build", "--force-recreate", "--abort-on-container-exit", "api"],
+            cwd=tmp_path,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+        assert passed.returncode == 0, passed.stdout + passed.stderr
+        assert (marker_dir / "migration-ran").read_text(encoding="utf-8") == "yes"
+        assert (marker_dir / "api-ran").read_text(encoding="utf-8") == "yes"
+    finally:
+        subprocess.run(
+            [*base, "down", "--volumes", "--remove-orphans"],
+            cwd=tmp_path,
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
