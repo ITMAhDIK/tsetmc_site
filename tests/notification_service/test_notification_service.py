@@ -108,13 +108,6 @@ def test_sms_webhook_url_requires_exact_public_host_allowlist(monkeypatch):
     from notification_service.providers import DeliveryError, _validated_sms_webhook_url
 
     monkeypatch.setenv("NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS", "sms.example.test")
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda *args, **kwargs: [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.10", 443))
-        ],
-    )
     # Documentation-only TEST-NET IPs are not globally routable; use a
     # globally routable fixture address for the positive validation case.
     monkeypatch.setattr(
