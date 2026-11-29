@@ -1270,7 +1270,7 @@ def test_superadmin_reconciliation_resolves_unknown_gateway_outcome_only_from_pr
     assert reconciled.status_code == 200, reconciled.text
 
     if provider_success:
-        assert reconciled.json()["status"] if "status" in reconciled.json() else "paid"
+        assert reconciled.json()["order_id"] == order_id
         assert db.execute(
             "SELECT status FROM payment_orders WHERE id=%s", (order_id,)
         ).fetchone()["status"] == "paid"
