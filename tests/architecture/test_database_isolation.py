@@ -69,6 +69,8 @@ def test_production_migration_containers_revoke_public_and_peer_database_access(
         block = _service_block(compose, service)
         source = (ROOT / script).read_text(encoding="utf-8")
         assert "enforce_database_connect_isolation" in source, script
+        assert "peer_database_names=os.getenv(\"SERVICE_DATABASE_PEER_DATABASE_NAMES\"" in source, script
+        assert "peer_roles=os.getenv(\"SERVICE_DATABASE_PEER_ROLES\"" in source, script
         assert "SERVICE_DATABASE_PEER_ROLES:" in block, service
         assert "SERVICE_DATABASE_PEER_DATABASE_NAMES:" in block, service
         assert own_role in block, service
