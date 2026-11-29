@@ -237,7 +237,7 @@ def test_real_production_compose_refuses_to_render_without_release_evidence():
         ("status", "blocked", "status is not verified"),
         ("owner", "TODO", "owner is missing or a placeholder"),
         ("evidence_ref", "https://example.com/pending", "evidence reference is missing or a placeholder"),
-        ("verified_at", "2999-01-01T00:00:00Z", "timestamp is in the future"),
+        ("verified_at", None, "timestamp is in the future"),
         ("verified_at", "not-a-timestamp", "ISO-8601 UTC timestamp"),
         ("verified_at", "2026-11-29T12:00:00", "include a UTC timezone"),
         ("expires_at", "2000-01-01T00:00:00Z", "evidence has expired"),
@@ -251,6 +251,8 @@ def test_gate_rejects_invalid_status_ownership_references_and_timestamps(
 
     document = _valid_evidence()
     first_gate = next(iter(document["gates"].values()))
+    if value is None:
+        value = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
     first_gate[field] = value
     path = tmp_path / "evidence.json"
     path.write_text(json.dumps(document), encoding="utf-8")
