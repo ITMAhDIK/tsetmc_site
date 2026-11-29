@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 from fastapi.testclient import TestClient
+from fastapi import Request
 
 from crm_service.api import app
 from crm_service.db import get_conn
@@ -35,7 +36,7 @@ def client():
                 # keeps immutable support-message fixtures isolated and repeatable.
                 conn.rollback()
 
-    def identity(request):
+    def identity(request: Request):
         from fastapi import HTTPException
         token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
         if not token or token not in _PRINCIPALS:
