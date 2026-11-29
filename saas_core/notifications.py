@@ -25,6 +25,19 @@ KAVENEGAR_PORT = 443
 MAX_KAVENEGAR_LOCAL_ID = 9_223_372_036_854_775_807
 
 
+def format_otp_message(otp: str, purpose: str) -> str:
+    """Render a fixed, non-user-controlled message for supported phone OTPs."""
+    if not isinstance(otp, str) or not re.fullmatch(r"[0-9]{6}", otp):
+        raise ValueError("OTP must contain exactly six digits")
+    if purpose not in {"login", "signup"}:
+        raise ValueError("unsupported OTP message purpose")
+    label = "ثبت‌نام" if purpose == "signup" else "ورود"
+    return (
+        f"کد تأیید {label} تلومبرگ: {otp}\\n"
+        "این کد تا ۵ دقیقه معتبر است. آن را در اختیار کسی قرار ندهید."
+    )
+
+
 class SmsDeliveryError(RuntimeError):
     """A redacted SMS delivery error with safe retry/outcome classification."""
 
