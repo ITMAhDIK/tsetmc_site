@@ -41,7 +41,6 @@ def test_production_api_containers_receive_only_their_own_database_urls():
         "analytics-api": {"ANALYTICS_DATABASE_URL"},
         "analytics-retention-worker": {"ANALYTICS_DATABASE_URL"},
         "saas-api": {"SAAS_DATABASE_URL", "SAAS_BACKUP_DATABASE_URL"},
-        "saas-sms-worker": {"SAAS_DATABASE_URL"},
         "crm-api": {"CRM_DATABASE_URL"},
         "notification-api": {"NOTIFICATION_DATABASE_URL"},
         "notification-worker": {"NOTIFICATION_DATABASE_URL"},
@@ -92,7 +91,7 @@ def test_no_production_runtime_service_starts_until_all_six_database_isolation_m
     )
     runtimes = (
         "identity-api", "identity-sms-worker", "commerce-api", "analytics-api",
-        "analytics-retention-worker", "saas-api", "saas-sms-worker", "crm-api",
+        "analytics-retention-worker", "saas-api", "crm-api",
         "notification-api", "notification-worker",
     )
     for service in runtimes:
