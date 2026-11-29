@@ -37,6 +37,7 @@ def _validated_sms_webhook_url(url: str) -> str:
         or not host
         or parsed.username is not None
         or parsed.password is not None
+        or parsed.query
         or parsed.fragment
         or port not in (None, 443)
     ):
