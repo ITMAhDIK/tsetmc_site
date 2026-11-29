@@ -107,7 +107,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $wallet_guard$
 DECLARE
   cash_balance BIGINT;
   gift_balance BIGINT;
@@ -132,7 +132,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$wallet_guard$;
 
 CREATE OR REPLACE FUNCTION apply_commerce_wallet_ledger_insert()
 RETURNS trigger
@@ -168,7 +168,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $wallet_guard$
 DECLARE
   cash_balance BIGINT;
   reserved_cash BIGINT;
@@ -211,7 +211,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$wallet_guard$;
 
 CREATE OR REPLACE FUNCTION apply_commerce_withdrawal_reservation()
 RETURNS trigger
