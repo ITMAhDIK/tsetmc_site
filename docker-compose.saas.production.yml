@@ -747,16 +747,6 @@ services:
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
-      commerce-migrate:
-        condition: service_completed_successfully
-      analytics-migrate:
-        condition: service_completed_successfully
-      saas-migrate:
-        condition: service_completed_successfully
-      crm-migrate:
-        condition: service_completed_successfully
-      notification-migrate:
-        condition: service_completed_successfully
     restart: unless-stopped
     init: true
     read_only: true
