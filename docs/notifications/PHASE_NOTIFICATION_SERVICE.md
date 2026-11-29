@@ -26,14 +26,20 @@ A database-backed worker claims due work with PostgreSQL
 `FOR UPDATE SKIP LOCKED` and a five-minute lease. It retries transient failures
 with bounded exponential backoff and moves exhausted or permanent failures to
 `dead`. This is an at-least-once delivery design: a provider can accept a message
-immediately before a worker crashes, so providers with idempotency support should
-receive a stable delivery ID in a future adapter enhancement. Do not promise exactly
-once for external SMS/email delivery.
+immediately before a worker crashes. SMS requests carry the stable delivery UUID
+as the `Idempotency-Key` header, which the configured SMS provider must honor to
+deduplicate ambiguous retries. SMTP receives a stable Message-ID and
+X-Tloomberg-Delivery-ID, but SMTP does not guarantee exactly-once delivery. Do not
+promise exactly once for external SMS/email delivery.
 
 Supported channels:
 - **In-app:** durable inbox, read receipts and per-user opt-out.
 - **Email:** SMTP with STARTTLS and verified Identity email only.
 - **SMS:** HTTPS bearer-token webhook adapter and verified Identity phone only.
+  The webhook hostname must exactly match one of
+  `NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS`; DNS answers resolving to non-public
+  addresses are rejected, and HTTP redirects are never followed. Configure the
+  hostname allowlist in the protected deployment environment alongside the URL.
 
 The initial allowlisted templates are welcome, security alert, payment receipt,
 subscription expiry and product update. User-controlled template HTML is not accepted;
@@ -58,14 +64,16 @@ serves `/notifications/*`. Internal enqueue is reachable only on the backend net
 - Production containers are read-only, have no Linux capabilities, and run on the
   private backend network.
 - Configure SMTP and SMS provider credentials in the protected deployment secret store.
-  The repository example file contains placeholders only.
+  Set `NOTIFICATION_SMS_WEBHOOK_ALLOWED_HOSTS` to the exact comma-separated public
+  hostnames used by the SMS URL. The repository example file contains placeholders only.
 
 ## Verification
 
 The Notification workflow applies/checks the isolated PostgreSQL schema, tests
-idempotency, channel opt-outs, queue leases, in-app delivery, private route contracts,
-Identity contact boundaries, provider transport requirements and local/production
-Compose validity. The repository security workflow also scans Notification code,
+idempotency, concurrent queue claims, stale-lease rejection, transient provider retry,
+channel opt-outs, per-user inbox isolation, in-app delivery, forged internal-token
+rejection, DNS/redirect SSRF guards, Identity contact boundaries, provider transport
+requirements and local/production Compose validity. The repository security workflow also scans Notification code,
 audits dependencies, builds the non-root image and validates the production edge route.
 
 ## Cutover notes
