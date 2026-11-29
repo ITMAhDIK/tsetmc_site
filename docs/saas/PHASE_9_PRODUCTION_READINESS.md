@@ -133,3 +133,26 @@ Independent penetration testing, remediation/retest, an incident-response/on-cal
 ## Release rule
 
 Keep Phase 9 and the PR in Draft until the exact current head has green required CI, the full production evidence register is verified and unexpired, and the designated release owner approves the documented rollback/recovery plan. No test-only credential, local PostgreSQL instance, fake SMS/payment provider, placeholder webhook, test age identity or disposable storage bucket may be accepted as production evidence.
+
+
+## External production security acceptance — still blocked
+
+The production release gate intentionally requires current, owned evidence for both
+`public_dns_and_tls` and `independent_penetration_test`, plus
+`production_secrets_and_rotation`, `hosting_firewall_and_network`,
+`web_application_firewall_and_origin_lockdown`, and the other operational gates.
+These cannot be completed by GitHub Actions or by source-code changes alone.
+No production host/domain, live DNS zone, certificate endpoint, secret-manager
+access, WAF configuration, or independent tester report is available in this
+repository task. The release evidence template therefore remains blocked; do not
+change those gates to `verified` without external evidence and a retest report.
+
+The Notification provider-specific acceptance belongs under
+`sms_provider_sandbox_and_delivery`: identify the actual upstream gateway,
+retain its official idempotency documentation, run the duplicate-request and
+lost-response sandbox cases using the same delivery UUID, and prove that the
+provider returns the original result rather than creating a second message.
+Until that test is complete, leave
+`NOTIFICATION_SMS_WEBHOOK_IDEMPOTENCY_SUPPORTED=false`. SMTP cannot be declared
+exactly-once by adding Message-ID headers; uncertain SMTP outcomes require
+provider-log reconciliation.
