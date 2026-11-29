@@ -162,6 +162,11 @@ BEGIN
   END IF;
   target_user := CASE WHEN TG_OP='DELETE' THEN OLD.user_id ELSE NEW.user_id END;
 
+  -- Withdrawal rows may be inserted by trusted service SQL before the normal
+  -- wallet read path has materialized the account row.
+  INSERT INTO wallet_accounts(user_id) VALUES(target_user)
+    ON CONFLICT (user_id) DO NOTHING;
+
   SELECT cash_balance_toman,reserved_cash_toman
     INTO cash_balance,reserved_cash
     FROM wallet_accounts
