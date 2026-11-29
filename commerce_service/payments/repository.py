@@ -746,11 +746,6 @@ def record_verified_payment_failure(
                 raise PaymentRejected("order is not eligible for failure reconciliation")
             if row["attempt_status"] not in {"pending", "failed"}:
                 raise PaymentRejected("payment attempt is not eligible for reconciliation")
-            if row["attempt_status"] == "failed" and row["failure_code"] in {
-                "PaymentNotConfigured", "ProviderConfirmedFailure"
-            }:
-                raise PaymentRejected("payment attempt is already in a final state")
-
             cur.execute(
                 """SELECT order_id,event_type,payload_sha256,processing_status
                    FROM gateway_events WHERE provider=%s AND provider_event_id=%s""",
@@ -764,6 +759,11 @@ def record_verified_payment_failure(
                 if prior["processing_status"] == "processed":
                     return {"already_processed": True, "order_id": order_id, "status": "failed"}
                 raise PaymentRejected("provider failure event requires manual investigation")
+
+            if row["attempt_status"] == "failed" and row["failure_code"] in {
+                "PaymentNotConfigured", "ProviderConfirmedFailure"
+            }:
+                raise PaymentRejected("payment attempt is already in a final state")
 
             cur.execute(
                 """INSERT INTO gateway_events
