@@ -60,7 +60,7 @@ def claim(conn,limit=20):
   conn.execute("""WITH expired AS (
    UPDATE notification_deliveries
    SET status='uncertain',attempts=attempts+1,locked_at=NULL,lock_token=NULL,
-       last_error_code='delivery_lease_expired_outcome_unknown'
+       uncertain_at=now(),last_error_code='delivery_lease_expired_outcome_unknown'
    WHERE status='processing' AND locked_at<now()-interval '5 minutes'
    RETURNING id,notification_id,channel
   )
@@ -94,9 +94,11 @@ def _record_delivery_error(conn,row,error):
  delay=min(3600,30*(2**min(attempts-1,7)))
  conn.execute("""UPDATE notification_deliveries
   SET status=%s,attempts=%s,next_attempt_at=now()+(%s*interval '1 second'),
-      locked_at=NULL,lock_token=NULL,last_error_code=%s
+      locked_at=NULL,lock_token=NULL,
+      uncertain_at=CASE WHEN %s='uncertain' THEN now() ELSE uncertain_at END,
+      last_error_code=%s
   WHERE id=%s AND status='processing' AND lock_token=%s""",
-  (status,attempts,delay,error.code[:80],row["id"],row["lock_token"]))
+  (status,attempts,delay,status,error.code[:80],row["id"],row["lock_token"]))
  if status=="uncertain":
   _audit(conn,"notification_worker","notification.delivery.uncertain",row["notification_id"],
          {"delivery_id":str(row["id"]),"channel":row["channel"],"error_code":error.code})
