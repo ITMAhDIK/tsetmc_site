@@ -1374,3 +1374,34 @@ def test_withdrawal_settlement_is_bound_to_one_withdrawal_even_if_idempotency_ke
         "SELECT count(*) AS n FROM withdrawal_requests WHERE id=ANY(%s) AND status='paid'",
         ([first["id"], second["id"]],),
     ).fetchone()["n"] == 2
+
+
+def test_ledger_idempotent_replay_returns_original_entry_after_balance_is_spent(client, db):
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+
+    client.get("/wallet", headers=auth_headers())
+    credited = post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=100000, idempotency_key="ledger-replay-credit-001",
+        description="Initial wallet credit",
+    )
+    db.commit()
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="admin_debit",
+        amount_toman=-100000, idempotency_key="ledger-replay-spend-001",
+        description="Spend the entire balance",
+    )
+    db.commit()
+
+    replay = post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=100000, idempotency_key="ledger-replay-credit-001",
+        description="Initial wallet credit",
+    )
+    db.commit()
+    assert replay["id"] == credited["id"]
+    assert db.execute(
+        "SELECT count(*) AS n FROM wallet_ledger_entries WHERE user_id=%s",
+        (USER_ID,),
+    ).fetchone()["n"] == 2
+    assert client.get("/wallet", headers=auth_headers()).json()["cash_toman"] == 0
