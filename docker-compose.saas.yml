@@ -56,6 +56,7 @@ services:
     env_file: .env.saas
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       IDENTITY_DATABASE_URL: postgresql://tloomberg_identity:${IDENTITY_POSTGRES_PASSWORD:?Set IDENTITY_POSTGRES_PASSWORD}@identity-postgres:5432/tloomberg_identity
       IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity
       NOTIFICATION_IDENTITY_SERVICE_TOKEN: ${NOTIFICATION_IDENTITY_SERVICE_TOKEN:?Set scoped Notification contact token}
@@ -111,6 +112,7 @@ services:
     env_file: .env.saas
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       COMMERCE_DATABASE_URL: postgresql://tloomberg_commerce:${COMMERCE_POSTGRES_PASSWORD:?Set COMMERCE_POSTGRES_PASSWORD}@commerce-postgres:5432/tloomberg_commerce
       COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce
       COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN:?Set a distinct Commerce private service token}
@@ -171,6 +173,7 @@ services:
     env_file: .env.saas
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       CRM_DATABASE_URL: postgresql://tloomberg_crm:${CRM_POSTGRES_PASSWORD:?Set CRM password}@crm-postgres:5432/tloomberg_crm
       CRM_EXPECTED_DATABASE_NAME: tloomberg_crm
       CRM_PROJECTION_TOKEN: ${CRM_PROJECTION_TOKEN:?Set a distinct CRM projection token}
@@ -233,6 +236,7 @@ services:
     env_file: .env.saas
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       ANALYTICS_DATABASE_URL: postgresql://tloomberg_analytics:${ANALYTICS_POSTGRES_PASSWORD:?Set Analytics password}@analytics-postgres:5432/tloomberg_analytics
       ANALYTICS_EXPECTED_DATABASE_NAME: tloomberg_analytics
       ANALYTICS_TRUSTED_HOSTS: localhost,127.0.0.1,testserver
@@ -263,6 +267,7 @@ services:
     command: ["python","-m","analytics_service.retention_worker"]
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       ANALYTICS_DATABASE_URL: postgresql://tloomberg_analytics:${ANALYTICS_POSTGRES_PASSWORD:?Set Analytics password}@analytics-postgres:5432/tloomberg_analytics
       ANALYTICS_EXPECTED_DATABASE_NAME: tloomberg_analytics
       SAAS_ANALYTICS_RETENTION_DAYS: ${SAAS_ANALYTICS_RETENTION_DAYS:-365}
@@ -311,6 +316,7 @@ services:
     env_file: .env.saas
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       NOTIFICATION_DATABASE_URL: postgresql://tloomberg_notifications:${NOTIFICATION_POSTGRES_PASSWORD:?Set Notification password}@notification-postgres:5432/tloomberg_notifications
       NOTIFICATION_EXPECTED_DATABASE_NAME: tloomberg_notifications
       NOTIFICATION_INGEST_TOKEN: ${NOTIFICATION_INGEST_TOKEN:?Set private Notification ingest token}
@@ -339,6 +345,7 @@ services:
     command: ["python","-m","notification_service.worker"]
     environment:
       APP_ENV: development
+      MIGRATION_ALLOW_LOCAL_DATABASE: ${MIGRATION_ALLOW_LOCAL_DATABASE:-false}
       NOTIFICATION_DATABASE_URL: postgresql://tloomberg_notifications:${NOTIFICATION_POSTGRES_PASSWORD:?Set Notification password}@notification-postgres:5432/tloomberg_notifications
       NOTIFICATION_EXPECTED_DATABASE_NAME: tloomberg_notifications
       IDENTITY_SERVICE_URL: http://identity-api:8000
