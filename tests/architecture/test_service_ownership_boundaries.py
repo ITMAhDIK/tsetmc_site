@@ -160,7 +160,16 @@ def test_production_deploys_exactly_one_identity_owned_otp_sms_worker():
     assert "- scripts/identity_sms_worker.py" in compose
     assert "  saas-sms-worker:" not in compose
     assert "scripts/saas_sms_worker.py" not in compose
-    identity_worker = compose.split("  identity-sms-worker:", 1)[1].split("\n  ", 1)[0]
+
+    lines = compose.splitlines()
+    start = next(i for i, line in enumerate(lines) if line == "  identity-sms-worker:")
+    end = next(
+        (i for i in range(start + 1, len(lines))
+         if lines[i].startswith("  ") and not lines[i].startswith("    ")
+         and lines[i].endswith(":")),
+        len(lines),
+    )
+    identity_worker = "\\n".join(lines[start:end])
     assert "identity-migrate:" in identity_worker
     assert "IDENTITY_DATABASE_URL:" in identity_worker
     assert "IDENTITY_OUTBOX_FERNET_KEY:" in identity_worker
