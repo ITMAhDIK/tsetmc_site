@@ -535,6 +535,27 @@ def user_event_history(
             return rows
 
 
+def erase_user_analytics_data(conn, *, user_id: UUID) -> int:
+    """Erase one user's raw events and rate-limit state atomically.
+
+    Consent history and immutable audit evidence intentionally remain retained.
+    """
+    if not isinstance(user_id, UUID):
+        raise ValueError("user_id must be a UUID")
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM analytics_events WHERE user_id=%s", (user_id,))
+            deleted = cur.rowcount
+            cur.execute("DELETE FROM analytics_ingestion_limits WHERE user_id=%s", (user_id,))
+            cur.execute(
+                """INSERT INTO analytics_audit_logs
+                   (actor_user_id,action,target_type,target_id)
+                   VALUES (%s,'analytics.user_data.erase','user',%s)""",
+                (user_id, str(user_id)),
+            )
+            return deleted
+
+
 def purge_expired_events(
     conn,
     *,
