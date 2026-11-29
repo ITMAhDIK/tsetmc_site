@@ -101,10 +101,15 @@ audits dependencies, builds the non-root image and validates the production edge
 
 ## Cutover notes
 
-The existing Identity OTP outbox/SMS worker is intentionally left in place during this
-phase. OTP delivery is security-critical and must be migrated with a separate
-transactional-outbox bridge and a rehearsed rollback plan; this phase does not silently
-switch login/verification OTP delivery. Likewise, business-event publishers (payment,
+The existing Identity OTP outbox/SMS worker remains a separate component; this phase
+does not silently move login/verification OTP into the Notification Service. That
+Kavenegar worker is independently hardened: it sends a persisted Kavenegar `localid`
+on each attempt, uses the documented provider-side duplicate suppression contract,
+pins HTTPS to a validated public IP while verifying TLS against
+`api.kavenegar.com`, refuses redirects and quarantines expired leases as
+`uncertain`. Its separate Identity and legacy SaaS migrations must be applied by
+their own migration runners. Business-event messages continue to use the Notification
+Service's generic HTTPS webhook adapter and its separate opt-in idempotency contract. Likewise, business-event publishers (payment,
 subscription, CRM and account lifecycle) must be enabled with their own service tokens
 and stable event IDs before those events are sent to customers. The Notification API
 and worker are ready to receive those events, but no production provider or real
