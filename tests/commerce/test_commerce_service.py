@@ -1634,11 +1634,13 @@ def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(client, db
                FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                WHERE n.nspname='public'
                  AND p.proname IN (
+                   'guard_commerce_wallet_ledger_insert',
                    'apply_commerce_wallet_ledger_insert',
+                   'guard_commerce_withdrawal_reservation',
                    'apply_commerce_withdrawal_reservation'
                  )"""
         ).fetchall()
-        assert len(functions) == 2
+        assert len(functions) == 4
         assert all(row["prosecdef"] for row in functions)
         assert all(
             any("search_path=pg_catalog, public" in item for item in (row["proconfig"] or []))
