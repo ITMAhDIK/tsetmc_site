@@ -736,6 +736,12 @@ def test_commerce_admin_plan_and_withdrawal_workflows_write_only_commerce(client
 
     target = uuid4()
     db.execute("INSERT INTO users(id,status) VALUES(%s,'active')", (target,))
+    db.execute("INSERT INTO wallet_accounts(user_id) VALUES(%s)", (target,))
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+    post_ledger_entry(
+        db, user_id=target, bucket="cash", entry_type="topup",
+        amount_toman=25000, idempotency_key="commerce-admin-review-seed-001",
+    )
     withdrawal = db.execute(
         """INSERT INTO withdrawal_requests
            (user_id,amount_toman,status,bank_account_token,idempotency_key)
