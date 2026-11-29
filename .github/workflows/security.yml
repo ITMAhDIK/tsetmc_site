@@ -64,6 +64,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
+      APP_ENV: test
       PGPASSWORD: postgres
       IDENTITY_MIGRATION_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/tloomberg_identity_backup_test
       IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity_backup_test
@@ -427,6 +428,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
+      APP_ENV: test
       PGPASSWORD: postgres
       SAAS_BACKUP_DATABASE_URL: postgresql://saas_backup@127.0.0.1:5432/tloomberg_saas_backup_test
       SAAS_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_saas_backup_test
