@@ -231,15 +231,11 @@ def reconcile_payment_order(
     attempt = get_unresolved_payment_attempt(conn, order_id=order_id)
     if not attempt:
         raise HTTPException(409, detail="no unresolved provider attempt is available for reconciliation")
-    if not attempt["provider_order_id"]:
-        raise HTTPException(
-            409,
-            detail="provider order reference is unavailable; automatic reconciliation is unsafe",
-        )
     gateway = get_gateway(attempt["provider"])
     try:
         verified = gateway.reconcile_payment(
             provider_order_id=attempt["provider_order_id"],
+            idempotency_key=f"commerce-payment-attempt:{attempt['attempt_id']}",
         )
         canonical = {
             "provider_event_id": verified.provider_event_id,
