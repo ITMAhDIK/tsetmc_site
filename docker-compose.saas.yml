@@ -218,8 +218,6 @@ services:
       - python
       - scripts/manage_analytics_migrations.py
       - --apply
-      - --grant-role
-      - tloomberg_analytics
     environment:
       ANALYTICS_MIGRATION_DATABASE_URL: postgresql://tloomberg_analytics:${ANALYTICS_POSTGRES_PASSWORD:?Set Analytics password}@analytics-postgres:5432/tloomberg_analytics
       ANALYTICS_EXPECTED_DATABASE_NAME: tloomberg_analytics
