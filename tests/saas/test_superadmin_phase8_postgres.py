@@ -105,7 +105,6 @@ def admin_context(phase8_schema, monkeypatch):
 def test_backup_routes_are_superadmin_only_and_mfa_protected(admin_context, monkeypatch, tmp_path):
     from saas_core.auth.mfa import totp_code
     import saas_core.admin.api as admin_api
-    import saas_core.admin.service as admin_service
 
     monkeypatch.delenv("IDENTITY_SERVICE_URL", raising=False)
     c=admin_context
@@ -387,7 +386,7 @@ def test_withdrawal_review_referrals_and_audit_are_readable_without_payout_endpo
     audit=client.get("/admin/audit-logs?action=superadmin.withdrawal.review",headers=c["root_headers"])
     assert audit.status_code==200 and audit.json()["logs"]
     paths=set(client.get("/openapi.json").json()["paths"])
-    assert f"/admin/withdrawals/{{withdrawal_id}}/pay" not in paths
+    assert "/admin/withdrawals/{withdrawal_id}/pay" not in paths
 def test_new_privileged_session_requires_mfa_and_totp_cannot_be_replayed(admin_context, monkeypatch):
     from cryptography.fernet import Fernet
     import saas_core.auth.api as auth_api

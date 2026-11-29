@@ -831,7 +831,7 @@ def delete_migration_backup(conn, *, actor_id: UUID, migration_id: str, confirme
         raise ValueError("migration backup was not found")
 
     pattern = re.compile(
-        rf"^tloomberg-saas-migration-\d{{8}}T\d{{6}}Z-\d+\.dump\.age$"
+        r"^tloomberg-saas-migration-\d{8}T\d{6}Z-\d+\.dump\.age$"
     )
     archives = []
     for entry in target.iterdir():

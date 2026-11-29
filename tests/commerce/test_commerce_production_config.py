@@ -1,4 +1,3 @@
-from cryptography.fernet import Fernet
 import pytest
 
 from commerce_service.api import validate_production_configuration

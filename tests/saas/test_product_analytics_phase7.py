@@ -113,7 +113,6 @@ def test_saas_application_mounts_product_analytics_routes():
 
 def test_api_rejects_boolean_values_for_numeric_analytics_fields():
     from pydantic import ValidationError
-    from saas_core.auth.api import app  # Ensure the production entrypoint loads first.
     from saas_core.analytics.api import EventInput
 
     with pytest.raises(ValidationError):

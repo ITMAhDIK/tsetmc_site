@@ -104,7 +104,7 @@ def test_migration_history_rejects_checksum_drift_and_unknown_versions():
 
 
 def test_migration_role_name_allow_list_rejects_sql_fragments():
-    from scripts.manage_saas_migrations import MigrationError, ROLE_NAME
+    from scripts.manage_saas_migrations import ROLE_NAME
 
     assert ROLE_NAME.fullmatch("saas_runtime") is not None
     for value in ('saas_runtime; DROP ROLE postgres', "Runtime", "x" * 64, ""):

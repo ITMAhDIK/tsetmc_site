@@ -4,7 +4,6 @@ from uuid import uuid4
 import pytest
 
 import notification_service.service as svc
-from notification_service.providers import DeliveryError
 
 SECRET = "x" * 40
 

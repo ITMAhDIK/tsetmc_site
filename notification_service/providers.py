@@ -18,7 +18,7 @@ def send_email(destination,subject,text_body,html_body=None):
    if user: smtp.login(user,password)
    refused=smtp.send_message(msg)
    if refused: raise DeliveryError("email_recipient_rejected",False)
- except (OSError,smtplib.SMTPException) as e: raise DeliveryError("email_transport_error") from None
+ except (OSError,smtplib.SMTPException): raise DeliveryError("email_transport_error") from None
  return None
 def send_sms(destination,text_body):
  url=os.getenv("NOTIFICATION_SMS_WEBHOOK_URL","").strip(); token=os.getenv("NOTIFICATION_SMS_WEBHOOK_TOKEN","").strip()

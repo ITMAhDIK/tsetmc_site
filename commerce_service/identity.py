@@ -5,7 +5,6 @@ Identity's private introspection contract and stores only a minimal user project
 """
 from __future__ import annotations
 
-import hmac
 import json
 import os
 from datetime import datetime

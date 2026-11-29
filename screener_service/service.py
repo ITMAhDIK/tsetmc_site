@@ -8,7 +8,6 @@ from decimal import Decimal
 from zipfile import ZIP_DEFLATED, ZipFile
 from xml.sax.saxutils import escape as xml_escape
 
-from site_api.errors import ApiError
 
 
 def _xlsx_column_name(index):

@@ -1,7 +1,6 @@
 """Private Commerce client used by SaaS for account subscription views and entitlements."""
 from __future__ import annotations
 
-import hmac
 import json
 import os
 from urllib.error import HTTPError, URLError

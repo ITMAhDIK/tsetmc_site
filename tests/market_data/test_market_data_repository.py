@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from pathlib import Path
 
 import pytest
 
-from market_data_service.repository import MarketDataRepository
 from market_data_service.dates import gregorian_to_jalali_date, normalize_symbol
 
 

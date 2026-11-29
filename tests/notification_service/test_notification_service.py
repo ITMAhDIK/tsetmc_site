@@ -1,6 +1,5 @@
 from pathlib import Path
 from uuid import uuid4
-from fastapi.testclient import TestClient
 from fastapi import HTTPException
 import pytest
 ROOT=Path(__file__).resolve().parents[2]

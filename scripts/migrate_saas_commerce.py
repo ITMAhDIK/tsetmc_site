@@ -10,7 +10,6 @@ import argparse
 import os
 import sys
 from collections import OrderedDict
-from pathlib import Path
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict

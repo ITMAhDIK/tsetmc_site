@@ -10,7 +10,6 @@ from .service import (
 )
 from ..auth.api import current_user, get_conn
 from ..auth.identity_client import identity_enabled, user_action, IdentityUnauthorized, IdentityUnavailable, IdentityRequestError
-from fastapi import Request
 
 router = APIRouter(prefix="/account", tags=["account"])
 

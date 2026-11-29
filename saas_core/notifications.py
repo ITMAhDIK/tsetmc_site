@@ -10,7 +10,6 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -77,7 +76,7 @@ class KavenegarSmsSender:
                 if response.status != 200:
                     raise SmsDeliveryError("SMS provider returned an HTTP error")
                 data = json.loads(response.read(64 * 1024).decode("utf-8"))
-        except HTTPError as exc:
+        except HTTPError:
             raise SmsDeliveryError("SMS provider rejected the request") from None
         except (URLError, TimeoutError, OSError):
             raise SmsDeliveryError("SMS provider is temporarily unreachable") from None

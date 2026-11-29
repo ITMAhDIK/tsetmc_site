@@ -10,7 +10,6 @@ import os
 import sqlite3
 from datetime import date
 from pathlib import Path
-from urllib.parse import quote
 
 from .dates import (
     gregorian_to_jalali_date, normalize_gregorian_date, normalize_symbol,

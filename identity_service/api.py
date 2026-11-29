@@ -5,11 +5,8 @@ import hmac
 import hashlib
 import json
 import os
-import re
 import secrets
-import time
 from contextlib import asynccontextmanager
-from datetime import timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -18,7 +15,7 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 from cryptography.fernet import Fernet
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -26,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from saas_core.auth.mfa import matching_counter, new_totp_secret, provisioning_uri
 from saas_core.auth.service import (
-    AuthenticationError, ConfigurationError, hash_password,
+    ConfigurationError, hash_password,
     hash_session_token, new_otp, new_session_token, normalize_phone,
     verify_password, _DUMMY_PASSWORD_HASH, SESSION_TTL, OTP_TTL,
 )

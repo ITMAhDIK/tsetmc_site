@@ -6,7 +6,6 @@ interaction UUIDs and follow-up UUIDs are preserved. Run first with --dry-run.
 """
 from __future__ import annotations
 import argparse,os,sys
-from urllib.parse import urlsplit
 import psycopg
 from psycopg.rows import dict_row
 

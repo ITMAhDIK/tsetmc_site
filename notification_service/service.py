@@ -1,7 +1,6 @@
 """Idempotent notification enqueue, inbox, and leased delivery queue."""
 from __future__ import annotations
 import hashlib,hmac,json,os,re,uuid,html
-from uuid import UUID
 from fastapi import HTTPException
 from notification_service.identity import verified_contact
 from notification_service.providers import send_email,send_sms,DeliveryError
