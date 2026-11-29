@@ -48,7 +48,7 @@ def client():
     app.dependency_overrides[get_conn] = database
     app.dependency_overrides[current_user] = identity
     try:
-        with psycopg.connect(DSN) as conn:
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
             assert conn.execute("SELECT current_database() AS name").fetchone()["name"] == EXPECTED
         yield TestClient(app)
     finally:
