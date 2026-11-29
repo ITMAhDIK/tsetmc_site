@@ -30,7 +30,8 @@ def phase8_schema():
                          "012_bind_legal_versions_to_otp.sql",
                          "013_immutable_legal_acceptance.sql",
                          "014_customer_relationship_management.sql",
-                         "015_superadmin_backup_permission.sql"):
+                         "015_superadmin_backup_permission.sql",
+                         "016_sms_outbox_provider_idempotency.sql"):
                 with open(os.path.join(root,"saas_core","schema",name),encoding="utf-8") as stream:
                     conn.execute(stream.read())
         yield schema
