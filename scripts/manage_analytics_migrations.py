@@ -19,8 +19,10 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 try:
     from .production_release_guard import enforce_remote_migration_release_gate
+    from .database_isolation import enforce_database_connect_isolation
 except ImportError:  # direct execution via python scripts/manage_*_migrations.py
     from production_release_guard import enforce_remote_migration_release_gate
+    from database_isolation import enforce_database_connect_isolation
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = ROOT / "analytics_service" / "schema"
@@ -241,6 +243,10 @@ def run(*, apply: bool, grant_role: str | None = None) -> int:
 
         if grant_role:
             _grant_runtime_role(conn, grant_role)
+            enforce_database_connect_isolation(
+                conn, runtime_role=grant_role,
+                peer_roles=os.getenv("SERVICE_DATABASE_PEER_ROLES", "").split(","),
+            )
 
         final_recorded = _recorded_migrations(conn)
         remaining = _validate_history(migrations, final_recorded)
