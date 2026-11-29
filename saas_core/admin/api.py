@@ -18,8 +18,26 @@ router=APIRouter(prefix="/admin",tags=["superadmin"],dependencies=[Depends(requi
 
 def _require(conn, principal, permission):
     user_id = principal["id"]
-    if identity_enabled() and not isinstance(principal.get("permissions"), list):
-        raise HTTPException(status_code=503, detail="Identity authorization claims are unavailable")
+    if identity_enabled():
+        roles = principal.get("roles")
+        if not isinstance(roles, list) or not isinstance(principal.get("permissions"), list):
+            raise HTTPException(status_code=503, detail="Identity authorization claims are unavailable")
+        if "superadmin" not in roles:
+            raise HTTPException(status_code=403, detail="Super Admin role required")
+    else:
+        # Legacy/local development mode still checks the authoritative local
+        # role table; a copied permission set alone must never imply root access.
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT EXISTS(
+                    SELECT 1 FROM user_roles ur
+                    JOIN roles r ON r.id=ur.role_id
+                    WHERE ur.user_id=%s AND r.code='superadmin'
+                ) AS allowed""",
+                (user_id,),
+            )
+            if not cur.fetchone()["allowed"]:
+                raise HTTPException(status_code=403, detail="Super Admin role required")
     try:
         require_permission(conn, user_id, "superadmin.console.access", principal=principal)
         require_permission(conn,user_id,permission,principal=principal)
