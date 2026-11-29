@@ -160,7 +160,7 @@ def test_every_production_compose_service_has_a_dependency_path_to_the_release_g
             return False
         visited.add(service)
         return any(
-            dependency == "saas-release-gate" or reaches_gate(dependency, visited)
+            dependency == "saas-release-gate" or reaches_gate(dependency, set(visited))
             for dependency in dependencies(service)
         )
 
