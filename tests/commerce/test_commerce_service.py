@@ -883,6 +883,13 @@ def test_database_wallet_guard_rejects_direct_sql_overdraft_and_reserved_cash_sp
     from commerce_service.wallet.wallet_repository import post_ledger_entry
 
     client.get("/wallet", headers=auth_headers())
+    with pytest.raises(psycopg.errors.RaiseException, match="maintained only by ledger"):
+        db.execute(
+            "UPDATE wallet_accounts SET cash_balance_toman=999999 WHERE user_id=%s",
+            (USER_ID,),
+        )
+    db.rollback()
+
     post_ledger_entry(
         db, user_id=USER_ID, bucket="cash", entry_type="topup",
         amount_toman=500000, idempotency_key="db-guard-seed-cash-001",
@@ -984,6 +991,16 @@ def test_concurrent_wallet_payments_cannot_double_spend_one_balance(client, db):
     balances = client.get("/wallet", headers=auth_headers()).json()
     assert balances["cash_toman"] == 0
     assert balances["gift_toman"] == 0
+    counters = db.execute(
+        """SELECT cash_balance_toman,gift_balance_toman,reserved_cash_toman
+           FROM wallet_accounts WHERE user_id=%s""",
+        (USER_ID,),
+    ).fetchone()
+    assert counters == {
+        "cash_balance_toman": 0,
+        "gift_balance_toman": 0,
+        "reserved_cash_toman": 0,
+    }
     statuses = db.execute(
         "SELECT status,count(*) AS n FROM payment_orders WHERE id=ANY(%s) GROUP BY status",
         (order_ids,),
