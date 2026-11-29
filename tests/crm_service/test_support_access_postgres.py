@@ -143,3 +143,31 @@ def test_support_ticket_and_internal_note_are_isolated_by_user_and_role(client):
         headers={"Authorization": f"Bearer {no_mfa_staff_token}"},
     )
     assert denied_staff.status_code == 403
+
+ 
+def test_crm_customer_search_treats_sql_injection_payload_as_literal(client):
+    marker_id = uuid4()
+    marker_name = "crm-injection-" + marker_id.hex[:12]
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """INSERT INTO crm_customers
+               (user_id,username,display_name,account_status,created_at)
+               VALUES (%s,%s,%s,'active',now())""",
+            (marker_id, marker_name, "Injection regression fixture"),
+        )
+        conn.commit()
+    token = "crm-read-" + uuid4().hex
+    _PRINCIPALS[token] = _principal(permissions=("crm.read",), mfa=True)
+    try:
+        response = client.get(
+            "/crm/customers",
+            params={"q": "' OR '1'='1 --"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["total"] == 0
+        assert marker_name not in str(response.json())
+    finally:
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
+            conn.execute("DELETE FROM crm_customers WHERE user_id=%s", (marker_id,))
+            conn.commit()
