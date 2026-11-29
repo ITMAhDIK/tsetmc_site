@@ -254,14 +254,21 @@ def _record_sms_failure(conn, row: dict, error: SmsDeliveryError, max_attempts: 
     else:
         status = "failed"
     retry_seconds = min(900, 30 * (2 ** max(0, attempts - 1)))
-    conn.execute(
+    updated = conn.execute(
         """UPDATE notification_outbox
            SET status=%s,locked_at=NULL,lock_token=NULL,last_error=%s,
                next_attempt_at=now()+(%s * interval '1 second')
-           WHERE id=%s AND status='pending' AND lock_token=%s""",
+           WHERE id=%s AND status='pending' AND lock_token=%s
+           RETURNING status""",
         (status,error.code[:120],retry_seconds,row["id"],row["lock_token"]),
-    )
-    return status
+    ).fetchone()
+    if updated:
+        return updated["status"]
+    current = conn.execute(
+        "SELECT status FROM notification_outbox WHERE id=%s",
+        (row["id"],),
+    ).fetchone()
+    return current["status"] if current else "missing"
 
 
 def dispatch_sms_batch(
@@ -298,19 +305,21 @@ def dispatch_sms_batch(
             provider_message_id = sender.send(
                 receptor,message,local_id=int(row["kavenegar_local_id"])
             )
-            conn.execute(
-                """UPDATE notification_outbox
-                   SET status='sent',sent_at=now(),locked_at=NULL,lock_token=NULL,
-                       provider_message_id=%s,last_error=NULL
-                   WHERE id=%s AND status='pending' AND lock_token=%s""",
-                (str(provider_message_id)[:80] if provider_message_id is not None else None,
-                 row["id"],row["lock_token"]),
-            )
-            current = conn.execute(
-                "SELECT status FROM notification_outbox WHERE id=%s",(row["id"],)
-            ).fetchone()
-            if current and current["status"] == "sent":
+            with conn.transaction():
+                updated = conn.execute(
+                    """UPDATE notification_outbox
+                       SET status='sent',sent_at=now(),locked_at=NULL,lock_token=NULL,
+                           provider_message_id=%s,last_error=NULL
+                       WHERE id=%s AND status='pending' AND lock_token=%s
+                       RETURNING id""",
+                    (str(provider_message_id)[:80] if provider_message_id is not None else None,
+                     row["id"],row["lock_token"]),
+                ).fetchone()
+            if updated:
                 delivered += 1
+            else:
+                # Another worker/operator changed the row while the provider call
+                # was in flight. Do not claim success or overwrite that decision.
         except SmsDeliveryError as error:
             with conn.transaction():
                 status = _record_sms_failure(conn,row,error,max_attempts)
