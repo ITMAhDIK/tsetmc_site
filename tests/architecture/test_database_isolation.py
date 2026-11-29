@@ -95,73 +95,108 @@ def test_real_postgres_blocks_peer_and_public_database_connections():
     from scripts.database_isolation import enforce_database_connect_isolation
 
     admin_url = os.environ["SAAS_TEST_DATABASE_URL"]
-    suffix = uuid.uuid4().hex[:10]
-    db_a, db_b = f"isolation_a_{suffix}", f"isolation_b_{suffix}"
-    role_a, role_b, outsider = (
-        f"isolation_a_{suffix}", f"isolation_b_{suffix}", f"isolation_x_{suffix}"
-    )
-    password_a, password_b, password_x = (
-        f"only-a-{suffix}", f"only-b-{suffix}", f"outsider-{suffix}"
-    )
+    suffix = uuid.uuid4().hex[:8]
+    services = ("identity", "commerce", "analytics", "saas", "crm", "notification")
+    databases = {service: f"iso_{service}_{suffix}" for service in services}
+    roles = {service: f"iso_{service}_{suffix}" for service in services}
+    passwords = {service: f"only-{service}-{suffix}" for service in services}
+    outsider = f"iso_outsider_{suffix}"
+    outsider_password = f"outsider-{suffix}"
     created_roles: list[str] = []
     created_databases: list[str] = []
 
     with psycopg.connect(admin_url, autocommit=True) as admin:
-        for role, password in ((role_a, password_a), (role_b, password_b), (outsider, password_x)):
+        for service in services:
             admin.execute(
                 sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
-                    sql.Identifier(role), sql.Literal(password)
+                    sql.Identifier(roles[service]), sql.Literal(passwords[service])
                 )
             )
-            created_roles.append(role)
-        for database in (db_a, db_b):
+            created_roles.append(roles[service])
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(outsider), sql.Literal(outsider_password)
+            )
+        )
+        created_roles.append(outsider)
+
+        for service in services:
+            database = databases[service]
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
             created_databases.append(database)
-        # Seed explicit peer grants as well as PostgreSQL's default PUBLIC CONNECT.
-        admin.execute(
-            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-                sql.Identifier(db_a), sql.Identifier(role_b)
-            )
-        )
-        admin.execute(
-            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-                sql.Identifier(db_b), sql.Identifier(role_a)
-            )
-        )
+
+        # Seed explicit cross-service grants in addition to PostgreSQL's default PUBLIC CONNECT.
+        for owner in services:
+            for peer in services:
+                if peer == owner:
+                    continue
+                admin.execute(
+                    sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                        sql.Identifier(databases[owner]), sql.Identifier(roles[peer])
+                    )
+                )
 
     try:
-        with psycopg.connect(make_conninfo(admin_url, dbname=db_a), autocommit=True) as conn_a:
-            result_a = enforce_database_connect_isolation(
-                conn_a, runtime_role=role_a, peer_roles=[role_b]
+        for owner in services:
+            peer_roles = [roles[peer] for peer in services if peer != owner]
+            with psycopg.connect(
+                make_conninfo(admin_url, dbname=databases[owner]), autocommit=True
+            ) as conn:
+                result = enforce_database_connect_isolation(
+                    conn, runtime_role=roles[owner], peer_roles=peer_roles
+                )
+                assert result["public_connect"] is False
+                conn.execute("CREATE TABLE public.private_marker (value text)")
+                conn.execute(
+                    "INSERT INTO public.private_marker VALUES (%s)",
+                    (f"{owner}-secret",),
+                )
+
+        # Every service can connect to its own database.
+        for service in services:
+            dsn = make_conninfo(
+                admin_url,
+                dbname=databases[service],
+                user=roles[service],
+                password=passwords[service],
             )
-            assert result_a["public_connect"] is False
-            conn_a.execute("CREATE TABLE public.private_marker (value text)")
-            conn_a.execute("INSERT INTO public.private_marker VALUES ('database-a-secret')")
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                assert conn.execute("SELECT current_database()").fetchone()[0] == databases[service]
 
-        with psycopg.connect(make_conninfo(admin_url, dbname=db_b), autocommit=True) as conn_b:
-            result_b = enforce_database_connect_isolation(
-                conn_b, runtime_role=role_b, peer_roles=[role_a]
+        # No service role can open a session to any peer service database.
+        for service in services:
+            for peer in services:
+                if peer == service:
+                    continue
+                dsn = make_conninfo(
+                    admin_url,
+                    dbname=databases[peer],
+                    user=roles[service],
+                    password=passwords[service],
+                )
+                with pytest.raises(
+                    psycopg.OperationalError, match="permission denied for database"
+                ):
+                    psycopg.connect(dsn, connect_timeout=3)
+
+        for service in services:
+            outsider_dsn = make_conninfo(
+                admin_url,
+                dbname=databases[service],
+                user=outsider,
+                password=outsider_password,
             )
-            assert result_b["public_connect"] is False
-
-        own_a = make_conninfo(admin_url, dbname=db_a, user=role_a, password=password_a)
-        own_b = make_conninfo(admin_url, dbname=db_b, user=role_b, password=password_b)
-        with psycopg.connect(own_a, connect_timeout=5) as conn:
-            assert conn.execute("SELECT current_database()").fetchone()[0] == db_a
-        with psycopg.connect(own_b, connect_timeout=5) as conn:
-            assert conn.execute("SELECT current_database()").fetchone()[0] == db_b
-
-        with pytest.raises(psycopg.OperationalError, match="permission denied for database"):
-            psycopg.connect(make_conninfo(admin_url, dbname=db_b, user=role_a, password=password_a), connect_timeout=3)
-        with pytest.raises(psycopg.OperationalError, match="permission denied for database"):
-            psycopg.connect(make_conninfo(admin_url, dbname=db_a, user=role_b, password=password_b), connect_timeout=3)
-        with pytest.raises(psycopg.OperationalError, match="permission denied for database"):
-            psycopg.connect(make_conninfo(admin_url, dbname=db_a, user=outsider, password=password_x), connect_timeout=3)
+            with pytest.raises(
+                psycopg.OperationalError, match="permission denied for database"
+            ):
+                psycopg.connect(outsider_dsn, connect_timeout=3)
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:
             for database in reversed(created_databases):
                 admin.execute(
-                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database))
+                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                        sql.Identifier(database)
+                    )
                 )
             for role in reversed(created_roles):
                 admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
