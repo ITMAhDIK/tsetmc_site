@@ -96,7 +96,13 @@ def test_no_production_runtime_service_starts_until_all_six_database_isolation_m
     )
     for service in runtimes:
         block = _service_block(compose, service)
-        for migration in migrations:
+        # The OTP worker is a single-database Identity workload. Identity's
+        # migration applies the ACLs to its database; it must not depend on
+        # unrelated microservice migrations or weaken the other runtime gates.
+        required_migrations = (
+            ("identity-migrate",) if service == "identity-sms-worker" else migrations
+        )
+        for migration in required_migrations:
             assert f"      {migration}:" in block, (
                 f"{service} can start before {migration} hardens its database ACL"
             )
