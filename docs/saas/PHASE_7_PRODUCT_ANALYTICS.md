@@ -35,8 +35,10 @@ cross-service foreign keys.
   counted as duplicates, but reusing the same ID with a different payload
   returns a validation error and stores no conflicting event.
 - Revoking consent immediately stops collection and deletes that user's
-  identifiable raw events and rate-limit state. Append-only consent history
-  is retained as evidence.
+  identifiable raw events and rate-limit state. `DELETE /analytics/me/data`
+  provides authenticated self-service erasure, clears rate-limit state and
+  withdraws consent in the same transaction. Append-only consent history and
+  erasure audit evidence remain retained.
 
 ## Reporting and controls
 
@@ -56,6 +58,7 @@ prerequisites are provisioned and reviewed.
 
 - `GET /analytics/consent`, `PUT /analytics/consent`
 - `POST /analytics/events`
+- `DELETE /analytics/me/data` — erase the authenticated user's event data and withdraw consent
 - `GET /analytics/admin/overview`, `pages`, `heatmap`, `funnel`,
   `retention`, `paths`
 - `GET /analytics/admin/users/{user_id}/events`
