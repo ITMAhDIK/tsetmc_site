@@ -1,0 +1,151 @@
+"""PostgreSQL database-level isolation for independently owned services.
+
+Each service database must grant CONNECT only to its own runtime role (and
+explicitly approved backup roles). PostgreSQL grants CONNECT to PUBLIC by
+default; without revoking that privilege, separate database names alone do
+not prevent a peer service role from opening a session on the same cluster.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+from psycopg import sql
+
+_ROLE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+
+class DatabaseIsolationError(RuntimeError):
+    """A service runtime role violates the database ownership boundary."""
+
+
+def _validate_role(role: str, label: str) -> str:
+    value = role.strip()
+    if not _ROLE.fullmatch(value):
+        raise DatabaseIsolationError(f"{label} contains an invalid PostgreSQL role name")
+    return value
+
+
+def enforce_database_connect_isolation(
+    conn,
+    *,
+    runtime_role: str,
+    peer_roles: Iterable[str] = (),
+    additional_allowed_roles: Iterable[str] = (),
+) -> dict[str, object]:
+    """Revoke PUBLIC/peer CONNECT and allow only the owning runtime and approved roles.
+
+    The migration connection must be the database owner or an administrator
+    allowed to change database ACLs. This function is called only by explicit
+    production migration --apply commands that also grant the runtime role.
+    """
+    runtime = _validate_role(runtime_role, "runtime role")
+    peers = sorted({_validate_role(role, "peer role") for role in peer_roles if role.strip()})
+    extras = sorted(
+        {_validate_role(role, "additional allowed role") for role in additional_allowed_roles if role.strip()}
+    )
+    if runtime in peers:
+        raise DatabaseIsolationError("runtime role cannot also be listed as a peer role")
+    if set(extras) & set(peers):
+        raise DatabaseIsolationError("an allowed backup role cannot also be a peer role")
+
+    with conn.transaction():
+        current = conn.execute(
+            """SELECT d.datname, r.rolname, r.rolsuper, r.rolcreatedb,
+                      r.rolcreaterole, r.rolreplication, r.rolbypassrls,
+                      (d.datdba = r.oid) AS owns_database
+               FROM pg_database d
+               JOIN pg_roles r ON r.rolname = %s
+               WHERE d.datname = current_database()""",
+            (runtime,),
+        ).fetchone()
+        if not current:
+            raise DatabaseIsolationError(f"runtime role {runtime!r} does not exist")
+        if any(
+            bool(current[key])
+            for key in ("rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls", "owns_database")
+        ):
+            raise DatabaseIsolationError(
+                f"runtime role {runtime!r} must not be privileged or own the service database"
+            )
+
+        existing = {
+            row["rolname"]
+            for row in conn.execute(
+                "SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)",
+                (peers + extras,),
+            ).fetchall()
+        }
+        missing_extras = set(extras) - existing
+        if missing_extras:
+            raise DatabaseIsolationError(
+                "approved additional database roles do not exist: " + ", ".join(sorted(missing_extras))
+            )
+
+        database = sql.Identifier(current["datname"])
+        conn.execute(
+            sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database)
+        )
+        for peer in peers:
+            if peer in existing:
+                conn.execute(
+                    sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
+                        database, sql.Identifier(peer)
+                    )
+                )
+        conn.execute(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                database, sql.Identifier(runtime)
+            )
+        )
+        for role in extras:
+            conn.execute(
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    database, sql.Identifier(role)
+                )
+            )
+
+        public_connect = conn.execute(
+            """SELECT EXISTS (
+                 SELECT 1
+                 FROM pg_database d
+                 CROSS JOIN LATERAL aclexplode(
+                   COALESCE(d.datacl, acldefault('d', d.datdba))
+                 ) acl
+                 WHERE d.datname = current_database()
+                   AND acl.grantee = 0
+                   AND acl.privilege_type = 'CONNECT'
+               ) AS allowed"""
+        ).fetchone()["allowed"]
+        if public_connect:
+            raise DatabaseIsolationError("PUBLIC still has CONNECT on the service database")
+
+        for peer in peers:
+            if peer in existing and conn.execute(
+                "SELECT has_database_privilege(%s, current_database(), 'CONNECT') AS allowed",
+                (peer,),
+            ).fetchone()["allowed"]:
+                raise DatabaseIsolationError(
+                    f"peer runtime role {peer!r} can still CONNECT to this service database"
+                )
+
+        if not conn.execute(
+            "SELECT has_database_privilege(%s, current_database(), 'CONNECT') AS allowed",
+            (runtime,),
+        ).fetchone()["allowed"]:
+            raise DatabaseIsolationError("owning runtime role was not granted CONNECT")
+
+        for role in extras:
+            if not conn.execute(
+                "SELECT has_database_privilege(%s, current_database(), 'CONNECT') AS allowed",
+                (role,),
+            ).fetchone()["allowed"]:
+                raise DatabaseIsolationError(f"approved role {role!r} was not granted CONNECT")
+
+    return {
+        "database": current["datname"],
+        "runtime_role": runtime,
+        "peer_roles_revoked": sorted(set(peers) & existing),
+        "additional_allowed_roles": extras,
+        "public_connect": False,
+    }
