@@ -202,7 +202,7 @@ def settle_verified_payment(conn, *, order_id: UUID, attempt_id: UUID, provider:
                 raise PaymentRejected("order is already settled by a different provider event")
             if row["status"] not in {"created","pending"}:
                 raise PaymentRejected("order is not eligible for settlement")
-            if row["attempt_status"] != "pending" and not (
+            if row["attempt_status"] not in {"initiated", "pending"} and not (
                 row["attempt_status"] == "failed"
                 and row["failure_code"] not in {"PaymentNotConfigured", "ProviderConfirmedFailure"}
             ):
@@ -700,8 +700,8 @@ def get_unresolved_payment_attempt(conn, *, order_id: UUID):
                FROM payment_orders o
                JOIN payment_attempts a ON a.order_id=o.id
                WHERE o.id=%s
-                 AND a.status IN ('pending','failed')
-                 AND (a.status='pending' OR COALESCE(a.failure_code,'') NOT IN
+                 AND a.status IN ('initiated','pending','failed')
+                 AND (a.status IN ('initiated','pending') OR COALESCE(a.failure_code,'') NOT IN
                       ('PaymentNotConfigured','ProviderConfirmedFailure'))
                ORDER BY a.created_at DESC,a.id DESC
                LIMIT 1""",
@@ -746,7 +746,7 @@ def record_verified_payment_failure(
                 raise PaymentRejected("a paid order cannot be changed to failed")
             if row["status"] not in {"created", "pending"}:
                 raise PaymentRejected("order is not eligible for failure reconciliation")
-            if row["attempt_status"] not in {"pending", "failed"}:
+            if row["attempt_status"] not in {"initiated", "pending", "failed"}:
                 raise PaymentRejected("payment attempt is not eligible for reconciliation")
             cur.execute(
                 """SELECT order_id,event_type,payload_sha256,processing_status
