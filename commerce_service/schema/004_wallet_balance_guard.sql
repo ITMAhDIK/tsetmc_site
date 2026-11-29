@@ -1,3 +1,62 @@
+-- Refuse to install the guard over already-invalid financial state. Such
+-- balances must be reconciled explicitly before this migration is approved.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM wallet_ledger_entries
+     GROUP BY user_id,bucket
+    HAVING SUM(amount_toman) < 0
+  ) THEN
+    RAISE EXCEPTION 'wallet migration blocked: an existing wallet bucket has a negative balance';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM wallet_accounts wa
+      LEFT JOIN (
+        SELECT user_id,SUM(amount_toman) AS cash_balance
+          FROM wallet_ledger_entries
+         WHERE bucket='cash'
+         GROUP BY user_id
+      ) cash ON cash.user_id=wa.user_id
+      LEFT JOIN (
+        SELECT user_id,SUM(amount_toman) AS reserved_cash
+          FROM withdrawal_requests
+         WHERE status IN ('requested','approved')
+         GROUP BY user_id
+      ) reserved ON reserved.user_id=wa.user_id
+     WHERE COALESCE(cash.cash_balance,0) < COALESCE(reserved.reserved_cash,0)
+  ) THEN
+    RAISE EXCEPTION 'wallet migration blocked: reserved withdrawals exceed an existing cash balance';
+  END IF;
+
+  IF EXISTS (
+    SELECT reference_id
+      FROM wallet_ledger_entries
+     WHERE entry_type='withdrawal_debit'
+       AND reference_type='withdrawal'
+       AND reference_id IS NOT NULL
+     GROUP BY reference_id
+    HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'wallet migration blocked: duplicate withdrawal settlement ledger references exist';
+  END IF;
+
+  IF EXISTS (
+    SELECT reference_id,bucket
+      FROM wallet_ledger_entries
+     WHERE entry_type='purchase_debit'
+       AND reference_type='payment_order'
+       AND reference_id IS NOT NULL
+     GROUP BY reference_id,bucket
+    HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'wallet migration blocked: duplicate purchase debit ledger references exist';
+  END IF;
+END;
+$$;
+
 -- Enforce wallet solvency inside PostgreSQL, not only in application code.
 -- The per-wallet row lock serializes every ledger INSERT for one user, including
 -- writes issued outside the Python repository (e.g. an accidentally exposed SQL path).
