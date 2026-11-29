@@ -104,6 +104,10 @@ def test_remote_migration_entrypoints_and_compose_services_enforce_the_same_evid
         block = _service_block(compose, service)
         source = (ROOT / script).read_text(encoding="utf-8")
         assert "enforce_remote_migration_release_gate" in source, script
+        # Even docker compose run --no-deps must inherit production mode and
+        # invoke the guarded entrypoint; the Compose dependency is not the only
+        # control preventing migration execution.
+        assert "APP_ENV: production" in block, service
         assert "SAAS_RELEASE_EVIDENCE_FILE: /run/secrets/saas_release_evidence.json" in block
         assert "source: ${SAAS_RELEASE_EVIDENCE_FILE:?" in block
         assert "target: /run/secrets/saas_release_evidence.json" in block
