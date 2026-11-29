@@ -222,6 +222,37 @@ def settle_withdrawal(conn, *, withdrawal_id: UUID, reviewer_id: UUID, idempoten
             request = cur.fetchone()
             if not request:
                 raise LookupError("withdrawal request not found")
+            if request["status"] == "paid":
+                settled = cur.execute(
+                    """SELECT user_id,bucket,entry_type,amount_toman,reference_type,
+                              reference_id,description
+                       FROM wallet_ledger_entries
+                       WHERE reference_type='withdrawal' AND reference_id=%s
+                         AND entry_type='withdrawal_debit'""",
+                    (withdrawal_id,),
+                ).fetchone()
+                if not settled:
+                    raise RuntimeError(
+                        "withdrawal is marked paid but its immutable ledger debit is missing"
+                    )
+                expected = (
+                    request["user_id"], "cash", "withdrawal_debit",
+                    -request["amount_toman"], "withdrawal", withdrawal_id,
+                    "Confirmed bank withdrawal",
+                )
+                actual = tuple(settled[key] for key in (
+                    "user_id","bucket","entry_type","amount_toman",
+                    "reference_type","reference_id","description",
+                ))
+                if actual != expected:
+                    raise RuntimeError(
+                        "paid withdrawal ledger entry does not match its withdrawal record"
+                    )
+                return {
+                    "withdrawal_id": withdrawal_id,
+                    "status": "paid",
+                    "already_processed": True,
+                }
             if request["status"] != "approved":
                 raise ValueError("only approved withdrawals can be settled")
             post_ledger_entry(
@@ -235,4 +266,8 @@ def settle_withdrawal(conn, *, withdrawal_id: UUID, reviewer_id: UUID, idempoten
                    reviewed_at=COALESCE(reviewed_at,now()),reviewed_by=%s
                    WHERE id=%s AND status='approved'""", (reviewer_id,withdrawal_id)
             )
-            return {"withdrawal_id":withdrawal_id,"status":"paid"}
+            return {
+                "withdrawal_id":withdrawal_id,
+                "status":"paid",
+                "already_processed":False,
+            }
