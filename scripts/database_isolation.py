@@ -32,6 +32,7 @@ def enforce_database_connect_isolation(
     runtime_role: str,
     peer_roles: Iterable[str] = (),
     additional_allowed_roles: Iterable[str] = (),
+    peer_database_names: Iterable[str] = (),
 ) -> dict[str, object]:
     """Revoke PUBLIC/peer CONNECT and allow only the owning runtime and approved roles.
 
@@ -44,12 +45,52 @@ def enforce_database_connect_isolation(
     extras = sorted(
         {_validate_role(role, "additional allowed role") for role in additional_allowed_roles if role.strip()}
     )
+    peer_databases = sorted({name.strip() for name in peer_database_names if name.strip()})
     if runtime in peers:
         raise DatabaseIsolationError("runtime role cannot also be listed as a peer role")
     if set(extras) & set(peers):
         raise DatabaseIsolationError("an allowed backup role cannot also be a peer role")
 
     with conn.transaction():
+        migration_owner = conn.execute(
+            """SELECT r.rolname, r.rolsuper, r.rolcreatedb, r.rolcreaterole,
+                      r.rolreplication, r.rolbypassrls, r.rolcanlogin,
+                      (d.datdba = r.oid) AS owns_database
+               FROM pg_database d
+               JOIN pg_roles r ON r.rolname = current_user
+               WHERE d.datname = current_database()"""
+        ).fetchone()
+        if not migration_owner or not migration_owner["owns_database"] or not migration_owner["rolcanlogin"] or any(
+            bool(migration_owner[key])
+            for key in ("rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls")
+        ):
+            raise DatabaseIsolationError(
+                "migration connection must be a non-privileged owner of only its service database"
+            )
+
+        peer_database_owners = conn.execute(
+            """SELECT d.datname, r.rolname, r.rolsuper, r.rolcreatedb,
+                      r.rolcreaterole, r.rolreplication, r.rolbypassrls,
+                      r.rolcanlogin
+               FROM pg_database d
+               JOIN pg_roles r ON r.oid = d.datdba
+               WHERE d.datname = ANY(%s)""",
+            (peer_databases,),
+        ).fetchall()
+        owner_names = {row["rolname"] for row in peer_database_owners}
+        if migration_owner["rolname"] in owner_names:
+            raise DatabaseIsolationError(
+                "migration owner must not own another service database"
+            )
+        for owner in peer_database_owners:
+            if (
+                owner["rolsuper"] or owner["rolcreatedb"] or owner["rolcreaterole"]
+                or owner["rolreplication"] or owner["rolbypassrls"] or not owner["rolcanlogin"]
+            ):
+                raise DatabaseIsolationError(
+                    f"peer database owner {owner['rolname']!r} is privileged or invalid"
+                )
+
         current = conn.execute(
             """SELECT d.datname, r.rolname, r.rolsuper, r.rolcreatedb,
                       r.rolcreaterole, r.rolreplication, r.rolbypassrls, r.rolcanlogin,
@@ -76,7 +117,7 @@ def enforce_database_connect_isolation(
                FROM pg_roles r CROSS JOIN pg_database d
                WHERE d.datname = current_database()
                  AND r.rolname = ANY(%s)""",
-            (peers + extras,),
+            (peers + extras + sorted(owner_names),),
         ).fetchall()
         for role_info in role_security:
             if (
@@ -115,7 +156,7 @@ def enforce_database_connect_isolation(
             row["rolname"]
             for row in conn.execute(
                 "SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)",
-                (peers + extras,),
+                (peers + extras + sorted(owner_names),),
             ).fetchall()
         }
         missing_extras = set(extras) - existing
@@ -128,7 +169,8 @@ def enforce_database_connect_isolation(
         conn.execute(
             sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database)
         )
-        for peer in peers:
+        effective_peers = sorted((set(peers) | owner_names) & existing)
+        for peer in effective_peers:
             if peer in existing:
                 conn.execute(
                     sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
@@ -162,7 +204,7 @@ def enforce_database_connect_isolation(
         if public_connect:
             raise DatabaseIsolationError("PUBLIC still has CONNECT on the service database")
 
-        for peer in peers:
+        for peer in effective_peers:
             if peer in existing and conn.execute(
                 "SELECT has_database_privilege(%s, current_database(), 'CONNECT') AS allowed",
                 (peer,),
@@ -187,7 +229,9 @@ def enforce_database_connect_isolation(
     return {
         "database": current["datname"],
         "runtime_role": runtime,
-        "peer_roles_revoked": sorted(set(peers) & existing),
+        "peer_roles_revoked": effective_peers,
+        "migration_owner": migration_owner["rolname"],
+        "peer_database_owners": sorted(owner_names),
         "additional_allowed_roles": extras,
         "public_connect": False,
     }
