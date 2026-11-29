@@ -27,14 +27,14 @@ _PRINCIPALS = {}
 
 @pytest.fixture()
 def client():
+    # One transaction is shared by the sequential TestClient requests. Route-level
+    # transactions become savepoints, so the ticket and internal note remain
+    # visible across requests but the entire fixture rolls back at teardown.
+    conn = psycopg.connect(DSN, row_factory=dict_row)
+    assert conn.execute("SELECT current_database() AS name").fetchone()["name"] == EXPECTED
+
     def database():
-        with psycopg.connect(DSN, row_factory=dict_row) as conn:
-            try:
-                yield conn
-            finally:
-                # Each HTTP request is rolled back after its assertions. This
-                # keeps immutable support-message fixtures isolated and repeatable.
-                conn.rollback()
+        yield conn
 
     def identity(request: Request):
         from fastapi import HTTPException
@@ -48,10 +48,10 @@ def client():
     app.dependency_overrides[get_conn] = database
     app.dependency_overrides[current_user] = identity
     try:
-        with psycopg.connect(DSN, row_factory=dict_row) as conn:
-            assert conn.execute("SELECT current_database() AS name").fetchone()["name"] == EXPECTED
         yield TestClient(app)
     finally:
+        conn.rollback()
+        conn.close()
         if old_db is None:
             app.dependency_overrides.pop(get_conn, None)
         else:
