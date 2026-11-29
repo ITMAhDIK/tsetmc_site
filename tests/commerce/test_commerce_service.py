@@ -1593,9 +1593,10 @@ def test_wallet_reads_fail_closed_if_cached_counters_diverge_from_immutable_ledg
         get_wallet_balances(db, USER_ID)
 
 
-def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(db):
+def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(client, db):
     from scripts.manage_commerce_migrations import _grant_runtime_role
 
+    client.get("/wallet", headers=auth_headers())
     role = "commerce_wallet_guard_test"
     db.execute(f"DROP ROLE IF EXISTS {role}")
     db.execute(f"CREATE ROLE {role} LOGIN")
@@ -1631,6 +1632,20 @@ def test_commerce_runtime_role_cannot_mutate_wallet_accounts_directly(db):
             any("search_path=pg_catalog, public" in item for item in (row["proconfig"] or []))
             for row in functions
         )
+        # Prove the restricted role can still post an immutable ledger entry;
+        # its SECURITY DEFINER trigger updates the protected cached balance.
+        with db.transaction():
+            db.execute(f"SET LOCAL ROLE {role}")
+            db.execute(
+                """INSERT INTO wallet_ledger_entries
+                   (user_id,bucket,entry_type,amount_toman,idempotency_key)
+                   VALUES (%s,'cash','topup',12345,'runtime-role-wallet-credit-001')""",
+                (USER_ID,),
+            )
+        assert db.execute(
+            "SELECT cash_balance_toman FROM wallet_accounts WHERE user_id=%s",
+            (USER_ID,),
+        ).fetchone()["cash_balance_toman"] == 12345
     finally:
         db.execute(f"DROP OWNED BY {role}")
         db.execute(f"DROP ROLE IF EXISTS {role}")
