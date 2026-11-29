@@ -58,14 +58,14 @@ def test_production_api_containers_receive_only_their_own_database_urls():
 def test_production_migration_containers_revoke_public_and_peer_database_access():
     compose = (ROOT / "docker-compose.saas.production.yml").read_text(encoding="utf-8")
     mapping = {
-        "identity-migrate": ("scripts/manage_identity_migrations.py", "IDENTITY_APP_DATABASE_ROLE", {"COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}),
-        "commerce-migrate": ("scripts/manage_commerce_migrations.py", "COMMERCE_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}),
-        "analytics-migrate": ("scripts/manage_analytics_migrations.py", "ANALYTICS_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}),
-        "saas-migrate": ("scripts/manage_saas_migrations.py", "SAAS_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}),
-        "crm-migrate": ("scripts/manage_crm_migrations.py", "CRM_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}),
-        "notification-migrate": ("scripts/manage_notification_migrations.py", "NOTIFICATION_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE"}),
+        "identity-migrate": ("scripts/manage_identity_migrations.py", "IDENTITY_APP_DATABASE_ROLE", {"COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}, {"COMMERCE_EXPECTED_DATABASE_NAME", "ANALYTICS_EXPECTED_DATABASE_NAME", "SAAS_EXPECTED_DATABASE_NAME", "CRM_EXPECTED_DATABASE_NAME", "NOTIFICATION_EXPECTED_DATABASE_NAME"}),
+        "commerce-migrate": ("scripts/manage_commerce_migrations.py", "COMMERCE_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}, {"IDENTITY_EXPECTED_DATABASE_NAME", "ANALYTICS_EXPECTED_DATABASE_NAME", "SAAS_EXPECTED_DATABASE_NAME", "CRM_EXPECTED_DATABASE_NAME", "NOTIFICATION_EXPECTED_DATABASE_NAME"}),
+        "analytics-migrate": ("scripts/manage_analytics_migrations.py", "ANALYTICS_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}, {"IDENTITY_EXPECTED_DATABASE_NAME", "COMMERCE_EXPECTED_DATABASE_NAME", "SAAS_EXPECTED_DATABASE_NAME", "CRM_EXPECTED_DATABASE_NAME", "NOTIFICATION_EXPECTED_DATABASE_NAME"}),
+        "saas-migrate": ("scripts/manage_saas_migrations.py", "SAAS_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}, {"IDENTITY_EXPECTED_DATABASE_NAME", "COMMERCE_EXPECTED_DATABASE_NAME", "ANALYTICS_EXPECTED_DATABASE_NAME", "CRM_EXPECTED_DATABASE_NAME", "NOTIFICATION_EXPECTED_DATABASE_NAME"}),
+        "crm-migrate": ("scripts/manage_crm_migrations.py", "CRM_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "NOTIFICATION_APP_DATABASE_ROLE"}, {"IDENTITY_EXPECTED_DATABASE_NAME", "COMMERCE_EXPECTED_DATABASE_NAME", "ANALYTICS_EXPECTED_DATABASE_NAME", "SAAS_EXPECTED_DATABASE_NAME", "NOTIFICATION_EXPECTED_DATABASE_NAME"}),
+        "notification-migrate": ("scripts/manage_notification_migrations.py", "NOTIFICATION_APP_DATABASE_ROLE", {"IDENTITY_APP_DATABASE_ROLE", "COMMERCE_APP_DATABASE_ROLE", "ANALYTICS_APP_DATABASE_ROLE", "SAAS_APP_DATABASE_ROLE", "CRM_APP_DATABASE_ROLE"}, {"IDENTITY_EXPECTED_DATABASE_NAME", "COMMERCE_EXPECTED_DATABASE_NAME", "ANALYTICS_EXPECTED_DATABASE_NAME", "SAAS_EXPECTED_DATABASE_NAME", "CRM_EXPECTED_DATABASE_NAME"}),
     }
-    for service, (script, own_role, peer_roles) in mapping.items():
+    for service, (script, own_role, peer_roles, peer_databases) in mapping.items():
         block = _service_block(compose, service)
         source = (ROOT / script).read_text(encoding="utf-8")
         assert "enforce_database_connect_isolation" in source, script
@@ -75,6 +75,8 @@ def test_production_migration_containers_revoke_public_and_peer_database_access(
         assert "--grant-role" in block, service
         for peer_role in peer_roles:
             assert peer_role in block, f"{service} is missing peer role {peer_role}"
+        for peer_database in peer_databases:
+            assert peer_database in block, f"{service} is missing peer database {peer_database}"
     saas_migrate = _service_block(compose, "saas-migrate")
     assert "SAAS_BACKUP_DATABASE_ROLE:" in saas_migrate
 
