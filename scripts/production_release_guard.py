@@ -14,11 +14,18 @@ from urllib.parse import urlparse
 
 from psycopg.conninfo import conninfo_to_dict
 
-from saas_production_preflight import (
+try:
+    from .saas_production_preflight import (
     ReleaseGateError,
     _read_evidence_file,
-    validate_evidence,
-)
+        validate_evidence,
+    )
+except ImportError:  # direct execution via python scripts/manage_*_migrations.py
+    from saas_production_preflight import (
+        ReleaseGateError,
+        _read_evidence_file,
+        validate_evidence,
+    )
 
 
 def enforce_remote_migration_release_gate(dsn: str, service: str) -> None:
