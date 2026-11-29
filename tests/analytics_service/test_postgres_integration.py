@@ -578,3 +578,42 @@ def test_funnel_uses_database_event_order_for_equal_timestamps(client, db):
     assert result["suppressed"] is False
     assert result["steps"][0]["users"] == 6
     assert result["steps"][1]["users"] == 5
+
+ 
+def test_user_can_erase_only_own_analytics_events(client, db):
+    owner_token, owner = actor()
+    other_token, other = actor()
+    _PRINCIPALS[owner_token] = owner
+    _PRINCIPALS[other_token] = other
+    opt_in(client, owner_token)
+    opt_in(client, other_token)
+    owner_event = send_event(client, owner_token, "page_view", "/private-owner")
+    other_event = send_event(client, other_token, "page_view", "/private-other")
+    assert owner_event.status_code == 200
+    assert other_event.status_code == 200
+
+    erased = client.delete(
+        "/analytics/me/data",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert erased.status_code == 200, erased.text
+    assert erased.json()["deleted"] is True
+    assert erased.json()["deleted_events"] == 1
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_events WHERE user_id=%s",
+            (owner["id"],),
+        ).fetchone()["n"] == 0
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_events WHERE user_id=%s",
+            (other["id"],),
+        ).fetchone()["n"] == 1
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_consents WHERE user_id=%s AND product_analytics=TRUE",
+            (owner["id"],),
+        ).fetchone()["n"] == 1
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_audit_logs WHERE actor_user_id=%s AND action='analytics.user_data.erase'",
+            (owner["id"],),
+        ).fetchone()["n"] == 1
