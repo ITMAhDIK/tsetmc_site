@@ -1562,3 +1562,32 @@ def test_concurrent_wallet_purchase_and_withdrawal_share_one_atomic_cash_limit(c
         counters["cash_balance_toman"],
         counters["reserved_cash_toman"],
     ) in {(0, 0), (899000, 899000)}
+
+
+def test_wallet_reads_fail_closed_if_cached_counters_diverge_from_immutable_ledger(client, db):
+    from commerce_service.wallet.wallet_repository import (
+        get_wallet_balances, post_ledger_entry,
+    )
+
+    client.get("/wallet", headers=auth_headers())
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=50000, idempotency_key="wallet-counter-drift-seed-001",
+    )
+    db.commit()
+
+    # Simulate out-of-band DBA damage, not a permitted application write.
+    db.execute(
+        "ALTER TABLE wallet_accounts DISABLE TRIGGER trg_commerce_wallet_counter_update_guard"
+    )
+    db.execute(
+        "UPDATE wallet_accounts SET cash_balance_toman=cash_balance_toman+1 WHERE user_id=%s",
+        (USER_ID,),
+    )
+    db.execute(
+        "ALTER TABLE wallet_accounts ENABLE TRIGGER trg_commerce_wallet_counter_update_guard"
+    )
+    db.commit()
+
+    with pytest.raises(RuntimeError, match="diverged from the immutable ledger"):
+        get_wallet_balances(db, USER_ID)
