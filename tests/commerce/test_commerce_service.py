@@ -810,3 +810,161 @@ def test_every_commerce_superadmin_route_denies_nonroot_and_unverified_sessions(
             method, path, headers={**auth_headers(), **extra_headers}, json=payload,
         )
         assert response.status_code == 403, (method, path, response.text)
+
+
+def test_database_wallet_guard_rejects_direct_sql_overdraft_and_reserved_cash_spend(client, db):
+    """The database must reject overdrafts even when code bypasses repositories."""
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+
+    client.get("/wallet", headers=auth_headers())
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=500000, idempotency_key="db-guard-seed-cash-001",
+    )
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="gift", entry_type="referral_reward",
+        amount_toman=100000, idempotency_key="db-guard-seed-gift-001",
+    )
+    db.execute(
+        """INSERT INTO withdrawal_requests
+           (user_id,amount_toman,status,bank_account_token,idempotency_key)
+           VALUES (%s,200000,'requested','vault-reference:test','db-guard-reserve-001')""",
+        (USER_ID,),
+    )
+    db.commit()
+
+    with pytest.raises(psycopg.errors.RaiseException, match="reserved or unavailable"):
+        db.execute(
+            """INSERT INTO wallet_ledger_entries
+               (user_id,bucket,entry_type,amount_toman,idempotency_key)
+               VALUES (%s,'cash','admin_debit',-300001,'db-guard-cash-overdraft-001')""",
+            (USER_ID,),
+        )
+    db.rollback()
+
+    with pytest.raises(psycopg.errors.RaiseException, match="insufficient gift"):
+        db.execute(
+            """INSERT INTO wallet_ledger_entries
+               (user_id,bucket,entry_type,amount_toman,idempotency_key)
+               VALUES (%s,'gift','purchase_debit',-100001,'db-guard-gift-overdraft-001')""",
+            (USER_ID,),
+        )
+    db.rollback()
+
+    # Exactly the unreserved cash remains spendable; the reservation is intact.
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="admin_debit",
+        amount_toman=-300000, idempotency_key="db-guard-cash-exactly-available-001",
+    )
+    db.commit()
+    wallet = client.get("/wallet", headers=auth_headers()).json()
+    assert wallet["cash_toman"] == 200000
+    assert wallet["reserved_cash_toman"] == 200000
+    assert wallet["withdrawable_toman"] == 0
+
+
+def test_concurrent_wallet_payments_cannot_double_spend_one_balance(client, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from commerce_service.payments.repository import pay_order_with_wallet
+    from commerce_service.wallet.wallet_repository import post_ledger_entry
+
+    client.get("/wallet", headers=auth_headers())
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=899000, idempotency_key="wallet-concurrency-seed-001",
+    )
+    db.commit()
+
+    order_ids = []
+    for key in ("wallet-concurrency-order-a", "wallet-concurrency-order-b"):
+        created = client.post(
+            "/payments/orders",
+            headers={**auth_headers(), "Idempotency-Key": key},
+            json={"plan_code": "premium_monthly"},
+        )
+        assert created.status_code == 201, created.text
+        order_ids.append(UUID(created.json()["order"]["id"]))
+
+    def pay(order_id, idem):
+        try:
+            with psycopg.connect(DSN, row_factory=dict_row) as connection:
+                result = pay_order_with_wallet(
+                    connection, order_id=order_id, user_id=USER_ID,
+                    idempotency_key=idem,
+                )
+                return ("paid", result)
+        except ValueError as exc:
+            return ("rejected", str(exc))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda item: pay(*item),
+            [
+                (order_ids[0], "wallet-concurrency-pay-a"),
+                (order_ids[1], "wallet-concurrency-pay-b"),
+            ],
+        ))
+
+    assert sum(status == "paid" for status, _ in results) == 1, results
+    assert sum(status == "rejected" for status, _ in results) == 1, results
+    assert db.execute(
+        "SELECT count(*) AS n FROM wallet_order_payments WHERE order_id = ANY(%s)",
+        (order_ids,),
+    ).fetchone()["n"] == 1
+    assert db.execute(
+        "SELECT count(*) AS n FROM subscriptions WHERE payment_order_id = ANY(%s)",
+        (order_ids,),
+    ).fetchone()["n"] == 1
+    balances = client.get("/wallet", headers=auth_headers()).json()
+    assert balances["cash_toman"] == 0
+    assert balances["gift_toman"] == 0
+    statuses = db.execute(
+        "SELECT status,count(*) AS n FROM payment_orders WHERE id=ANY(%s) GROUP BY status",
+        (order_ids,),
+    ).fetchall()
+    assert {row["status"]: row["n"] for row in statuses} == {"created": 1, "paid": 1}
+
+
+def test_concurrent_withdrawal_reservations_cannot_reserve_the_same_cash_twice(client, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from commerce_service.wallet.wallet_repository import post_ledger_entry, request_withdrawal
+
+    client.get("/wallet", headers=auth_headers())
+    post_ledger_entry(
+        db, user_id=USER_ID, bucket="cash", entry_type="topup",
+        amount_toman=100000, idempotency_key="withdrawal-concurrency-seed-001",
+    )
+    bank_id = uuid4()
+    db.execute(
+        """INSERT INTO wallet_bank_accounts
+           (id,user_id,account_fingerprint,encrypted_account_token,verification_status,verified_at)
+           VALUES (%s,%s,%s,'vault-reference:concurrency','verified',now())""",
+        (bank_id, USER_ID, "a" * 64),
+    )
+    db.commit()
+
+    def request(key):
+        try:
+            with psycopg.connect(DSN, row_factory=dict_row) as connection:
+                row = request_withdrawal(
+                    connection, user_id=USER_ID, amount_toman=60000,
+                    bank_account_id=bank_id, idempotency_key=key,
+                )
+                return ("created", row)
+        except ValueError as exc:
+            return ("rejected", str(exc))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(request, [
+            "withdrawal-concurrency-a", "withdrawal-concurrency-b",
+        ]))
+    assert sum(status == "created" for status, _ in results) == 1, results
+    assert sum(status == "rejected" for status, _ in results) == 1, results
+    wallet = client.get("/wallet", headers=auth_headers()).json()
+    assert wallet["cash_toman"] == 100000
+    assert wallet["reserved_cash_toman"] == 60000
+    assert wallet["withdrawable_toman"] == 40000
+    assert db.execute(
+        "SELECT count(*) AS n FROM withdrawal_requests WHERE user_id=%s AND status='requested'",
+        (USER_ID,),
+    ).fetchone()["n"] == 1
