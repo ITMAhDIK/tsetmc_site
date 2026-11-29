@@ -16,7 +16,11 @@ from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 COOKIE_NAME="tloomberg_session"
 bearer=HTTPBearer(auto_error=False)
 def _introspect(token):
-    try:\n        base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL",""))\n    except ValueError:\n        raise RuntimeError("Identity unavailable") from None\n    secret=os.getenv("IDENTITY_SERVICE_TOKEN","").strip()
+    try:
+        base=validate_internal_service_base_url(os.getenv("IDENTITY_SERVICE_URL",""))
+    except ValueError:
+        raise RuntimeError("Identity unavailable") from None
+    secret=os.getenv("IDENTITY_SERVICE_TOKEN","").strip()
     if len(secret)<32: raise RuntimeError("Identity unavailable")
     req=Request(base+"/internal/introspect",data=json.dumps({"token":token}).encode(),headers={"Content-Type":"application/json","X-Identity-Service-Token":secret},method="POST")
     try:
