@@ -48,9 +48,11 @@ readiness. Development retains a temporary compatibility router.
   details, payment data, IP addresses or user-agent strings.
 - Route IDs are normalized to `:id`; legacy paths are sanitized during import
   and arbitrary legacy metadata is discarded.
-- Withdrawing consent immediately stops browser collection and deletes the
-  user's identifiable raw events and ingestion-limit state. Append-only
-  consent history remains as evidence.
+- Withdrawing consent immediately stops collection and deletes the user's
+  identifiable raw events and ingestion-limit state. Authenticated users can
+  also call `DELETE /analytics/me/data` to erase their own raw events, clear
+  ingestion state and withdraw analytics consent atomically. Append-only
+  consent history and the erasure audit record remain as compliance evidence.
 - Raw event retention is bounded to 30–730 days (365 by default). The separate
   worker uses a PostgreSQL advisory lock and records each purge in the immutable
   audit log.
@@ -62,6 +64,7 @@ readiness. Development retains a temporary compatibility router.
 
 - `GET /analytics/consent`, `PUT /analytics/consent`
 - `POST /analytics/events`
+- `DELETE /analytics/me/data` — erase the authenticated user's event data and withdraw consent
 - `GET /analytics/admin/overview`, `pages`, `heatmap`, `funnel`,
   `retention`, `paths`
 - `GET /analytics/admin/users/{user_id}/events`
