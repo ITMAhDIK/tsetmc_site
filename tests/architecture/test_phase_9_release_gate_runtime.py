@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -198,3 +199,32 @@ def test_compose_does_not_start_migration_or_api_when_real_release_gate_fails(tm
             timeout=30,
             check=False,
         )
+
+
+
+@pytest.mark.skipif(
+    shutil.which("docker") is None,
+    reason="Docker is required to validate the real production Compose file",
+)
+def test_real_production_compose_refuses_to_render_without_release_evidence():
+    compose_file = ROOT / "docker-compose.saas.production.yml"
+    source = compose_file.read_text(encoding="utf-8")
+    required = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", source))
+    assert "SAAS_RELEASE_EVIDENCE_FILE" in required
+
+    env = os.environ.copy()
+    env.pop("SAAS_RELEASE_EVIDENCE_FILE", None)
+    for name in required - {"SAAS_RELEASE_EVIDENCE_FILE"}:
+        env[name] = "ci-placeholder"
+
+    result = subprocess.run(
+        ["docker", "compose", "-f", str(compose_file), "config", "--quiet"],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode != 0, "production Compose accepted missing release evidence"
+    assert "SAAS_RELEASE_EVIDENCE_FILE" in (result.stdout + result.stderr)
