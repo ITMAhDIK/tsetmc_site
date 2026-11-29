@@ -51,9 +51,13 @@ def enforce_remote_migration_release_gate(dsn: str, service: str) -> None:
         except ValueError:
             remote_host = True
 
-    production_mode = os.getenv("APP_ENV", "").strip().lower() == "production"
-    if not remote_host and not production_mode:
+    environment = os.getenv("APP_ENV", "").strip().lower()
+    if not remote_host and environment in {"development", "test", "ci"}:
         return
+    if environment not in {"development", "test", "ci", "staging", "production"}:
+        raise RuntimeError(
+            f"{service} migration blocked: APP_ENV must explicitly be development, test, ci, staging, or production"
+        )
 
     evidence_path = os.getenv("SAAS_RELEASE_EVIDENCE_FILE", "").strip()
     if not evidence_path:
