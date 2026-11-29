@@ -54,6 +54,7 @@ LEGACY_SERVICE_OWNED_TABLES = frozenset({
     "user_admin_mfa",
     "legal_acceptances",
     "notification_outbox",
+    "notification_outbox_audit",
     "wallet_accounts",
     "wallet_ledger_entries",
     "wallet_bank_accounts",
@@ -233,6 +234,15 @@ def _grant_runtime_role(conn, role_name: str) -> None:
             "SELECT sequencename FROM pg_sequences WHERE schemaname='public'"
         ).fetchall()
         for row in sequences:
+            if row["sequencename"] == "saas_notification_outbox_kavenegar_localid_seq":
+                # This sequence belongs to the Identity-owned legacy OTP outbox.
+                # Do not expose it to the SaaS runtime role.
+                conn.execute(
+                    sql.SQL("REVOKE ALL ON SEQUENCE public.{} FROM {}").format(
+                        sql.Identifier(row["sequencename"]), role
+                    )
+                )
+                continue
             conn.execute(
                 sql.SQL("GRANT USAGE,SELECT ON SEQUENCE public.{} TO {}").format(
                     sql.Identifier(row["sequencename"]), role
