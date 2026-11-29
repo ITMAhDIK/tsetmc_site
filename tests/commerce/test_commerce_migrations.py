@@ -116,7 +116,8 @@ def test_commerce_wallet_balance_guard_migration_is_ordered_and_database_enforce
     migrations = load_migrations()
     versions = [item[0] for item in migrations]
     assert "004_wallet_balance_guard" in versions
-    assert versions.index("004_wallet_balance_guard") == len(versions) - 1
+    assert versions.index("004_wallet_balance_guard") < versions.index("005_payment_attempt_single_unresolved")
+    assert versions.index("005_payment_attempt_single_unresolved") == len(versions) - 1
     source = (
         Path(__file__).resolve().parents[2]
         / "commerce_service" / "schema" / "004_wallet_balance_guard.sql"
@@ -127,3 +128,16 @@ def test_commerce_wallet_balance_guard_migration_is_ordered_and_database_enforce
     assert "uq_commerce_withdrawal_ledger_reference" in source
     assert "uq_commerce_purchase_ledger_reference_bucket" in source
     assert "wallet migration blocked" in source
+
+
+def test_payment_attempt_migration_enforces_one_unresolved_provider_attempt_per_order():
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "commerce_service" / "schema" / "005_payment_attempt_single_unresolved.sql"
+    ).read_text(encoding="utf-8")
+    assert "uq_commerce_one_unresolved_payment_attempt" in source
+    assert "'initiated','pending','verified'" in source
+    assert "'PaymentNotConfigured','ProviderConfirmedFailure'" in source
+    assert "multiple unresolved provider attempts" in source
