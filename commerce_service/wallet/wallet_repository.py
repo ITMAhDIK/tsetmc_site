@@ -9,6 +9,12 @@ from commerce_service.domain.wallet import WalletBalances, validate_withdrawal
 
 def _lock_wallet(conn, user_id: UUID):
     with conn.cursor() as cur:
+        # Global lock order: user row first, wallet row second. Payment
+        # settlement already locks the user before the wallet; withdrawals
+        # must follow the same order before their user foreign-key checks.
+        cur.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (user_id,))
+        if cur.fetchone() is None:
+            raise LookupError("wallet owner not found")
         cur.execute(
             "INSERT INTO wallet_accounts(user_id) VALUES (%s) ON CONFLICT DO NOTHING",
             (user_id,),
