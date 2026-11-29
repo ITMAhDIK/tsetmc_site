@@ -409,7 +409,9 @@ def run_sms_worker() -> None:
                     conn,
                     sender=sms,
                     encryption_key=encryption_key,
-                    batch_size=10,
+                    # One row per two-minute lease: later rows cannot expire
+                    # while waiting behind slow provider requests in this batch.
+                    batch_size=1,
                     max_attempts=5,
                 )
             if result["claimed"]:
