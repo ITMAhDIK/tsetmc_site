@@ -7,25 +7,62 @@ from decimal import Decimal, InvalidOperation
 
 from .errors import ApiError
 
-def resolve_date_rows(live, ins_code, date_g, rows):
-    """Group one (ins_code, date)'s holdings rows into resolved
-    holders. Same rules as refresh step 8, applied to one day's rows
-    in Python: (1) the pipeline's xref canonical (verified /
-    inferred only); (2) provable-majority twins among the unlinked
-    rows -- same (date, shares, registry name), exactly one candidate
-    on each side, shares a strict majority of the same-date issued
-    total; (3) everything else stays a separate holder, and groups
-    sharing (shares, name) with another group are flagged
-    unresolved. Names are a consistency check only, never identity.
-    Returns groups ordered by shares desc; each group carries a
-    stable backend-supplied group_key the frontend groups by."""
-    rank = {"verified_same_source_row": 4,
-            "inferred_exact_match": 3,
-            "source_id": 2,
-            "unlinked_record_id": 1,
-            "ambiguous_not_linked": 1}
-    if not rows:
-        return []
+# Identity tiers used to pick a group's representative row (higher wins).
+_IDENTITY_RANK = {"verified_same_source_row": 4,
+                  "inferred_exact_match": 3,
+                  "source_id": 2,
+                  "unlinked_record_id": 1,
+                  "ambiguous_not_linked": 1}
+# xref statuses that are trusted as canonical identity links.
+_CANONICAL_LINK_STATUSES = ("verified_same_source_row", "inferred_exact_match")
+# Representative key fields, defined once per module rather than once per source row.
+_REP_FIELDS = (
+    "shareholder_name", "shareholder_type", "shares_change",
+    "price", "market_value", "valuation_status", "entry_status",
+    "ownership_percent_reported", "ownership_percent_calculated")
+_NUMERIC_REP_FIELDS = {
+    "shares_change", "price", "market_value",
+    "ownership_percent_reported", "ownership_percent_calculated",
+}
+
+
+def _text_rep_key(value):
+    # Keep NULL distinct from an empty string, with a stable order.
+    return (0, "") if value is None else (1, str(value))
+
+
+def _numeric_rep_key(value):
+    # Compare numeric source values numerically (not as strings:
+    # lexicographic ordering would put "9" above "10"). Decimal
+    # avoids binary-float ordering surprises and accepts numeric
+    # strings from SQLite/source adapters. Malformed/non-finite
+    # values remain deterministic and sort below valid numbers.
+    if value is None:
+        return (0, "")
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return (1, str(value))
+    if not number.is_finite():
+        return (1, str(value))
+    return (2, number)
+
+
+def _representative_key(r):
+    # name_key is the SQL-compatible primary tie-break (D1); a stable tuple of
+    # the remaining display fields resolves equal-name ties so endpoint output
+    # never depends on SQL row order. This final tie-break is deterministic,
+    # not evidence that conflicting source values are correct.
+    return (str(r.get("name_key") or ""),) + tuple(
+        _numeric_rep_key(r.get(field))
+        if field in _NUMERIC_REP_FIELDS
+        else _text_rep_key(r.get(field))
+        for field in _REP_FIELDS)
+
+
+def _load_canonical_links(live, ins_code, rows):
+    """Map (source_scheme, source_id) to (canonical_scheme, canonical_id, status)
+    for the verified/inferred xref links of this instrument's rows."""
     pairs = {(r["id_scheme"], r["shareholder_id"]) for r in rows}
     ph = ",".join("(?,?)" for _ in pairs)
     args = [v for p in pairs for v in p]
@@ -35,10 +72,15 @@ def resolve_date_rows(live, ins_code, date_g, rows):
             "  canonical_id, status FROM shareholder_id_xref "
             "WHERE ins_code=? AND (source_scheme, source_id) IN (%s)"
             % ph, [ins_code] + args).fetchall():
-        if r["status"] in ("verified_same_source_row",
-                           "inferred_exact_match"):
+        if r["status"] in _CANONICAL_LINK_STATUSES:
             canon[(r["source_scheme"], r["source_id"])] = (
                 r["canonical_scheme"], r["canonical_id"], r["status"])
+    return canon
+
+
+def _resolve_total_shares(live, ins_code, date_g):
+    """Same-date issued shares: company_daily first, else the largest value
+    recorded on the holdings rows of that date (None when neither exists)."""
     tot = live.execute(
         "SELECT total_company_shares FROM company_daily "
         "WHERE ins_code=? AND date=?", (ins_code, date_g)).fetchone()
@@ -48,38 +90,12 @@ def resolve_date_rows(live, ins_code, date_g, rows):
             "SELECT MAX(total_company_shares) "
             "FROM shareholder_holdings WHERE ins_code=? AND date=?",
             (ins_code, date_g)).fetchone()[0]
-    # (1) group by canonical identity.
+    return total
+
+
+def _group_by_canonical_identity(rows, canon, total):
+    """(1) group the rows by canonical identity and pick each group's representative."""
     groups = {}
-    # Define the representative key once per date, not once per source row.
-    rep_fields = (
-        "shareholder_name", "shareholder_type", "shares_change",
-        "price", "market_value", "valuation_status", "entry_status",
-        "ownership_percent_reported", "ownership_percent_calculated")
-    numeric_rep_fields = {
-        "shares_change", "price", "market_value",
-        "ownership_percent_reported", "ownership_percent_calculated",
-    }
-
-    def text_rep_key(value):
-        # Keep NULL distinct from an empty string, with a stable order.
-        return (0, "") if value is None else (1, str(value))
-
-    def numeric_rep_key(value):
-        # Compare numeric source values numerically (not as strings:
-        # lexicographic ordering would put "9" above "10"). Decimal
-        # avoids binary-float ordering surprises and accepts numeric
-        # strings from SQLite/source adapters. Malformed/non-finite
-        # values remain deterministic and sort below valid numbers.
-        if value is None:
-            return (0, "")
-        try:
-            number = Decimal(str(value))
-        except (InvalidOperation, TypeError, ValueError):
-            return (1, str(value))
-        if not number.is_finite():
-            return (1, str(value))
-        return (2, number)
-
     for r in rows:
         link = canon.get((r["id_scheme"], r["shareholder_id"]))
         key = (link[0], link[1]) if link else (
@@ -103,21 +119,13 @@ def resolve_date_rows(live, ins_code, date_g, rows):
                 g["shares"] is None or r["shares"] > g["shares"]):
             g["shares"] = r["shares"]
         # Representative row: the best identity tier wins. Within
-        # that tier, name_key is the SQL-compatible primary tie-break
-        # (D1); a stable tuple of the remaining display fields resolves
-        # equal-name ties so endpoint output never depends on SQL row
-        # order. This final tie-break is deterministic, not evidence
-        # that conflicting source values are correct.
-        rep_key = (str(r.get("name_key") or ""),) + tuple(
-            numeric_rep_key(r.get(field))
-            if field in numeric_rep_fields
-            else text_rep_key(r.get(field))
-            for field in rep_fields)
+        # that tier, the representative key breaks ties deterministically.
+        rep_key = _representative_key(r)
         if g["rep"] is None:
             take_rep = True
         else:
-            r_rank = rank.get(r["identity_status"], 0)
-            g_rank = rank.get(g["identity_status"], 0)
+            r_rank = _IDENTITY_RANK.get(r["identity_status"], 0)
+            g_rank = _IDENTITY_RANK.get(g["identity_status"], 0)
             take_rep = (r_rank > g_rank or
                         (r_rank == g_rank and
                          rep_key > g["rep_key"]))
@@ -130,12 +138,16 @@ def resolve_date_rows(live, ins_code, date_g, rows):
             g["rep_key"] = rep_key
         if basis and g["basis"] == "single":
             g["basis"] = basis
-    # (2) provable-majority twins among the unlinked single-row
-    # groups: bucket the candidates by shares (not by name -- the
-    # name check runs after the exactly-one check, as in the
-    # portfolio twin rule), require exactly one ondate + one share
-    # candidate, equal registry names, strict majority of the
-    # same-date total. Twins collapse to the share_id side.
+    return groups
+
+
+def _merge_majority_twins(groups, total):
+    """(2) provable-majority twins among the unlinked single-row groups: bucket
+    the candidates by shares (not by name -- the name check runs after the
+    exactly-one check, as in the portfolio twin rule), require exactly one
+    ondate + one share candidate, equal registry names, strict majority of the
+    same-date total. Twins collapse to the share_id side.
+    Returns the group keys that were merged away."""
     cands = [g for g in groups.values()
              if len(g["members"]) == 1 and g["shares"] is not None
              and g["members"][0]["id_scheme"] in (
@@ -162,7 +174,11 @@ def resolve_date_rows(live, ins_code, date_g, rows):
         s["members"] = s["members"] + o["members"]
         s["basis"] = "majority_twin"
         merged.add(o["group_key"])
-    # (3) unresolved: distinct groups sharing (shares, name).
+    return merged
+
+
+def _flag_unresolved_groups(groups, merged):
+    """(3) unresolved: distinct groups sharing (shares, name)."""
     by_sn = {}
     for g in groups.values():
         if g["group_key"] in merged:
@@ -174,39 +190,61 @@ def resolve_date_rows(live, ins_code, date_g, rows):
         if len(lst) > 1:
             for g in lst:
                 g["unresolved"] = True
-    out = []
-    for g in groups.values():
-        if g["group_key"] in merged:
-            continue
-        pct = None
-        if g["shares"] is not None and total:
-            pct = round(g["shares"] * 100.0 / total, 6)
-        rep = g["rep"]
-        out.append({
-            "group_key": g["group_key"],
-            "members": g["members"],
-            "merged_count": len(g["members"]),
-            "shareholder_name": g["name"] or "نامشخص",
-            "shareholder_type": g["shareholder_type"],
-            "shares": g["shares"],
-            "ownership_percent": pct,
-            "identity_status": g["identity_status"],
-            "basis": g["basis"],
-            "unresolved": g["unresolved"],
-            "total_shares": total,
-            # Display fields from the representative (best-tier)
-            # member row; the change/value of a merged group is
-            # that member's, and the group's pct is the same-date
-            # computed one above.
-            "shares_change": rep["shares_change"] if rep else None,
-            "price": rep["price"] if rep else None,
-            "market_value": rep["market_value"] if rep else None,
-            "valuation_status": (rep["valuation_status"]
-                                 if rep else None),
-            "entry_status": rep["entry_status"] if rep else None,
-            "ownership_percent_reported": (
-                rep["ownership_percent_reported"] if rep else None),
-        })
+
+
+def _format_group(g, total):
+    pct = None
+    if g["shares"] is not None and total:
+        pct = round(g["shares"] * 100.0 / total, 6)
+    rep = g["rep"]
+    return {
+        "group_key": g["group_key"],
+        "members": g["members"],
+        "merged_count": len(g["members"]),
+        "shareholder_name": g["name"] or "نامشخص",
+        "shareholder_type": g["shareholder_type"],
+        "shares": g["shares"],
+        "ownership_percent": pct,
+        "identity_status": g["identity_status"],
+        "basis": g["basis"],
+        "unresolved": g["unresolved"],
+        "total_shares": total,
+        # Display fields from the representative (best-tier)
+        # member row; the change/value of a merged group is
+        # that member's, and the group's pct is the same-date
+        # computed one above.
+        "shares_change": rep["shares_change"] if rep else None,
+        "price": rep["price"] if rep else None,
+        "market_value": rep["market_value"] if rep else None,
+        "valuation_status": (rep["valuation_status"]
+                             if rep else None),
+        "entry_status": rep["entry_status"] if rep else None,
+        "ownership_percent_reported": (
+            rep["ownership_percent_reported"] if rep else None),
+    }
+
+
+def resolve_date_rows(live, ins_code, date_g, rows):
+    """Group one (ins_code, date)'s holdings rows into resolved
+    holders. Same rules as refresh step 8, applied to one day's rows
+    in Python: (1) the pipeline's xref canonical (verified /
+    inferred only); (2) provable-majority twins among the unlinked
+    rows -- same (date, shares, registry name), exactly one candidate
+    on each side, shares a strict majority of the same-date issued
+    total; (3) everything else stays a separate holder, and groups
+    sharing (shares, name) with another group are flagged
+    unresolved. Names are a consistency check only, never identity.
+    Returns groups ordered by shares desc; each group carries a
+    stable backend-supplied group_key the frontend groups by."""
+    if not rows:
+        return []
+    canon = _load_canonical_links(live, ins_code, rows)
+    total = _resolve_total_shares(live, ins_code, date_g)
+    groups = _group_by_canonical_identity(rows, canon, total)
+    merged = _merge_majority_twins(groups, total)
+    _flag_unresolved_groups(groups, merged)
+    out = [_format_group(g, total)
+           for g in groups.values() if g["group_key"] not in merged]
     out.sort(key=lambda g: (g["shares"] is None, -(g["shares"] or 0)))
     return out
 
