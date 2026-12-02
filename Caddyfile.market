@@ -19,6 +19,12 @@
         reverse_proxy ownership-api:8000
     }
 
+    # Investor Behavioral Affinity is a separate, read-only graph API.
+    @investorRelationships path /api/v1/investor-relationships /api/v1/investor-relationships/*
+    handle @investorRelationships {
+        reverse_proxy investor-relationships-api:8000
+    }
+
     # Stock screening query and XLSX export.
     @screener path /api/v1/screener/query /api/v1/screener/export
     handle @screener {
