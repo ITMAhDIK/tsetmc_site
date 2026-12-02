@@ -10,6 +10,7 @@ user-owned state.
 |---|---|---|---|---|
 | TSETMC holdings SQLite | Upstream collector/pipeline | Companies, trading days, shareholder holdings, corporate actions, data-gap and reconciliation records | Market Data, Ownership and legacy Market API open read-only with `mode=ro` and `query_only=ON` | Not rebuilt by the site |
 | Site sidecar SQLite | Market Data projection pipeline (refresh worker) | Materialized instrument lookup, market summaries, ownership resolution projections and history ledger, plus legacy watchlist/filter state | Refresh worker is the only projection writer; Market Data and read APIs open it read-only | Mixed; see below |
+| Investor Relationship SQLite | Investor Relationship worker | Rebuildable sparse affinity graph and bounded evidence projection derived from disclosed-holder changes | Dedicated relationship worker is the only writer; API mounts it read-only | Fully rebuildable from source holdings DB + Sidecar |
 | Static `docs/data` | Repository/deployment pipeline | Sector registry/category JSON and published sample workbooks | Git commit/deployment | Regenerated or replaced from approved source artifacts |
 | Identity PostgreSQL | Identity Service | Canonical users, credentials, sessions, roles, permissions, OTP, MFA and legal evidence | Identity Service only | Durable business records; migrations/backups required |
 | Commerce PostgreSQL | Commerce Service | Plans, orders, payment events, subscriptions, wallet ledger, withdrawals and referrals | Commerce Service only | Durable business records; migrations/backups required |
@@ -20,7 +21,7 @@ user-owned state.
 
 ## Current deployment model
 
-The platform is an **incremental microservices architecture**, not a claim that every legacy capability has already been extracted. The Market production stack deploys separate Market Data, Ownership, Portfolio and Screener API containers (plus the compatibility Market API and refresh worker). These read-side services share the upstream read-only TSETMC SQLite source and the refresh-worker-owned Sidecar projection store; they do not each own a separate copy of market facts.
+The platform is an **incremental microservices architecture**, not a claim that every legacy capability has already been extracted. The Market production stack deploys separate Market Data, Ownership, Portfolio, Screener and Investor Relationship API containers (plus the compatibility Market API and refresh workers). These read-side services share the upstream read-only TSETMC SQLite source and the refresh-worker-owned Sidecar projection store; they do not each own a separate copy of market facts.
 
 The SaaS production stack deploys separate Identity, Commerce, Product Analytics, CRM and Notification APIs (and the Analytics retention and Notification delivery workers). Each business service has its own FastAPI image/process, migration lifecycle and dedicated PostgreSQL database. The remaining SaaS Core API retains only the routes and data domains not yet extracted. Caddy is the HTTP edge and routes versioned API prefixes to the owning service; internal service routes are not exposed publicly.
 
@@ -48,6 +49,23 @@ history. It reads the source holdings database and refresh-worker-built Sidecar
 projections through `mode=ro` / `query_only=ON`; the refresh worker remains the
 only Sidecar projection writer. The Sidecar directory is mounted with WAL
 coordination permissions only. Portfolio and Screener are also separate containerized API capabilities behind the Market Caddy edge. They reuse the market source/projection data plane rather than owning independent copies of market facts. Legacy stock-detail composition stays on the compatibility Market API.
+
+## Investor Relationship Service boundary
+
+Investor Relationship is an independent market-intelligence service, not a
+submodule of Portfolio or Ownership. It reads the refresh-worker-owned
+site_holder_history projection and source shareholder identity xref through
+SQLite read-only connections. It writes only its own rebuildable
+investor_relationship_data SQLite graph snapshot; its API mounts that volume
+read-only. The relationship worker never writes the source market DB or the
+Ownership Sidecar. The graph is an inferred co-movement model of disclosed
+ownership changes, not a transaction ledger or evidence of social ties.
+
+The service rejects unlinked date-scoped ondate_share_id identities, first
+observations, corporate actions, anomalies and changes spanning missing
+observations. Its output is a sparse projection with explicit evidence and
+confidence fields. Caddy routes its versioned API prefix to the separate
+Investor Relationship API.
 
 ## Sidecar classification
 
@@ -93,6 +111,7 @@ These are written by site endpoints and are not derived from the TSETMC database
 | Holder observations and identity resolution | Ownership | Pipeline DB and refresh-worker-built Sidecar projections; independent read-only API process |
 | Portfolio reconstruction | Portfolio | Derived read model/cache; calculations from Ownership and Market contracts |
 | Screener | Screener Service | Independent API process; read-only market source/projection contracts |
+| Investor Behavioral Affinity | Investor Relationship Service | Dedicated rebuildable SQLite graph snapshot in investor_relationship_data; source and Sidecar read-only |
 | Watchlists | `watchlist-service` (ADR-0003; supersedes the earlier "User Workspace / Account" target) | Dedicated Watchlist PostgreSQL keyed by `user_id` + `instrument_id`; symbol validity via Market Data API; plan limits via Commerce contract; no cross-database access |
 | Saved filters | **Undecided** (open decision in ADR-0003) | Same ownership question as watchlists; must be decided before migration |
 | Market operations admin (manifests, errors, ingestion, identity approval) | `market-admin-api` (ADR-0003), private and separate from the public read-only Market API | No data store of its own; identity-approval decisions are durable state owned by the Ownership Service (gap recorded in ADR-0003) |
