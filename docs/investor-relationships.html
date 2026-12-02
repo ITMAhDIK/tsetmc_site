@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="tloomberg-api-base" content="">
+  <title>شبکه ارتباط رفتاری سرمایه‌گذاران | Tloomberg</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+  <style>
+    :root{color-scheme:dark;--bg:#0b0e14;--panel:#131722;--raised:#1a202c;--line:#273247;--muted:#96a2b7;--text:#e6eaf2;--blue:#5b8cff;--green:#21c78a}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px Vazirmatn,Tahoma,sans-serif}
+    button,input{font:inherit}button{cursor:pointer}a{color:#8fb1ff;text-decoration:none}
+    .wrap{max-width:1480px;margin:auto;padding:22px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+    .brand{display:flex;align-items:center;gap:12px}.mark{width:38px;height:38px;border-radius:12px;background:#1c2a43;color:#8fb1ff;display:grid;place-items:center;font-weight:900;font-size:17px}
+    h1{font-size:23px;margin:4px 0}.sub{color:var(--muted);font-size:12px;line-height:2;max-width:900px}
+    .btn{border:1px solid var(--line);border-radius:9px;background:var(--raised);color:var(--text);padding:9px 13px}.btn.primary{background:#2457d6;border-color:#2457d6;color:white}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:15px;margin-top:13px}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:15px}.stat{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:12px}.label{font-size:10px;color:var(--muted)}.value{font-size:17px;font-weight:800;margin-top:7px;overflow-wrap:anywhere}
+    .notice{border:1px solid #87651a;background:#3a2b0d;color:#f6d78b;border-radius:10px;padding:11px 13px;line-height:2;margin-top:13px}
+    .search-row{display:flex;gap:8px;flex-wrap:wrap}.field{flex:1;min-width:220px;border:1px solid var(--line);border-radius:9px;background:#0d121d;color:var(--text);padding:11px 12px;outline:none}
+    .field:focus{border-color:var(--blue)}.layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);gap:13px;margin-top:13px;align-items:start}
+    .profile{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.profile h2{margin:0;font-size:18px}.muted{color:var(--muted)}.mono{font-variant-numeric:tabular-nums;direction:ltr;display:inline-block}
+    .list{display:grid;gap:9px;margin-top:12px}.neighbor{border:1px solid var(--line);background:var(--raised);border-radius:11px;padding:12px}
+    .neighbor-head{display:flex;justify-content:space-between;gap:10px;align-items:center}.name-button{border:0;background:none;color:#8fb1ff;text-align:right;padding:0;font-weight:700}
+    .score{font-size:19px;font-weight:900;direction:ltr}.bar{height:6px;border-radius:99px;background:#0c111a;overflow:hidden;margin-top:10px}.bar>span{display:block;height:100%;background:var(--blue)}
+    .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.tag{font-size:10px;color:#b9c5d8;background:#111a29;border:1px solid #26354d;border-radius:99px;padding:4px 8px}
+    details{margin-top:10px}summary{cursor:pointer;color:#8fb1ff}.evidence{border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:7px;line-height:1.9;font-size:11px}
+    .graph-wrap{min-height:320px;display:grid;place-items:center;background:radial-gradient(circle,#172237 0,#111925 50%,#101620 100%);border:1px solid var(--line);border-radius:11px;margin-top:12px}
+    svg{width:100%;height:auto;max-height:430px}.node{cursor:pointer}.node circle{stroke:#dbeafe;stroke-width:1.2}.node text{fill:#e6eaf2;font-size:11px;text-anchor:middle;pointer-events:none}
+    .empty{text-align:center;padding:35px 12px;color:var(--muted);line-height:2}.results{display:grid;max-height:250px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:9px}
+    .result{padding:10px 12px;text-align:right;border:0;border-bottom:1px solid var(--line);background:var(--raised);color:var(--text)}.result:last-child{border-bottom:0}.result:hover{background:#202d42}
+    .error{color:#fda4af;background:#3b1620;border:1px solid #7f1d35;border-radius:9px;padding:10px;margin-top:9px}.foot{font-size:10px;line-height:2;color:var(--muted);margin-top:13px}
+    @media(max-width:850px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{padding:13px}.graph-wrap{min-height:260px}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div class="brand"><div class="mark">T</div><div><div class="label">TLOOMBERG · BEHAVIORAL INTELLIGENCE</div><h1>شبکه ارتباط رفتاری سرمایه‌گذاران</h1></div></div>
+    <a class="btn" href="./index.html">بازگشت به داشبورد</a>
+  </header>
+  <p class="sub">کشف سرمایه‌گذارانی که تغییرات مالکیت مشابهی را در نمادها و صنایع مشترک، در بازه‌های زمانی نزدیک تجربه کرده‌اند. ارتباط‌ها دوطرفه‌اند و بر اساس شواهد قابل ممیزی ساخته می‌شوند.</p>
+  <section class="panel">
+    <div class="stats">
+      <div class="stat"><div class="label">سرمایه‌گذاران دارای رویداد</div><div class="value" id="stat-investors">—</div></div>
+      <div class="stat"><div class="label">ارتباطات کشف‌شده</div><div class="value" id="stat-edges">—</div></div>
+      <div class="stat"><div class="label">دوره‌های رفتاری</div><div class="value" id="stat-events">—</div></div>
+      <div class="stat"><div class="label">آخرین بازسازی شبکه</div><div class="value" id="stat-built">—</div></div>
+    </div>
+    <div class="notice">محدودیت داده: این شبکه از تغییرات مالکیت افشاشده ساخته می‌شود، نه دفتر کامل معاملات بورس. افزایش یا کاهش مالکیت به‌تنهایی اثبات اجرای سفارش خرید یا فروش نیست. اولین مشاهده، خروج از فهرست افشا، تغییرات شرکتی و شناسه‌های حل‌نشده به‌عنوان معامله ثبت نمی‌شوند.</div>
+  </section>
+  <section class="panel">
+    <label for="query"><strong>جستجوی سرمایه‌گذار</strong></label>
+    <div class="search-row" style="margin-top:8px">
+      <input id="query" class="field" placeholder="نام یا شناسه؛ مثال share_id:123456" autocomplete="off">
+      <button id="search-btn" class="btn primary">جستجو</button>
+      <button id="load-btn" class="btn">نمایش شناسه</button>
+      <button id="clear-btn" class="btn">پاک کردن</button>
+    </div>
+    <div id="results" class="results" hidden></div><div id="error" class="error" hidden></div>
+  </section>
+  <section class="layout">
+    <div class="panel">
+      <div class="profile"><div><div class="label">INVESTOR NODE</div><h2 id="investor-name" style="margin-top:7px">یک سرمایه‌گذار را انتخاب کن</h2><div id="investor-id" class="muted mono" style="margin-top:5px"></div></div><div><div class="label">روابط / دوره‌های رفتاری</div><div class="value" id="investor-count">—</div></div></div>
+      <div id="graph" class="graph-wrap"><div class="empty">پس از انتخاب سرمایه‌گذار، نقشه ارتباطات اینجا نمایش داده می‌شود.</div></div>
+      <div class="foot">اندازه و فاصله گره‌ها صرفاً برای نمایش است؛ معیار عددی رابطه، امتیاز و شواهد ثبت‌شده در کنار آن است.</div>
+    </div>
+    <div class="panel"><div class="profile"><h2>ارتباطات نزدیک</h2><span class="label">مرتب‌شده بر اساس امتیاز رفتاری</span></div><div id="neighbors" class="list"><div class="empty">هنوز سرمایه‌گذاری انتخاب نشده است.</div></div></div>
+  </section>
+  <p class="foot">امتیاز ۰ تا ۱۰۰، نمایش نرمال‌شدهٔ شواهد انباشته است و احتمال دوستی، هماهنگی یا تبانی را نشان نمی‌دهد. میزان اطمینان، کیفیت شواهد و هویت را ارزیابی می‌کند؛ نه احتمال رابطه اجتماعی را.</p>
+</main>
+<script>
+(() => {
+  const configured = (document.querySelector('meta[name="tloomberg-api-base"]')?.content || window.TLOOMBERG_API_BASE || '').trim().replace(/\/+$/, '');
+  const localFallback = ['localhost','127.0.0.1'].includes(location.hostname) ? 'http://127.0.0.1:8000' : '';
+  const API_BASE = configured || localFallback;
+  const $ = id => document.getElementById(id);
+  const number = value => new Intl.NumberFormat('fa-IR').format(Number(value || 0));
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const labelDirection = value => value === 'increase' ? 'افزایش مالکیت مشاهده‌شده' : 'کاهش مالکیت مشاهده‌شده';
+  const labelType = value => value === 'same_instrument' ? 'نماد مشترک' : 'صنعت مشترک';
+  let searchTimer = null;
+
+  async function api(path) {
+    const response = await fetch(API_BASE + path, {headers:{Accept:'application/json'}});
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.detail || ('خطای سرور ' + response.status));
+    return body;
+  }
+  function showError(message) { $('error').textContent = message; $('error').hidden = !message; }
+  async function loadSummary() {
+    try {
+      const data = await api('/api/v1/investor-relationships/summary');
+      $('stat-investors').textContent = number(data.investors);
+      $('stat-edges').textContent = number(data.relationships);
+      $('stat-events').textContent = number(data.events);
+      $('stat-built').textContent = data.built_at ? new Date(data.built_at).toLocaleString('fa-IR') : '—';
+    } catch (error) { showError(error.message); }
+  }
+  function renderResults(items) {
+    const host = $('results'); host.replaceChildren(); host.hidden = !items.length;
+    items.forEach(item => {
+      const button = document.createElement('button'); button.className = 'result';
+      button.innerHTML = '<strong>' + esc(item.display_name || 'سرمایه‌گذار بدون نام') + '</strong><span class="muted mono" style="float:left">' + esc(item.investor_key) + '</span><div class="label" style="margin-top:5px">' + number(item.relationship_count) + ' ارتباط · ' + number(item.event_count) + ' دوره</div>';
+      button.addEventListener('click', () => { $('query').value = item.investor_key; host.hidden = true; loadInvestor(item.investor_key); });
+      host.appendChild(button);
+    });
+  }
+  async function search() {
+    const query = $('query').value.trim();
+    if (!query) { renderResults([]); return; }
+    try {
+      const data = await api('/api/v1/investor-relationships/search?q=' + encodeURIComponent(query) + '&limit=20');
+      renderResults(data.results || []);
+      if (!(data.results || []).length && query.includes(':')) loadInvestor(query);
+      showError('');
+    } catch (error) { showError(error.message); }
+  }
+  function renderGraph(profile) {
+    const host = $('graph'); host.replaceChildren();
+    const neighbors = profile.neighbors.slice(0, 12);
+    if (!neighbors.length) { host.innerHTML = '<div class="empty">برای این سرمایه‌گذار رابطه‌ای با شواهد مثبت پیدا نشد.</div>'; return; }
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 640 420'); svg.setAttribute('role','img');
+    svg.setAttribute('aria-label','نقشه ارتباطات سرمایه‌گذار');
+    const center = {x:320,y:210}, radius = 150;
+    neighbors.forEach((item,index) => {
+      const angle = -Math.PI/2 + Math.PI*2*index/neighbors.length;
+      const x = center.x + Math.cos(angle)*radius, y = center.y + Math.sin(angle)*radius;
+      const line = document.createElementNS(ns,'line');
+      line.setAttribute('x1',center.x); line.setAttribute('y1',center.y); line.setAttribute('x2',x); line.setAttribute('y2',y);
+      line.setAttribute('stroke',item.relationship.score>=70?'#21c78a':item.relationship.score>=35?'#5b8cff':'#d6a94b');
+      line.setAttribute('stroke-width',String(1+item.relationship.score/45)); line.setAttribute('opacity','.65'); svg.appendChild(line);
+    });
+    const centerGroup = document.createElementNS(ns,'g');
+    const centerCircle = document.createElementNS(ns,'circle');
+    centerCircle.setAttribute('cx',center.x); centerCircle.setAttribute('cy',center.y); centerCircle.setAttribute('r','35'); centerCircle.setAttribute('fill','#2457d6'); centerGroup.appendChild(centerCircle);
+    const centerText = document.createElementNS(ns,'text'); centerText.setAttribute('x',center.x); centerText.setAttribute('y',center.y+4); centerText.textContent='مرکز'; centerGroup.appendChild(centerText); svg.appendChild(centerGroup);
+    neighbors.forEach((item,index) => {
+      const angle=-Math.PI/2+Math.PI*2*index/neighbors.length, x=center.x+Math.cos(angle)*radius, y=center.y+Math.sin(angle)*radius;
+      const g=document.createElementNS(ns,'g'); g.setAttribute('class','node'); g.setAttribute('tabindex','0'); g.setAttribute('role','button');
+      const c=document.createElementNS(ns,'circle'); c.setAttribute('cx',x); c.setAttribute('cy',y); c.setAttribute('r',Math.max(17,Math.min(28,16+item.relationship.score/8))); c.setAttribute('fill','#1c2a43'); g.appendChild(c);
+      const t=document.createElementNS(ns,'text'); t.setAttribute('x',x); t.setAttribute('y',y+4);
+      const name=item.investor.display_name||item.investor.investor_key; t.textContent=name.length>12?name.slice(0,11)+'…':name; g.appendChild(t);
+      const open=()=>loadInvestor(item.investor.investor_key);
+      g.addEventListener('click',open); g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
+      svg.appendChild(g);
+    });
+    host.appendChild(svg);
+  }
+  function renderNeighbors(profile) {
+    const host=$('neighbors'); host.replaceChildren();
+    if (!profile.neighbors.length) {host.innerHTML='<div class="empty">رابطه‌ای با امتیاز مثبت پیدا نشد.</div>';return;}
+    profile.neighbors.forEach(item=>{
+      const article=document.createElement('article'); article.className='neighbor';
+      const score=Math.max(0,Math.min(100,item.relationship.score));
+      const evidence=(item.evidence||[]).map(ev =>
+        '<div class="evidence"><strong>'+labelType(ev.type)+'</strong> · '+esc(ev.symbol_a)+' / '+esc(ev.symbol_b)+
+        '<br>'+labelDirection(ev.direction_a)+': '+esc(ev.start_date_a)+' تا '+esc(ev.end_date_a)+
+        '<br>'+labelDirection(ev.direction_b)+': '+esc(ev.start_date_b)+' تا '+esc(ev.end_date_b)+
+        '<br><span class="muted">'+(ev.distance_days===0?'بازه‌ها هم‌پوشان هستند':number(ev.distance_days)+' روز فاصله')+'</span></div>'
+      ).join('');
+      article.innerHTML='<div class="neighbor-head"><div><button class="name-button" type="button">'+esc(item.investor.display_name||'سرمایه‌گذار بدون نام')+
+        '</button><div class="label mono">'+esc(item.investor.investor_key)+'</div></div><div style="text-align:left"><div class="score">'+score.toFixed(1)+' / 100</div>'+
+        '<div class="label">اطمینان شواهد '+Number(item.relationship.confidence).toFixed(0)+'٪</div></div></div>'+
+        '<div class="bar"><span style="width:'+score+'%"></span></div><div class="tags"><span class="tag">'+number(item.relationship.same_instrument_count)+
+        ' نماد مشترک</span><span class="tag">'+number(item.relationship.same_sector_count)+' صنعت مشترک</span><span class="tag">آخرین شاهد '+
+        esc(item.relationship.last_evidence_date||'—')+'</span></div><details><summary>جزئیات شواهد ('+number((item.evidence||[]).length)+')</summary>'+evidence+'</details>';
+      article.querySelector('button').addEventListener('click',()=>loadInvestor(item.investor.investor_key));
+      host.appendChild(article);
+    });
+  }
+  async function loadInvestor(key) {
+    const match=String(key).trim().match(/^(share_id|holder_id):(\d+)$/);
+    if(!match){showError('شناسه باید از نوع پایدار share_id یا holder_id باشد.');return;}
+    showError(''); $('investor-name').textContent='در حال دریافت شبکه…'; $('investor-id').textContent=key;
+    try {
+      const profile=await api('/api/v1/investor-relationships/'+match[1]+'/'+match[2]+'?limit=40&include_evidence=true');
+      $('investor-name').textContent=profile.investor.display_name||'سرمایه‌گذار بدون نام';
+      $('investor-id').textContent=profile.investor.investor_key;
+      $('investor-count').textContent=number(profile.network.total_relationships)+' ارتباط · '+number(profile.investor.event_count)+' دوره';
+      renderGraph(profile); renderNeighbors(profile);
+      const url=new URL(location.href); url.searchParams.set('investor',key); history.replaceState(null,'',url);
+    } catch(error) {
+      showError(error.message); $('investor-name').textContent='سرمایه‌گذار پیدا نشد';
+      $('graph').innerHTML='<div class="empty">برای این شناسه شبکه‌ای در دسترس نیست.</div>';
+      $('neighbors').innerHTML='<div class="empty">اطلاعاتی برای نمایش وجود ندارد.</div>';
+    }
+  }
+  $('search-btn').addEventListener('click',search);
+  $('query').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(search,250);});
+  $('query').addEventListener('keydown',e=>{if(e.key==='Enter')search();});
+  $('load-btn').addEventListener('click',()=>loadInvestor($('query').value));
+  $('clear-btn').addEventListener('click',()=>{
+    $('query').value=''; renderResults([]); showError('');
+    $('investor-name').textContent='یک سرمایه‌گذار را انتخاب کن'; $('investor-id').textContent='';
+    $('investor-count').textContent='—'; $('graph').innerHTML='<div class="empty">پس از انتخاب سرمایه‌گذار، نقشه ارتباطات اینجا نمایش داده می‌شود.</div>';
+    $('neighbors').innerHTML='<div class="empty">هنوز سرمایه‌گذاری انتخاب نشده است.</div>'; history.replaceState(null,'',location.pathname);
+  });
+  loadSummary();
+  const initial=new URLSearchParams(location.search).get('investor');
+  if(initial){$('query').value=initial;loadInvestor(initial);}
+})();
+</script>
+</body>
+</html>
