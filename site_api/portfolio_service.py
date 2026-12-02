@@ -506,12 +506,16 @@ class PortfolioService:
                 "total": total, "limit": limit, "offset": offset,
                 "rows": page_rows}
 
-    def portfolio_detail(self, investor_id, params):
+    @staticmethod
+    def _parse_investor_id(investor_id):
         try:
             scheme, sh_id = investor_id.split(":", 1)
             sh_id = int(sh_id)
         except (ValueError, AttributeError):
             raise ApiError(400, "شناسه سرمایه‌گذار نامعتبر است.")
+        return scheme, sh_id
+
+    def _parse_as_of_date(self, params):
         as_of = self._q_str(params, "as_of_date").strip()
         as_of_dashed = self._norm_date(as_of) if as_of else None
         if as_of_dashed:
@@ -519,206 +523,245 @@ class PortfolioService:
                 datetime.strptime(as_of_dashed, "%Y-%m-%d")
             except ValueError:
                 raise ApiError(400, "تاریخ مبنا باید YYYY-MM-DD باشد.")
+        return as_of_dashed
+
+    @staticmethod
+    def _load_registry_and_investor_rows(live, sc, scheme, sh_id):
+        reg = live.execute(
+            "SELECT name, identity_status, shareholder_type, "
+            "  first_seen_date, last_seen_date FROM shareholders "
+            "WHERE id_scheme=? AND shareholder_id=? LIMIT 1",
+            (scheme, sh_id)).fetchone()
+        inv = sc.execute(
+            "SELECT linked_records_count, verified_links_count, "
+            "  inferred_links_count FROM site_investors "
+            "WHERE id_scheme=? AND shareholder_id=?",
+            (scheme, sh_id)).fetchone()
+        return reg, inv
+
+    @staticmethod
+    def _collapse_cisin_twins(live, positions, scheme, sh_id):
+        # CISIN collapse: two instrument records of one security
+        # (Q2: 144 multi-ins CISIN groups) are ONE economic
+        # position. Without this, a twin whose records sit under
+        # sibling ins_codes shows twice and the value history
+        # double-counts the security. Keep one position per CISIN:
+        # the requested id's own record first, then the latest
+        # observation. Records without a CISIN never collapse.
+        if positions:
+            ins_list = {h["ins_code"] for _s, h, _o, _i in positions}
+            ph = ",".join("?" for _ in ins_list)
+            cisin_of = {}
+            for rr in live.execute(
+                "SELECT ins_code, cisin FROM companies "
+                "WHERE ins_code IN (%s)" % ph,
+                list(ins_list)).fetchall():
+                if rr["cisin"]:
+                    cisin_of[rr["ins_code"]] = rr["cisin"]
+            if cisin_of:
+                by_cisin = {}
+                for it in positions:
+                    c = cisin_of.get(it[1]["ins_code"])
+                    if c:
+                        by_cisin.setdefault(c, []).append(it)
+                keep = set()
+                for items in by_cisin.values():
+                    best = max(items, key=lambda it: (
+                        1 if (it[2], it[3]) == (scheme, sh_id) else 0,
+                        it[1]["date"] or ""))
+                    keep.add(id(best))
+                positions = [it for it in positions
+                             if cisin_of.get(it[1]["ins_code"]) is None
+                             or id(it) in keep]
+        return positions
+
+    def _position_row(self, symbol, h, origin_scheme, origin_id):
+        """Value one holder position; returns (response row, holding value or None)."""
+        # Prefer the latest valid exchange close on/before the
+        # observation date. The source holdings price/market_value
+        # may be absent or stale; never substitute a future close.
+        price = h.get("close_price")
+        if price is None and h.get("price") is not None and h["price"] > 0:
+            price = h["price"]
+        value = (h["shares"] * price
+                 if h["shares"] is not None and price is not None
+                 else None)
+        same_date_total = h.get("same_date_total_company_shares")
+        if same_date_total is None or same_date_total <= 0:
+            same_date_total = h.get("total_company_shares")
+        same_date_pct = None
+        if (h["shares"] is not None and same_date_total is not None
+                and same_date_total > 0):
+            same_date_pct = round(
+                h["shares"] * 100.0 / same_date_total, 6)
+        pos = {
+            "symbol": symbol,
+            "observation_date_jalali": self._fmt_jalali_date(h["jalali_date"]),
+            "shares": h["shares"],
+            "ownership_percent_calculated": same_date_pct,
+            "price": price,
+            "price_date": h.get("close_price_date") or h.get("date"),
+            "price_date_jalali": (
+                self._gregorian_yyyymmdd_to_jalali(
+                    h.get("close_price_date") or h.get("date"))
+                if (h.get("close_price_date") or h.get("date")) else None),
+            "valuation_status": "valued" if value is not None else "missing_price",
+            "holding_value_rial": value,
+            "id_scheme": origin_scheme,
+            "shareholder_id": origin_id,
+            "identity_status": h["identity_status"],
+        }
+        return pos, value
+
+    def _tier_positions(self, positions, scheme, sh_id, reg):
+        # Tier by ORIGIN, not by the row's pipeline status: a position
+        # under the requested id itself is that id's own direct record
+        # (no link is involved, so no link uncertainty); a position
+        # under a twin id rests on the inferred/verified link to it.
+        # The old rule mapped 'source_id' (a share_id's own positions)
+        # to 'uncertain', so a share_id portfolio looked empty even
+        # when it held positions.
+        twin_tier = ("confirmed" if reg and reg["identity_status"]
+                     == "verified_same_source_row" else "probable")
+        confirmed = []   # direct record of the requested id (or same-row link)
+        probable = []    # position under an inferred twin id
+        uncertain = []   # no usable link (kept for compatibility; empty now)
+        total_value = 0
+        probable_value = 0
+        missing_price = 0
+        tier_counts = {"confirmed": 0, "probable": 0, "uncertain": 0}
+        for symbol, h, origin_scheme, origin_id in positions:
+            pos, value = self._position_row(symbol, h, origin_scheme, origin_id)
+            tier = ("confirmed" if (origin_scheme, origin_id) == (scheme, sh_id)
+                    else twin_tier)
+            tier_counts[tier] += 1
+            if tier == "confirmed":
+                confirmed.append(pos)
+                if value is None:
+                    missing_price += 1
+                else:
+                    total_value += value
+            elif tier == "probable":
+                probable.append(pos)
+                if value is None:
+                    missing_price += 1
+                else:
+                    probable_value += value
+            else:
+                uncertain.append(pos)
+        return {
+            "confirmed": confirmed, "probable": probable, "uncertain": uncertain,
+            "total_value": total_value, "probable_value": probable_value,
+            "missing_price": missing_price, "tier_counts": tier_counts,
+        }
+
+    def _annotate_historical_symbols(self, live, historical_symbols, as_of_dashed):
+        """Attach the latest company observation date and the exit status to each item."""
+        ins_codes = list(dict.fromkeys(
+            item["ins_code"] for item in historical_symbols if item.get("ins_code")))
+        latest_company_dates = {}
+        # Stay below SQLite's bound-parameter limit even for investors
+        # with unusually broad historical portfolios.
+        for start in range(0, len(ins_codes), 500):
+            part = ins_codes[start:start + 500]
+            placeholders = ",".join("?" for _ in part)
+            date_sql = (
+                "SELECT ins_code, MAX(date) AS latest_date FROM company_daily "
+                "WHERE ins_code IN (%s)" % placeholders)
+            date_args = list(part)
+            if as_of_dashed:
+                date_sql += " AND date<=?"
+                date_args.append(as_of_dashed)
+            date_sql += " GROUP BY ins_code"
+            latest_company_dates.update({
+                row["ins_code"]: self._norm_date(row["latest_date"])
+                for row in live.execute(date_sql, date_args).fetchall()
+            })
+        for item in historical_symbols:
+            latest_date = latest_company_dates.get(item["ins_code"])
+            item["latest_company_observation_date"] = latest_date
+            item["exit_status"] = self._classify_historical_exit(
+                item.get("last_observation_date"), latest_date,
+                item.get("last_observation_shares"))
+            item["exit_status_label"] = {
+                "assumed_sold": "assumed_sold",
+                "currently_disclosed": "currently_disclosed",
+                "unknown": "unknown",
+            }[item["exit_status"]]
+
+    def _load_portfolio_history(self, live, ids, scheme, sh_id, as_of_dashed):
+        # Rebuild the full dated history from all defensibly linked identity IDs.
+        # A later company snapshot without this holder is labelled "assumed sold"
+        # per the product's chosen convention, with a visible threshold caveat.
+        sector_registry, sector_categories, sector_registry_metadata = \
+            self._load_sector_reference(self.site_dir)
+        sector_accumulator = self._sector_affinity_accumulator_factory(
+            registry=sector_registry,
+            categories=sector_categories,
+            requested_pair=(scheme, sh_id),
+            as_of_date=as_of_dashed,
+            half_life_months=6.0,
+            max_price_age_days=62,
+            rotation_lookback_days=90,
+            rotation_scale_pct=5.0,
+        )
+        historical_summary, historical_symbols, history_series = \
+            self._build_portfolio_history_summary(
+                self._iter_portfolio_history_observations(
+                    live, ids, (scheme, sh_id), as_of_dashed=as_of_dashed),
+                sector_accumulator=sector_accumulator)
+        sector_affinity = sector_accumulator.result()
+        sector_affinity["registry"] = sector_registry_metadata
+        if historical_symbols:
+            self._annotate_historical_symbols(live, historical_symbols, as_of_dashed)
+        return historical_summary, historical_symbols, history_series, sector_affinity
+
+    def _identity_evidence(self, reg, reg_status, inv, positions, tier_counts, ids):
+        return {
+            # The pipeline's own verdict for this id, plus the raw
+            # facts behind it, so the user can see WHY the identity
+            # is (or is not) trusted -- not just a badge.
+            "registry_identity_status": reg_status,
+            "shareholder_type": reg["shareholder_type"] if reg else None,
+            "first_seen_date_jalali":
+                self._gregorian_yyyymmdd_to_jalali(reg["first_seen_date"])
+                if reg and reg["first_seen_date"] else None,
+            "last_seen_date_jalali":
+                self._gregorian_yyyymmdd_to_jalali(reg["last_seen_date"])
+                if reg and reg["last_seen_date"] else None,
+            "linked_records_count":
+                inv["linked_records_count"] if inv else len(positions),
+            "verified_links_count":
+                inv["verified_links_count"] if inv else tier_counts["confirmed"],
+            "inferred_links_count":
+                inv["inferred_links_count"] if inv else tier_counts["probable"],
+            "positions_by_tier": tier_counts,
+            # Which (scheme, id) pairs were merged into this portfolio,
+            # from the pipeline's own raw_source_ids (see
+            # _linked_identity_ids). The user sees exactly what was
+            # treated as one person -- and what was not.
+            "linked_identity_ids":
+                ["%s:%d" % (s, i) for s, i in ids],
+        }
+
+    def portfolio_detail(self, investor_id, params):
+        scheme, sh_id = self._parse_investor_id(investor_id)
+        as_of_dashed = self._parse_as_of_date(params)
         live = self.live()
         sc = self.sidecar()
         try:
             self.require_ready(sc)
-            reg = live.execute(
-                "SELECT name, identity_status, shareholder_type, "
-                "  first_seen_date, last_seen_date FROM shareholders "
-                "WHERE id_scheme=? AND shareholder_id=? LIMIT 1",
-                (scheme, sh_id)).fetchone()
-            inv = sc.execute(
-                "SELECT linked_records_count, verified_links_count, "
-                "  inferred_links_count FROM site_investors "
-                "WHERE id_scheme=? AND shareholder_id=?",
-                (scheme, sh_id)).fetchone()
+            reg, inv = self._load_registry_and_investor_rows(live, sc, scheme, sh_id)
             ids = self._linked_identity_ids(live, sc, scheme, sh_id)
             positions = self._holder_positions(live, sc, ids, as_of_dashed)
-            # CISIN collapse: two instrument records of one security
-            # (Q2: 144 multi-ins CISIN groups) are ONE economic
-            # position. Without this, a twin whose records sit under
-            # sibling ins_codes shows twice and the value history
-            # double-counts the security. Keep one position per CISIN:
-            # the requested id's own record first, then the latest
-            # observation. Records without a CISIN never collapse.
-            if positions:
-                ins_list = {h["ins_code"] for _s, h, _o, _i in positions}
-                ph = ",".join("?" for _ in ins_list)
-                cisin_of = {}
-                for rr in live.execute(
-                    "SELECT ins_code, cisin FROM companies "
-                    "WHERE ins_code IN (%s)" % ph,
-                    list(ins_list)).fetchall():
-                    if rr["cisin"]:
-                        cisin_of[rr["ins_code"]] = rr["cisin"]
-                if cisin_of:
-                    by_cisin = {}
-                    for it in positions:
-                        c = cisin_of.get(it[1]["ins_code"])
-                        if c:
-                            by_cisin.setdefault(c, []).append(it)
-                    keep = set()
-                    for items in by_cisin.values():
-                        best = max(items, key=lambda it: (
-                            1 if (it[2], it[3]) == (scheme, sh_id) else 0,
-                            it[1]["date"] or ""))
-                        keep.add(id(best))
-                    positions = [it for it in positions
-                                 if cisin_of.get(it[1]["ins_code"]) is None
-                                 or id(it) in keep]
-            # Tier by ORIGIN, not by the row's pipeline status: a position
-            # under the requested id itself is that id's own direct record
-            # (no link is involved, so no link uncertainty); a position
-            # under a twin id rests on the inferred/verified link to it.
-            # The old rule mapped 'source_id' (a share_id's own positions)
-            # to 'uncertain', so a share_id portfolio looked empty even
-            # when it held positions.
-            twin_tier = ("confirmed" if reg and reg["identity_status"]
-                         == "verified_same_source_row" else "probable")
-            confirmed = []   # direct record of the requested id (or same-row link)
-            probable = []    # position under an inferred twin id
-            uncertain = []   # no usable link (kept for compatibility; empty now)
-            total_value = 0
-            probable_value = 0
-            missing_price = 0
-            tier_counts = {"confirmed": 0, "probable": 0, "uncertain": 0}
-            valued = []  # (ins_code, origin_scheme, origin_id) for the history
-            for symbol, h, origin_scheme, origin_id in positions:
-                # Prefer the latest valid exchange close on/before the
-                # observation date. The source holdings price/market_value
-                # may be absent or stale; never substitute a future close.
-                price = h.get("close_price")
-                if price is None and h.get("price") is not None and h["price"] > 0:
-                    price = h["price"]
-                value = (h["shares"] * price
-                         if h["shares"] is not None and price is not None
-                         else None)
-                same_date_total = h.get("same_date_total_company_shares")
-                if same_date_total is None or same_date_total <= 0:
-                    same_date_total = h.get("total_company_shares")
-                same_date_pct = None
-                if (h["shares"] is not None and same_date_total is not None
-                        and same_date_total > 0):
-                    same_date_pct = round(
-                        h["shares"] * 100.0 / same_date_total, 6)
-                pos = {
-                    "symbol": symbol,
-                    "observation_date_jalali": self._fmt_jalali_date(h["jalali_date"]),
-                    "shares": h["shares"],
-                    "ownership_percent_calculated": same_date_pct,
-                    "price": price,
-                    "price_date": h.get("close_price_date") or h.get("date"),
-                    "price_date_jalali": (
-                        self._gregorian_yyyymmdd_to_jalali(
-                            h.get("close_price_date") or h.get("date"))
-                        if (h.get("close_price_date") or h.get("date")) else None),
-                    "valuation_status": "valued" if value is not None else "missing_price",
-                    "holding_value_rial": value,
-                    "id_scheme": origin_scheme,
-                    "shareholder_id": origin_id,
-                    "identity_status": h["identity_status"],
-                }
-                tier = ("confirmed" if (origin_scheme, origin_id) == (scheme, sh_id)
-                        else twin_tier)
-                tier_counts[tier] += 1
-                if tier in ("confirmed", "probable"):
-                    valued.append((h["ins_code"], origin_scheme, origin_id))
-                if tier == "confirmed":
-                    confirmed.append(pos)
-                    if value is None:
-                        missing_price += 1
-                    else:
-                        total_value += value
-                elif tier == "probable":
-                    probable.append(pos)
-                    if value is None:
-                        missing_price += 1
-                    else:
-                        probable_value += value
-                else:
-                    uncertain.append(pos)
-            # Rebuild the full dated history from all defensibly linked identity IDs.
-            # A later company snapshot without this holder is labelled "assumed sold"
-            # per the product's chosen convention, with a visible threshold caveat.
-            sector_registry, sector_categories, sector_registry_metadata = \
-                self._load_sector_reference(self.site_dir)
-            sector_accumulator = self._sector_affinity_accumulator_factory(
-                registry=sector_registry,
-                categories=sector_categories,
-                requested_pair=(scheme, sh_id),
-                as_of_date=as_of_dashed,
-                half_life_months=6.0,
-                max_price_age_days=62,
-                rotation_lookback_days=90,
-                rotation_scale_pct=5.0,
-            )
-            historical_summary, historical_symbols, history_series = \
-                self._build_portfolio_history_summary(
-                    self._iter_portfolio_history_observations(
-                        live, ids, (scheme, sh_id), as_of_dashed=as_of_dashed),
-                    sector_accumulator=sector_accumulator)
-            sector_affinity = sector_accumulator.result()
-            sector_affinity["registry"] = sector_registry_metadata
-            if historical_symbols:
-                ins_codes = list(dict.fromkeys(
-                    item["ins_code"] for item in historical_symbols if item.get("ins_code")))
-                latest_company_dates = {}
-                # Stay below SQLite's bound-parameter limit even for investors
-                # with unusually broad historical portfolios.
-                for start in range(0, len(ins_codes), 500):
-                    part = ins_codes[start:start + 500]
-                    placeholders = ",".join("?" for _ in part)
-                    date_sql = (
-                        "SELECT ins_code, MAX(date) AS latest_date FROM company_daily "
-                        "WHERE ins_code IN (%s)" % placeholders)
-                    date_args = list(part)
-                    if as_of_dashed:
-                        date_sql += " AND date<=?"
-                        date_args.append(as_of_dashed)
-                    date_sql += " GROUP BY ins_code"
-                    latest_company_dates.update({
-                        row["ins_code"]: self._norm_date(row["latest_date"])
-                        for row in live.execute(date_sql, date_args).fetchall()
-                    })
-                for item in historical_symbols:
-                    latest_date = latest_company_dates.get(item["ins_code"])
-                    item["latest_company_observation_date"] = latest_date
-                    item["exit_status"] = self._classify_historical_exit(
-                        item.get("last_observation_date"), latest_date,
-                        item.get("last_observation_shares"))
-                    item["exit_status_label"] = {
-                        "assumed_sold": "assumed_sold",
-                        "currently_disclosed": "currently_disclosed",
-                        "unknown": "unknown",
-                    }[item["exit_status"]]
+            positions = self._collapse_cisin_twins(live, positions, scheme, sh_id)
+            tiers = self._tier_positions(positions, scheme, sh_id, reg)
+            (historical_summary, historical_symbols, history_series,
+             sector_affinity) = self._load_portfolio_history(
+                live, ids, scheme, sh_id, as_of_dashed)
             reg_status = reg["identity_status"] if reg else None
-            evidence = {
-                # The pipeline's own verdict for this id, plus the raw
-                # facts behind it, so the user can see WHY the identity
-                # is (or is not) trusted -- not just a badge.
-                "registry_identity_status": reg_status,
-                "shareholder_type": reg["shareholder_type"] if reg else None,
-                "first_seen_date_jalali":
-                    self._gregorian_yyyymmdd_to_jalali(reg["first_seen_date"])
-                    if reg and reg["first_seen_date"] else None,
-                "last_seen_date_jalali":
-                    self._gregorian_yyyymmdd_to_jalali(reg["last_seen_date"])
-                    if reg and reg["last_seen_date"] else None,
-                "linked_records_count":
-                    inv["linked_records_count"] if inv else len(positions),
-                "verified_links_count":
-                    inv["verified_links_count"] if inv else tier_counts["confirmed"],
-                "inferred_links_count":
-                    inv["inferred_links_count"] if inv else tier_counts["probable"],
-                "positions_by_tier": tier_counts,
-                # Which (scheme, id) pairs were merged into this portfolio,
-                # from the pipeline's own raw_source_ids (see
-                # _linked_identity_ids). The user sees exactly what was
-                # treated as one person -- and what was not.
-                "linked_identity_ids":
-                    ["%s:%d" % (s, i) for s, i in ids],
-            }
+            evidence = self._identity_evidence(
+                reg, reg_status, inv, positions, tiers["tier_counts"], ids)
         finally:
             live.close()
             sc.close()
@@ -731,19 +774,18 @@ class PortfolioService:
             },
             "identity_evidence": evidence,
             "summary": {
-                "confirmed_combined_value_rial": total_value,
-                "probable_combined_value_rial": probable_value,
-                "positions_missing_price_count": missing_price,
-                "confirmed_companies_count": len(confirmed),
-                "probable_companies_count": len(probable),
-                "uncertain_candidates_count": len(uncertain),
+                "confirmed_combined_value_rial": tiers["total_value"],
+                "probable_combined_value_rial": tiers["probable_value"],
+                "positions_missing_price_count": tiers["missing_price"],
+                "confirmed_companies_count": len(tiers["confirmed"]),
+                "probable_companies_count": len(tiers["probable"]),
+                "uncertain_candidates_count": len(tiers["uncertain"]),
             },
             "history_series": history_series,
             "sector_affinity": sector_affinity,
             "historical_summary": historical_summary,
             "historical_symbols": historical_symbols,
-            "confirmed_positions": confirmed,
-            "probable_positions": probable,
-            "uncertain_candidates": uncertain,
+            "confirmed_positions": tiers["confirmed"],
+            "probable_positions": tiers["probable"],
+            "uncertain_candidates": tiers["uncertain"],
         }
-
