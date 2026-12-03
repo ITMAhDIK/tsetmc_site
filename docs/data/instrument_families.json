@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "source": "manually_reviewed_equivalent_share_line_registry",
+  "description": "Only verified economically equivalent ordinary-share lines may be grouped. Do not populate from symbol suffixes, company titles, or CISIN alone.",
+  "families": {}
+}
