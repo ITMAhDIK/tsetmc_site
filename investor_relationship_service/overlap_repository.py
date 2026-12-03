@@ -503,6 +503,7 @@ def _create_projection_schema(conn: sqlite3.Connection) -> None:
             instrument_codes_json TEXT NOT NULL,
             sector_codes_json TEXT NOT NULL,
             shared_dates_json TEXT NOT NULL,
+            shared_observations_json TEXT NOT NULL,
             shared_date_count INTEGER NOT NULL,
             first_shared_date TEXT NOT NULL,
             last_shared_date TEXT NOT NULL,
@@ -626,13 +627,15 @@ def rebuild_co_investment_database(
             )
         sector_code_expr = "p.sector_code" if "sector_code" in pcols else "NULL"
         sector_name_expr = "p.sector_name" if "sector_name" in pcols else "NULL"
+        source_row_id_expr = "p.source_row_id" if "source_row_id" in pcols else "NULL"
         source_scheme_expr = (
             "p.source_id_scheme" if "source_id_scheme" in pcols else "p.id_scheme"
         )
         query = f"""
             SELECT p.investor_key,p.id_scheme,p.shareholder_id,p.as_of_date,
                    p.ins_code,p.shares,p.identity_status,p.identity_confidence,
-                   p.shares_change_status,{source_scheme_expr} AS source_id_scheme,
+                   p.shares_change_status,{source_row_id_expr} AS source_row_id,
+                   {source_scheme_expr} AS source_id_scheme,
                    {sector_code_expr} AS sector_code,{sector_name_expr} AS sector_name,
                    u.symbol,u.market,u.kind,u.decision
             FROM position_observations AS p
@@ -853,6 +856,7 @@ def rebuild_co_investment_database(
                                 _json(evidence["instrument_codes"]),
                                 _json(evidence["sector_codes"]),
                                 _json(evidence["shared_dates"]),
+                                _json(evidence["shared_observations"]),
                                 evidence["shared_date_count"],
                                 evidence["first_shared_date"], evidence["last_shared_date"],
                                 evidence["company_investor_prevalence"],
@@ -863,9 +867,10 @@ def rebuild_co_investment_database(
                     """
                     INSERT INTO co_investment_evidence (
                         investor_a,investor_b,company_key,family_id,instrument_codes_json,
-                        sector_codes_json,shared_dates_json,shared_date_count,
-                        first_shared_date,last_shared_date,company_investor_prevalence,rarity_weight
-                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                        sector_codes_json,shared_dates_json,shared_observations_json,
+                        shared_date_count,first_shared_date,last_shared_date,
+                        company_investor_prevalence,rarity_weight
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     evidence_rows,
                 )
