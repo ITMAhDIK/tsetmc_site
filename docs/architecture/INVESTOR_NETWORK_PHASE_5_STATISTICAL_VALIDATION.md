@@ -1,0 +1,67 @@
+# Investor Network — Phase 5 Statistical Validation and False-Positive Controls
+
+**Status:** Implemented as deterministic synthetic validation and a read-only manual-review queue. Real-data validation is a separate CI benchmark; no ground-truth labels or calibrated probabilities are claimed.
+
+## Goals
+
+Phase 5 validates Phase 4's `co_investment_overlap` graph without changing its score formula, candidate rules, data ownership, or the pre-existing event-affinity graph.
+
+It has three distinct evidence tracks:
+
+1. **Known-truth synthetic experiments:** planted co-investment pairs and explicitly negative random-control investors permit empirical precision, recall, false-positive rate (FPR), and false-discovery rate (FDR) to be calculated for that synthetic population.
+2. **Negative-control perturbations:** independent investor timeline shifts, generic-name identities, market-price/share-scale perturbations, corporate-action exclusions, and incomplete observations test whether the graph reacts to irrelevant or adverse changes as expected.
+3. **Manual real-edge review:** a deterministic, score-stratified sample is exported from a completed Phase 4 graph, including the underlying evidence ledger. Human labels remain blank until reviewed.
+
+These tracks must not be conflated. Synthetic FPR is not a forecast of real-market FPR. The 147-workbook affinity test collection has no independently validated pair labels; its output is a real-data stress/benchmark report, not ground truth for Phase 4.
+
+## Synthetic design
+
+Run 20 deterministic repetitions by default. Each repetition contains 24 canonical investors: six predeclared positive pairs, each sharing two distinct economic companies on four exact observation dates, and twelve negative-control investors with disjoint random portfolios. Labels are generated before graph construction and never inferred from the graph.
+
+Reported metrics include TP, FP, FN, TN, precision, recall, FPR, FDR, and candidate-edge count. A ranking hit fraction is retained as a descriptive ranking diagnostic; it is not a calibrated ranking probability.
+
+The temporal negative control independently shifts each investor's complete observation timeline. It preserves within-investor temporal spacing and company membership but disrupts same-calendar-date overlap. Its edge count and error metrics are reported per repetition. It is a permutation diagnostic, not a formal p-value or exchangeability proof.
+
+## Perturbation controls
+
+- **Common names:** name-only / unsupported identity namespaces must be rejected and cannot add nodes or edges.
+- **Frequent companies:** Phase 4 rarity weighting and high-prevalence candidate-seed guard remain active; Phase 5 preserves the relevant engine metrics.
+- **Price and capital scale:** changing extra price/value fields or multiplying shares does not alter a co-presence edge. Price/value is not an input to Phase 4's co-holding score.
+- **Corporate actions:** an action guard may remove supporting observations; it must never create new edges.
+- **Equivalent share lines:** Phase 4's manually verified, effective-dated family registry collapses aliases to one economic-company witness. Phase 5 does not auto-create family approvals.
+- **Incomplete data:** 15% deterministic row removal reports retained-edge fraction. This is a sensitivity test, not a missing-at-random assumption. Non-observation remains unknown, never a sale.
+
+## Manual review queue
+
+Create a review queue from a completed graph:
+
+```powershell
+python -m investor_relationship_service.phase5_validation --graph-db "D:\PATH\TO\investor_co_investment.sqlite" --review-output "output\phase5_manual_review.json" --review-limit 120 --seed 20261203
+```
+
+Sampling is deterministic and stratified across score bands (0–39, 40–59, 60–79, 80–100), then filled from the highest-score remainder if a stratum is empty. The output includes source evidence and empty reviewer fields. It is a review queue, not a statistically weighted probability sample. Review labels should describe evidence quality (e.g. supported / ambiguous / unsupported / insufficient disclosure), not friendship or coordination. Record the reviewer, date, rationale, and any source-row checks outside the graph projection.
+
+## Run synthetic tests
+
+```powershell
+python -m investor_relationship_service.phase5_validation --synthetic --seed 20261203 --repetitions 20 --output output\phase5_synthetic_validation.json
+python -m pytest -q tests/investor_relationship_service/test_phase5_validation.py
+```
+
+## Real 147-workbook dataset benchmark
+
+The repository `ITMAhDIK/tsetmc-affinity-test-data` contains the 147 instrument-history workbooks and its independent `affinity-audit` / `affinity-analyze` tooling. CI checks out that immutable source repository into a separate directory, installs its own package, runs the audit and its existing real-workbook tests, and stores the analysis JSON as a workflow artifact.
+
+That benchmark exercises the existing event/co-movement affinity research pipeline. It is **not** silently reinterpreted as Phase 4 co-investment labels: its identity, temporal-window, and evidence semantics differ. It provides a real-data stress baseline and helps identify data-quality / high-prevalence / family-name hazards. Phase 4's true real-data quality still requires a Phase 2 Feature Store build plus human review of Phase 4 edges.
+
+## Acceptance interpretation
+
+- Synthetic planted-pair recall and negative-control FPR/FDR are measured and regression-tested.
+- Temporal permutation reports the degree to which edges survive destroyed date alignment; unexpected survival must be investigated.
+- Price/share-scale and common-name invariance are hard assertions.
+- Corporate-action perturbation may lower recall but must not add edges.
+- Missingness edge retention is reported, not required to be 100%.
+- Ranking quality is currently a diagnostic hit fraction; later labeled review data can support precision@k, recall@k, average precision, and inter-reviewer agreement.
+- No p-values, calibrated edge probabilities, causal claims, or social-relationship claims are emitted.
+
+No production DB is mutated. Manual review reads the graph SQLite database with `mode=ro` and `PRAGMA query_only=ON`. No source/Sidecar/Feature Store/Phase 3 DB is written. Phase 5 does not activate or deploy the graph.
