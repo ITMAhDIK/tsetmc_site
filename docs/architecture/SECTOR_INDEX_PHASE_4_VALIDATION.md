@@ -36,7 +36,7 @@ The independent examples verify:
 ## Selected real workbook sample
 
 The test-data repository is pinned to
-`ITMAhDIK/tsetmc-affinity-test-data@d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`.
+`ITMAhDIK/tsetmc-affinity-test-data@d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`. These are official TSETMC-published instrument/workbook records curated into a selected research sample; the sample provenance is official, while its coverage is not exchange-wide.
 The Phase 0 audit inventory describes 147 instrument workbooks plus one
 classification workbook (148 XLSX files total). This is a selected research
 sample, not the exchange-wide universe.
@@ -49,8 +49,11 @@ The Phase 4 job regenerates machine-readable reports from the selected sample. T
 `validation_summary.md`.
 
 Important limitations are retained:
-- `holdings_history.price` is a valuation price, not an independently
-  certified exchange daily close.
+- The dataset is official TSETMC-published source data. However, the
+  `holdings_history.price` field is the price recorded in the shareholder
+  valuation history; this field alone is not an official index-level series
+  and must not be silently relabeled as a certified daily close for benchmark
+  replication.
 - Dated `total_company_shares` observations are not a complete daily issued
   shares ledger.
 - Current classification does not establish historical group membership.
@@ -103,7 +106,8 @@ Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/
 |---|---|
 | Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47186809195 |
 | Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47186809195 |
-| Selected-sample inventory / data quality | reported; Phase 0 gate passed |
+| Official TSETMC selected-source inventory / data quality | passed; pinned 147-instrument-workbook sample audited; not the exchange-wide universe |
+| Phase 4 implementation validation gate | **PASS WITH LIMITATIONS**; independent math and selected real-data audit/integration evidence are accepted for proceeding to Phase 5 |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
 | Official market and equal-weight benchmark | not compared; official observations and aligned universe are still required |
@@ -112,4 +116,4 @@ Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/
 | Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
 | Production database changes | none |
 
-This phase does not make the new indices publishable. Phase 5 is not started.
+Phase 4 implementation validation is accepted with limitations so Phase 5 API/runtime work can proceed. This does **not** certify the calculated indices for public/production publication. Official index-level benchmark comparison, full-universe historical coverage, effective-dated membership, verified dividend ledger and suspension-state provenance remain separate publication blockers. Phase 5 may proceed without claiming those gates have passed.
