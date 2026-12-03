@@ -119,3 +119,13 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
     assert metrics["comparison_counts"]["groups_with_equal_weight_diagnostic"] == 2
     assert metrics["comparison_counts"]["groups_with_cap_weight_diagnostic"] == 2
+
+    with (tmp_path / "reports" / "data_quality.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as handle:
+        quality = {row["ins_code"]: row for row in csv.DictReader(handle) if row["ins_code"]}
+    assert quality["I1"]["official_member_history_observations"] == "2"
+    assert quality["I1"]["official_30_day_share_observations"] == "2"
+    assert quality["I1"]["membership_history"] == (
+        "official_30_day_member_history_only; full_effective_dated_membership_not_proven"
+    )
