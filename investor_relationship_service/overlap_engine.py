@@ -239,6 +239,16 @@ def build_co_investment_relationships(
                 "identity_confidence": identity_confidence,
                 "identity_status": identity_status,
                 "instrument_codes": {ins_code},
+                "source_observations": {
+                    ins_code: {
+                        "source_row_id": (
+                            str(row["source_row_id"])
+                            if row.get("source_row_id") is not None else None
+                        ),
+                        "source_id_scheme": str(row.get("source_id_scheme") or row.get("id_scheme") or ""),
+                        "source_shareholder_id": row.get("source_shareholder_id", row.get("shareholder_id")),
+                    }
+                },
             }
             investor_companies[investor_key].add(company_key)
             investor_dates[investor_key].add(observed_date)
@@ -252,6 +262,14 @@ def build_co_investment_relationships(
                 member["identity_confidence"], identity_confidence
             )
             member["instrument_codes"].add(ins_code)
+            member["source_observations"][ins_code] = {
+                "source_row_id": (
+                    str(row["source_row_id"])
+                    if row.get("source_row_id") is not None else None
+                ),
+                "source_id_scheme": str(row.get("source_id_scheme") or row.get("id_scheme") or ""),
+                "source_shareholder_id": row.get("source_shareholder_id", row.get("shareholder_id")),
+            }
             metrics["collapsed_family_line_observations"] += 1
 
         company_instruments[company_key].add(ins_code)
@@ -353,6 +371,31 @@ def build_co_investment_relationships(
                     for code in dates_by_investor[observed][investor_key]["instrument_codes"]
                 }
             )
+            shared_observations = []
+            for observed in shared_dates:
+                member_a = dates_by_investor[observed][investor_a]
+                member_b = dates_by_investor[observed][investor_b]
+                shared_observations.append(
+                    {
+                        "date": observed.isoformat(),
+                        "investor_a": {
+                            "identity_status": member_a["identity_status"],
+                            "identity_confidence": member_a["identity_confidence"],
+                            "source_observations": [
+                                {"ins_code": code, **member_a["source_observations"][code]}
+                                for code in sorted(member_a["source_observations"])
+                            ],
+                        },
+                        "investor_b": {
+                            "identity_status": member_b["identity_status"],
+                            "identity_confidence": member_b["identity_confidence"],
+                            "source_observations": [
+                                {"ins_code": code, **member_b["source_observations"][code]}
+                                for code in sorted(member_b["source_observations"])
+                            ],
+                        },
+                    }
+                )
             sector_codes = sorted(company_sectors.get(company_key, set()))
             family_id = company_key.split(":", 1)[1] if company_key.startswith("family:") else None
             company_evidence.append(
@@ -362,6 +405,7 @@ def build_co_investment_relationships(
                     "instrument_codes": codes,
                     "sector_codes": sector_codes,
                     "shared_dates": [item.isoformat() for item in shared_dates],
+                    "shared_observations": shared_observations,
                     "shared_date_count": len(shared_dates),
                     "first_shared_date": shared_dates[0].isoformat(),
                     "last_shared_date": shared_dates[-1].isoformat(),
