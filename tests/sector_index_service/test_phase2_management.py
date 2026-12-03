@@ -208,7 +208,7 @@ def test_correction_marks_only_affected_index_rows_stale(tmp_path):
         IndexValue(definition.index_id,"2026-01-01",1000,None,1,1000,1),
         IndexValue(definition.index_id,"2026-01-03",1010,.01,1,1010,1),
         IndexValue(unrelated.index_id,"2026-01-03",1005,.005,1,1005,1)])
-    events=EventRepository(path); source=event(); events.ingest(source)
+    events=EventRepository(path); source=event(ex_date="2026-01-03"); events.ingest(source)
     events.ingest(replace(source,cash_amount="8"),change_reason="correction")
     history=index_repo.history(definition.index_id)
     assert history[0]["quality_status"]=="valid"
@@ -218,7 +218,7 @@ def test_correction_marks_only_affected_index_rows_stale(tmp_path):
 
 def test_event_lifecycle_application_and_cancellation_are_audited_and_idempotent(tmp_path):
     repo=EventRepository(tmp_path/"events.sqlite")
-    source=event(status=EventStatus.DETECTED); repo.ingest(source)
+    source=event(status=EventStatus.DETECTED,ex_date="2026-01-03"); repo.ingest(source)
     with pytest.raises(ValueError,match="invalid event transition"):
         repo.transition("E1",EventStatus.APPLIED)
     repo.transition("E1",EventStatus.VALIDATED)
