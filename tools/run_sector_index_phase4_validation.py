@@ -395,7 +395,7 @@ def build_reports(
         f"- Generated at (UTC): {datetime.now(timezone.utc).isoformat()}",
         f"- Dataset revision: `{dataset_revision}`",
         "- Production database modified: **No**",
-        "- Phase 4 implementation gate: **BLOCKED** pending independent comparison against official TSETMC index levels",
+        "- Phase 4 implementation gate: **BLOCKED** pending official index weighting and divisor methodology alignment",
         "- Industry classification: **official cSecVal/lSecVal** fetched from TSETMC; cgrValCot retained separately as market-group metadata",
         "- Source data: **official TSETMC-published instrument records**, selected sample (not the full exchange universe)",
         f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} equal-weight and {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} cap-weight diagnostics computed across official industry indices)",
@@ -443,7 +443,7 @@ def main():
         "production_database_touched": False,
     }, ensure_ascii=False, indent=2))
     if result["benchmark"]["status"] != "compared":
-        raise SystemExit("Phase 4 remains blocked: official index histories are collected but calculated series have not passed comparison")
+        raise SystemExit("Phase 4 remains blocked: member-price diagnostics are available, but official weights, divisor and historical-membership methodology are not yet aligned")
 
 
 if __name__ == "__main__":
