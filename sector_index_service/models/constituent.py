@@ -52,7 +52,7 @@ class SectorIndexConstituent:
         if not all((self.index_id,self.sector_code,self.ins_code,self.valid_from)):
             raise ValueError("index_id, sector_code, ins_code and valid_from are required")
         try:
-            date.fromisoformat(self.valid_from)
+            start=date.fromisoformat(self.valid_from)
             end=date.fromisoformat(self.valid_to) if self.valid_to else None
         except ValueError: raise ValueError("membership dates must be Gregorian YYYY-MM-DD") from None
         if end and end<=start: raise ValueError("valid_to is exclusive and must be after valid_from")
