@@ -128,10 +128,16 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
     benchmark = {
         "status": "not_compared",
         "official_reference_observations": 0,
-        "reason": "No official benchmark CSV was supplied to this isolated validation run. No observations are fabricated or inferred.",
+        "reason": "No official benchmark CSV or authenticated official-reference connection was supplied to this isolated validation run. No observations are fabricated or inferred.",
+        "benchmark_targets": [
+            {"key": "tedpix", "name": "TSETMC main market index", "source_requirement": "source=tsetmc"},
+            {"key": "equal_weight", "name": "TSETMC equal-weight market index", "source_requirement": "source=tsetmc"},
+            {"key": "TSETMC industry index identifiers", "name": "Official industry indices where listed in the TSETMC index catalogue", "source_requirement": "source=tsetmc"}
+        ],
         "supported_official_reference_routes": [
-            {"source": "TSETMC Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1 and /api/Index/GetIndexB2History/{index_code}", "use": "Index catalogue and daily official index history; preserve retrieval timestamp and index code."},
-            {"source": "TSETMC-published index history via Fundai documentation", "endpoint": "https://fundai.ir/api/data/v1/indexes/ and /indexes/{index}/history/", "use": "The provider documents source=tsetmc for exchange-published series; authenticated history requests may consume credits. Do not use Fundai-computed industry series as official TSETMC benchmarks."},
+            {"source": "TSETMC Members Chart API", "endpoint": "https://members.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={index_code}&t=ph", "use": "TSETMC index-history chart endpoint; index identifier and returned field schema must be captured with retrieval timestamp."},
+            {"source": "TSETMC CDN Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1", "use": "Do not rely on this route as the primary source without a live availability check; current community endpoint documentation marks IndexB1LastAll deprecated/empty and reports CDN geo-blocking outside Iran."},
+            {"source": "TSETMC-published index history via Fundai documentation", "endpoint": "https://fundai.ir/api/data/v1/indexes/ and /indexes/{index}/history/", "use": "The provider documents source=tsetmc for exchange-published series, including tedpix, equal_weight and TSETMC industry identifiers. History calls require an API key and may consume credits; do not use source=fundai industry calculations as official TSETMC benchmarks."}
         ],
         "methodology_gate": "not_passed",
         "required_alignment": ["index type", "base date/value", "price vs total return", "universe", "historical membership", "share counts", "free-float", "divisor", "corporate actions", "trading calendar"],
