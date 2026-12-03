@@ -78,10 +78,13 @@ def test_related_company_mapping_uses_industry_code_from_requested_sector(monkey
                     "sector": {"cSecVal": "27 ", "lSecVal": "فلزات اساسی"},
                 }
             }
-        ]
+        ],
+        "relatedCompanyThirtyDayHistory": [
+            {"insCode": "35425587644337450", "dEven": 20260101, "pClosing": 1000}
+        ],
     }
     monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
-    group_code, members = source.fetch_related_company_members(
+    group_code, members, raw_members, history = source.fetch_related_company_members(
         {"sector_code": "27", "sector_name": "فلزات اساسی"},
         {"35425587644337450": {"ins_code": "35425587644337450", "market_group_code": "N1"}},
         1,
@@ -93,3 +96,5 @@ def test_related_company_mapping_uses_industry_code_from_requested_sector(monkey
     assert record["sector_code"] == "27"
     assert record["market_group_code"] == "N1"
     assert record["mapping_source"] == "GetRelatedCompany"
+    assert raw_members[0]["insCode"] == "35425587644337450"
+    assert history[0]["pClosing"] == 1000
