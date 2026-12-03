@@ -173,21 +173,20 @@ jobs:
       - name: Compile independent validation package
         run: python -m compileall -q sector_index_service/validation tools/run_sector_index_phase4_validation.py tools/fetch_tsetmc_industry_classification.py
       - name: Lint independent validation implementation
-        run: ruff check sector_index_service/validation tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tools/run_sector_index_phase4_validation.py tools/fetch_tsetmc_industry_classification.py
+        run: ruff check sector_index_service/validation tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tests/sector_index_service/test_phase4_report.py tools/run_sector_index_phase4_validation.py tools/fetch_tsetmc_industry_classification.py
       - name: Run independent mathematical and industry mapping tests
         env:
           PYTHONPATH: .
-        run: python -m pytest -q tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py
+        run: python -m pytest -q tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tests/sector_index_service/test_phase4_report.py
       - name: Fetch official TSETMC industry identities and index histories
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: >-
           python tools/fetch_tsetmc_industry_classification.py
           .test-data/tsetmc-affinity-test-data
           --dataset-revision d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
-          --selected-only
           --output output/tsetmc_industry_classification.json
-          --workers 6
-          --timeout 5
+          --workers 12
+          --timeout 4
       - name: Generate read-only reports from all selected workbooks and official industry references
         env:
           PYTHONPATH: .
