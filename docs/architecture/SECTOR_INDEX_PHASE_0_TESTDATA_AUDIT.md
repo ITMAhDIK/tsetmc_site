@@ -81,3 +81,40 @@ calculator tests.
 No Phase 1 code, models, repositories, API, jobs, or calculator behavior is
 implemented or changed by this audit task. Phase 1 remains explicitly not
 started by this workflow.
+
+## First completed GitHub Actions audit result
+
+Snapshot from the selected test-data repository's main branch at the time of
+the run; the full JSON is retained as a workflow artifact.
+
+- GitHub Actions run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47156604412
+- Workflow conclusion: success.
+- Inventory: 148 XLSX files (147 instrument workbooks plus classification);
+  all 147 instrument workbooks were scanned.
+- Required sheets: present in all 147; zero unreadable workbooks and zero
+  missing instrument identifiers.
+- Classification: 1,173 declared instruments across 25 group codes:
+  TSE=659, IFB=362 and IFB_BASE=152.
+- Reconciliation: 114 of 147 selected workbook identifiers matched the
+  declared eligible classification; 33 selected workbook identifiers were
+  not present in those lists. Conversely, 1,059 classified instruments are
+  outside this selected workbook sample. This is a sample boundary, not a
+  claim that the full universe is present.
+- Price/share alignment: all 114 matched instruments have at least two aligned
+  dates. The observed range is 5 to 1,292 aligned dates per instrument, with
+  a median of 79.5. Aligned observations span 2020-02-09 through 2026-11-11.
+- Conflict checks: zero same-day price conflicts and zero same-day issued-share
+  observation conflicts in the matched set.
+- Group coverage: 14 of the 25 classification groups are represented among
+  the 114 matched instruments.
+- Corporate actions: 161 rows across matched instruments: 44
+  capital_increase, 10 issued_shares_increase, 1 issued_shares_decrease and
+  106 price_adjustment. Verification labels are preserved as supplied.
+  These rows do not establish a cash-dividend series or an approved universal
+  event taxonomy.
+
+**Phase 0 selected-dataset gate: PASS.** This is a data-readiness pass for the
+selected sample and audited fields only. It does not certify price-field
+equivalence to official daily closes, daily completeness of shares outstanding,
+historical group membership, total-return dividends, or complete universe
+coverage. Phase 1 remains not started by this task.
