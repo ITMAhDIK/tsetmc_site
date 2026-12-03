@@ -15,7 +15,7 @@ class UnsupportedCorporateAction(ValueError):
     pass
 
 
-def actions_by_instrument_date(actions):
+def actions_by_instrument_date(actions, *, total_return=False):
     result = defaultdict(list)
     seen = set()
     for action in actions:
@@ -27,6 +27,10 @@ def actions_by_instrument_date(actions):
         if action.action_type not in SUPPORTED_TYPES:
             raise UnsupportedCorporateAction(
                 f"unsupported corporate action {action.action_id}: {action.action_type}"
+            )
+        if total_return and action.action_type == CorporateActionType.SHARE_CHANGE:
+            raise UnsupportedCorporateAction(
+                f"share-count-only action {action.action_id} has no verified total-return entitlement"
             )
         result[(action.ins_code, action.effective_date)].append(action)
     return {
