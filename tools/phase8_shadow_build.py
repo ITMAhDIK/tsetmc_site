@@ -70,9 +70,10 @@ def validate_output_targets(models: list[dict[str, Any]], output_dir: Path) -> l
     protected: set[str] = set()
     for model in models:
         protected.update(input_fingerprints(model))
+    for model in models:
         target = (output_dir / f"shadow-{model['model_id']}.sqlite").resolve()
         targets.append(target)
-        if str(target) in protected or any(str(target) == f"{path}{suffix}" for path in protected for suffix in ("-wal", "-shm", "-journal")):
+        if str(target) in protected:
             raise ShadowBuildError("shadow output must not overlap a protected input or SQLite companion")
         if target.exists():
             raise ShadowBuildError(f"shadow output already exists; choose a fresh output directory: {target}")
@@ -293,7 +294,14 @@ def main() -> None:
     if args.min_nodes < 1 or args.api_repeats < 1:
         parser.error("--min-nodes and --api-repeats must be positive")
     report = run_shadow_build(args.manifest, args.output_dir, min_nodes=args.min_nodes, repeats=args.api_repeats)
-    target = args.report or (args.output_dir / "phase8-shadow-report.json")
+    target = (args.report or (args.output_dir / "phase8-shadow-report.json")).expanduser().resolve()
+    protected = {str(manifest_path.expanduser().resolve())}
+    for model in json.loads(manifest_path.read_text(encoding="utf-8")).get("models", []):
+        protected.update(input_fingerprints(model))
+    if str(target) in protected:
+        raise ShadowBuildError("Phase 8 report path must be separate from the manifest and all protected inputs")
+    if target.exists():
+        raise ShadowBuildError(f"Phase 8 report already exists; choose a fresh path: {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
