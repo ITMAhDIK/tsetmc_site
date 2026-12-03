@@ -198,9 +198,10 @@ jobs:
           python tools/fetch_tsetmc_industry_classification.py
           .test-data/tsetmc-affinity-test-data
           --dataset-revision d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          --selected-only
           --output output/tsetmc_industry_classification.json
           --workers 6
-          --timeout 8
+          --timeout 5
       - name: Generate read-only reports from all selected workbooks and official industry references
         env:
           PYTHONPATH: .
