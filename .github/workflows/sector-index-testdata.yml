@@ -110,21 +110,32 @@ jobs:
           python -m pip install pytest fastapi httpx openpyxl ruff
           python -m pip install -r requirements-sector-index.txt
       - name: Compile sector index modules
-        run: python -m compileall -q sector_index_service
+        run: python -m compileall -q sector_index_service tools/fetch_tsetmc_industry_classification.py
       - name: Lint sector index files
         run: >-
           ruff check sector_index_service/engine sector_index_service/models
           sector_index_service/repositories sector_index_service/services
           sector_index_service/jobs tests/sector_index_service
           tools/benchmark_sector_index_engine.py tools/benchmark_sector_index_phase2.py
+          tools/fetch_tsetmc_industry_classification.py
       - name: Run Phase 1 unit and repository/API regression tests
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/sector_index_service/test_sector_index_calculator.py tests/sector_index_service/test_repositories_api.py
+      - name: Fetch official industry classification for selected workbooks
+        run: >-
+          python tools/fetch_tsetmc_industry_classification.py
+          .test-data/tsetmc-affinity-test-data
+          --selected-only
+          --classification-only
+          --output output/selected_industry_classification.json
+          --workers 6
+          --timeout 8
       - name: Run Phase 1 real selected-workbook smoke test
         env:
           PYTHONPATH: .
           SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
+          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected_industry_classification.json
         run: python -m pytest -q tests/sector_index_service/test_real_testdata.py
       - name: Benchmark Phase 1 engine
         env:
