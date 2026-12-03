@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import random
+from decimal import Decimal
+
 import pytest
 
 from sector_index_service.engine.index_calculator import (
@@ -87,6 +89,7 @@ def test_quarterly_rebalance_frequency_is_configurable():
         obs("2026-01-30", "A", 100, 10), obs("2026-01-30", "B", 100, 10),
         obs("2026-01-31", "A", 200, 10), obs("2026-01-31", "B", 100, 10),
         obs("2026-02-02", "A", 200, 10), obs("2026-02-02", "B", 200, 10),
+        obs("2026-02-03", "A", 200, 10), obs("2026-02-03", "B", 400, 10),
     ]
     monthly = calculate_price_indices(
         "G1", rows, members("A", "B"), base_date="2026-01-30",
