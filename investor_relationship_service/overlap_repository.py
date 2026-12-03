@@ -362,6 +362,9 @@ def _load_display_names(
 def _load_capital_tiers(
     path: str | os.PathLike[str],
     run_id: str | None,
+    *,
+    expected_feature_run_id: str,
+    expected_source_fingerprint: str,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     conn = sqlite3.connect(_readonly_uri(path), uri=True, timeout=60)
     conn.row_factory = sqlite3.Row
@@ -370,6 +373,11 @@ def _load_capital_tiers(
         tables = _table_names(conn)
         if not {"classification_runs", "investor_capital_tiers"}.issubset(tables):
             raise CoInvestmentDataUnavailable("capital-classification database schema is incomplete")
+        run_columns = _columns(conn, "main", "classification_runs")
+        if not {"feature_run_id", "source_fingerprint"}.issubset(run_columns):
+            raise CoInvestmentDataUnavailable(
+                "capital-classification run lacks Phase 2 feature-run provenance"
+            )
         if run_id:
             run = conn.execute(
                 "SELECT * FROM classification_runs WHERE run_id=?", (run_id,)
@@ -386,6 +394,14 @@ def _load_capital_tiers(
             raise CoInvestmentDataUnavailable("selected capital-classification run is not completed")
         if run["model_id"] != "observed_equity_value_tier":
             raise CoInvestmentDataUnavailable("unsupported capital-classification model")
+        if str(run["feature_run_id"]) != expected_feature_run_id:
+            raise CoInvestmentDataUnavailable(
+                "capital classification was built from a different Phase 2 feature run"
+            )
+        if str(run["source_fingerprint"]) != expected_source_fingerprint:
+            raise CoInvestmentDataUnavailable(
+                "capital classification source fingerprint does not match the selected graph inputs"
+            )
         tiers = {}
         for row in conn.execute(
             """
@@ -406,6 +422,8 @@ def _load_capital_tiers(
             "capital_classification_run_id": str(run["run_id"]),
             "capital_model_id": str(run["model_id"]),
             "capital_model_version": str(run["model_version"]),
+            "capital_feature_run_id": str(run["feature_run_id"]),
+            "capital_source_fingerprint": str(run["source_fingerprint"]),
         }
         return tiers, metadata
     finally:
@@ -684,7 +702,10 @@ def rebuild_co_investment_database(
         }
         if classification_path:
             classification_tiers, classification_metadata = _load_capital_tiers(
-                str(classification_path), classification_run_id
+                str(classification_path),
+                classification_run_id,
+                expected_feature_run_id=str(feature_run["run_id"]),
+                expected_source_fingerprint=source_fingerprint,
             )
         for investor_key, node in nodes.items():
             node.update(display_names.get(investor_key, {}))
