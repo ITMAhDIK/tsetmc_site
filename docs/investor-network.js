@@ -9,8 +9,12 @@
   const configured = (document.querySelector('meta[name="tloomberg-network-api-base"]')?.content ||
     window.TLOOMBERG_NETWORK_API_BASE || "").trim().replace(/\/+$/, "");
   const localFallback = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://127.0.0.1:8000" : "";
-  const API_BASE = configured || localFallback;
-  const state = { graph: null, cy: null, visible: null, selected: null, loadMs: 0, searchTimer: null };
+  const configuredUrl = configured ? new URL(configured, location.origin) : null;
+  const configuredIsLocal = configuredUrl && ["localhost", "127.0.0.1"].includes(configuredUrl.hostname);
+  const configuredIsSafe = !configuredUrl || configuredUrl.origin === location.origin ||
+    configuredUrl.protocol === "https:" || configuredIsLocal;
+  const API_BASE = configuredIsSafe ? (configured || localFallback) : "";
+  const state = { graph: null, cy: null, visible: null, selected: null, loadMs: 0, searchTimer: null, filterTimer: null };
 
   async function api(path) {
     const response = await fetch(API_BASE + path, { headers: { Accept: "application/json" } });
@@ -66,6 +70,8 @@
     if (unavailable) {
       $("sector-filter").value = "";
       $("company-filter").value = "";
+      $("tier-filter").value = "";
+      $("large-only").checked = false;
     }
   }
 
@@ -360,8 +366,8 @@
     $("edge-limit").addEventListener("change", loadGraph);
     $("min-score").addEventListener("input", () => {
       $("min-score-value").textContent = number($("min-score").value);
-      clearTimeout(state.searchTimer);
-      state.searchTimer = setTimeout(applyFilters, 90);
+      clearTimeout(state.filterTimer);
+      state.filterTimer = setTimeout(applyFilters, 90);
     });
     ["tier-filter", "sector-filter", "company-filter", "from-date", "to-date", "large-only", "show-communities"]
       .forEach((id) => $(id).addEventListener("change", applyFilters));
