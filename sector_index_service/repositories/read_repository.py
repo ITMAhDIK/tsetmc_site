@@ -20,7 +20,7 @@ class SectorIndexReadRepository:
         target = Path(self.path)
         if not target.is_file():
             raise FileNotFoundError("sector index database is not present")
-        uri = target.resolve().as_uri() + "?mode=ro"
+        uri = target.resolve().as_uri() + "?mode=ro&immutable=1"
         connection = sqlite3.connect(uri, uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only=ON")

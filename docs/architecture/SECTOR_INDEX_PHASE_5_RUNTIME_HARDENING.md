@@ -56,7 +56,7 @@ The `phase5-api-runtime` GitHub Actions job:
 4. verifies readiness, Prometheus output, shared Redis limiter behavior and read-only database access;
 5. uploads the benchmark JSON report.
 
-The API's SQLite volume remains mounted read-only. The worker remains the only component allowed to publish writes. No Production database, image, volume or service is changed by this CI job.
+The API opens the mounted database with SQLite's immutable read-only URI so it does not need to create WAL shared-memory files on a read-only mount. After each successful publication commit, the writer checkpoints and truncates WAL before the new publication generation is served. The API's SQLite volume remains mounted read-only. The worker remains the only component allowed to publish writes. No Production database, image, volume or service is changed by this CI job.
 
 ## Runtime configuration
 

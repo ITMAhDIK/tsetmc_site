@@ -287,15 +287,34 @@ jobs:
             sector-index-api:ci
       - name: Verify container readiness, Prometheus endpoint, Redis and read-only database
         run: |
+          ready=0
           for attempt in $(seq 1 40); do
-            if curl --fail http://127.0.0.1:8000/readyz >/dev/null; then break; fi
+            if curl --fail http://127.0.0.1:8000/readyz >/dev/null; then ready=1; break; fi
             sleep 2
           done
+          if [ "$ready" -ne 1 ]; then docker logs sector-index-api; exit 1; fi
           curl --fail http://127.0.0.1:8000/readyz
           curl --fail http://127.0.0.1:8000/metrics | grep -q sector_index_http_requests_total
           docker exec sector-index-api python -c "from sector_index_service.observability import consume_rate_limit; assert consume_rate_limit('ci-shared', 2, 60); assert consume_rate_limit('ci-shared', 2, 60); assert not consume_rate_limit('ci-shared', 2, 60)"
           docker exec sector-index-api python -c "import sqlite3; p='/var/lib/tloomberg/sector-index/sector_index.sqlite'; c=sqlite3.connect('file:'+p+'?mode=ro', uri=True); c.execute('PRAGMA query_only=ON'); assert c.execute('PRAGMA query_only').fetchone()[0] == 1"
           if docker exec sector-index-api python -c "import sqlite3; c=sqlite3.connect('file:/var/lib/tloomberg/sector-index/sector_index.sqlite?mode=ro', uri=True); c.execute('CREATE TABLE must_fail(x)')"; then echo 'unexpected writable DB'; exit 1; else echo 'read-only database mount verified'; fi
+          cat > "$RUNNER_TEMP/sector-index-gateway.Caddyfile" <<'EOF'
+          :8080 {
+            @sector_index path /api/v1/sector-indices*
+            reverse_proxy @sector_index sector-index-api:8000
+            @readiness path /readyz
+            reverse_proxy @readiness sector-index-api:8000
+          }
+          EOF
+          docker run -d --name sector-index-gateway --network sector-index-ci \
+            -p 127.0.0.1:8080:8080 \
+            -v "$RUNNER_TEMP/sector-index-gateway.Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine
+          for attempt in $(seq 1 20); do
+            if curl --fail http://127.0.0.1:8080/readyz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail http://127.0.0.1:8080/readyz
       - name: Upload real-data benchmark report
         if: always()
         uses: actions/upload-artifact@v4
@@ -306,5 +325,5 @@ jobs:
       - name: Stop isolated containers
         if: always()
         run: |
-          docker rm -f sector-index-api sector-index-redis || true
+          docker rm -f sector-index-gateway sector-index-api sector-index-redis || true
           docker network rm sector-index-ci || true

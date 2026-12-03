@@ -386,6 +386,12 @@ class IndexRepository:
             exists = c.execute("SELECT 1 FROM calculation_runs WHERE run_id=?", (run_id,)).fetchone()
             if exists is None:
                 raise KeyError(f"calculation run not found: {run_id}")
+        # The API mounts the published SQLite snapshot immutable/read-only.
+        # Checkpoint WAL after the commit so readers never depend on writable -shm files.
+        with self.connect() as checkpoint_connection:
+            checkpoint = checkpoint_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            if checkpoint is not None and int(checkpoint[0]) != 0:
+                raise RuntimeError("SQLite WAL checkpoint was busy after index publication")
         try:
             client = redis_client()
             if client is not None:
