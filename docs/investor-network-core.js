@@ -5,6 +5,32 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function createInvestorNetworkCore() {
   "use strict";
 
+  const CAPITAL_TIERS = [
+    { value: "tier_1_large", label: "طبقه ۱ · بزرگ" },
+    { value: "tier_2_medium", label: "طبقه ۲ · متوسط" },
+    { value: "tier_3_small", label: "طبقه ۳ · کوچک" }
+  ];
+
+  function buildFilterOptions(instruments) {
+    const groups = new Map();
+    const companies = new Map();
+    const entries = instruments && typeof instruments === "object" ? Object.entries(instruments) : [];
+    for (const [instrumentCode, item] of entries) {
+      if (!item || typeof item !== "object") continue;
+      const groupCode = String(item.cSecVal || "").trim();
+      const groupName = String(item.lSecVal || "").trim();
+      const symbol = String(item.symbol || "").trim();
+      if (groupCode && groupName) groups.set(groupCode, groupName);
+      if (instrumentCode && symbol) companies.set(String(instrumentCode), symbol);
+    }
+    const byLabel = (a, b) => a.label.localeCompare(b.label, "fa");
+    return {
+      tiers: CAPITAL_TIERS.map(item => ({ ...item })),
+      groups: [...groups.entries()].map(([value, label]) => ({ value, label })).sort(byLabel),
+      companies: [...companies.entries()].map(([value, label]) => ({ value, label })).sort(byLabel)
+    };
+  }
+
   function tierColor(code) {
     const value = String(code || "").toLowerCase();
     if (value.startsWith("tier_1")) return "#20c997";
