@@ -57,6 +57,7 @@ function makeFetch(initialConsent = false) {
 
 test("route path records page and ticker but never investor identifiers or query strings", () => {
   assert.equal(routePath({ page: "market" }), "/market");
+  assert.equal(routePath({ page: "sector-indices" }), "/sector-indices");
   assert.equal(routePath({ page: "stock", activeSymbol: "فولاد" }), "/stock/فولاد");
   assert.equal(
     routePath({ page: "portfolio", portfolioInvestor: "share_id:123456789" }),
