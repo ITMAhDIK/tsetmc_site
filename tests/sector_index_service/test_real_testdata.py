@@ -3,6 +3,7 @@
 The selected fixture has no validated dividend ledger. It is suitable for a
 price-index path smoke test only; total-return output must remain unsupported.
 """
+import json
 import os
 import shutil
 from pathlib import Path
@@ -18,7 +19,11 @@ from sector_index_service.engine.index_calculator import (
 from sector_index_service.models.constituent import Constituent
 
 DATA = os.getenv("SECTOR_INDEX_TEST_DATA_DIR")
-pytestmark = pytest.mark.skipif(not DATA, reason="selected GitHub test-data checkout is not configured")
+INDUSTRY_CLASSIFICATION = os.getenv("SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH")
+pytestmark = pytest.mark.skipif(
+    not DATA or not INDUSTRY_CLASSIFICATION,
+    reason="selected test-data checkout and official cSecVal classification are required",
+)
 
 
 def _text(value):
@@ -41,24 +46,14 @@ def _number(value):
 def test_selected_real_workbook_supports_price_indices_but_not_unvalidated_total_return():
     openpyxl = pytest.importorskip("openpyxl")
     root = Path(DATA)
-    classification = openpyxl.load_workbook(
-        root / "instrument_classification.xlsx", read_only=True, data_only=True
-    )
-    eligible = {}
-    try:
-        for sheet_name in ("Eligible_TSE", "Eligible_IFB"):
-            if sheet_name not in classification.sheetnames:
-                continue
-            rows = classification[sheet_name].iter_rows(values_only=True)
-            headers = [_text(value) for value in next(rows)]
-            for row in rows:
-                record = dict(zip(headers, row))
-                code = _text(record.get("ins_code"))
-                group = _text(record.get("cgrValCot"))
-                if code and group:
-                    eligible[code] = group
-    finally:
-        classification.close()
+    industry_data = json.loads(Path(INDUSTRY_CLASSIFICATION).read_text(encoding="utf-8"))
+    if industry_data.get("status") != "pass":
+        pytest.fail("official TSETMC cSecVal classification did not pass")
+    eligible = {
+        code: _text(record.get("sector_code"))
+        for code, record in industry_data.get("instruments", {}).items()
+        if _text(record.get("sector_code"))
+    }
 
     candidate = None
     for path in sorted(root.glob("*.xlsx")):
