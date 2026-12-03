@@ -46,6 +46,7 @@ on:
       - 'sector_index_service/validation/**'
       - 'tests/sector_index_service/test_phase4_validation.py'
       - 'tools/run_sector_index_phase4_validation.py'
+      - 'tools/probe_tsetmc_official_index_sources.py'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
