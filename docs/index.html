@@ -7,6 +7,7 @@
   <title>تلومبرگ | تحلیل بازار و مالکیت سهام</title>
   <meta name="description" content="تلومبرگ؛ پلتفرم تحلیل بازار سرمایه، سهام‌داران، مالکیت و پرتفوی." />
   <meta name="tloomberg-auth-api" content="" />
+  <meta name="tloomberg-api-base" content="" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -76,12 +77,15 @@
     const ChartAccessContext = React.createContext({ allowed: false, onUpgrade: () => {} });
 
     // --- 1. API Client ---
-    const API_BASE = window.location.protocol.startsWith('http') && window.location.port === '8000'
-      ? ''
-      : 'http://127.0.0.1:8000';
+    const API_BASE = (document.querySelector('meta[name="tloomberg-api-base"]')?.content ||
+      window.TLOOMBERG_API_BASE || '').trim().replace(/\/+$/, '');
+    const API_BASE_CONFIGURED = Boolean(API_BASE) || window.location.port === '8000';
     const AUTH_API_BASE = (document.querySelector('meta[name="tloomberg-auth-api"]')?.content || '').trim().replace(/\/+$/, '');
 
     async function apiFetch(path, options = {}) {
+      if (!API_BASE_CONFIGURED) {
+        throw new Error('آدرس API بک‌اند تلومبرگ برای محیط Production تنظیم نشده است.');
+      }
       const res = await fetch(`${API_BASE}${path}`, {
         headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
         ...options,
