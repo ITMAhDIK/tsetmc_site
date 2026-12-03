@@ -65,3 +65,31 @@ def test_official_index_history_uses_close_index_level(monkeypatch):
         {"date": "2026-01-01", "close": 1000.0},
         {"date": "2026-01-02", "close": 1012.5},
     ]
+
+
+
+def test_related_company_mapping_uses_industry_code_from_requested_sector(monkeypatch):
+    payload = {
+        "relatedCompany": [
+            {
+                "instrument": {
+                    "insCode": "35425587644337450",
+                    "lVal18AFC": "فملی",
+                    "sector": {"cSecVal": "27 ", "lSecVal": "فلزات اساسی"},
+                }
+            }
+        ]
+    }
+    monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
+    group_code, members = source.fetch_related_company_members(
+        {"sector_code": "27", "sector_name": "فلزات اساسی"},
+        {"35425587644337450": {"ins_code": "35425587644337450", "market_group_code": "N1"}},
+        1,
+    )
+    assert group_code == "27"
+    assert len(members) == 1
+    code, record = members[0]
+    assert code == "35425587644337450"
+    assert record["sector_code"] == "27"
+    assert record["market_group_code"] == "N1"
+    assert record["mapping_source"] == "GetRelatedCompany"
