@@ -80,14 +80,6 @@ def main() -> int:
             f"cdn_index_history_{label}",
             f"https://cdn.tsetmc.com/api/Index/GetIndexB2History/{code}",
         ))
-        results.append(probe(
-            f"members_chart_history_{label}",
-            f"https://members.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={code}&t=ph",
-        ))
-        results.append(probe(
-            f"old_chart_history_{label}",
-            f"http://old.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={code}&t=ph",
-        ))
 
     catalogue_records = catalogue.get("records", [])
     catalogue_index_summary = [
