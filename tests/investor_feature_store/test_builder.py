@@ -168,3 +168,72 @@ def test_feature_set_definition_is_immutable_within_a_version(tmp_path):
       with pytest.raises(FeatureStoreContractError,match="immutable"):
         build_feature_store(source_db_path=str(source),sidecar_path=str(sidecar),output_db_path=str(output),sector_registry_path=str(sectors))
     finally: builder.FEATURE_DEFINITION_HASH=original
+
+
+def test_inferred_holder_link_keeps_reduced_identity_confidence(tmp_path):
+    source,sidecar,sectors=_databases(tmp_path)
+    with sqlite3.connect(source) as conn:
+      conn.execute("""INSERT INTO shareholder_holdings VALUES(11,'D','2026-01-01','holder_id',22,10,'source_id')""")
+      conn.execute("""INSERT INTO shareholder_id_xref VALUES('D','holder_id',22,'share_id',2,'inferred_exact_match')""")
+      conn.commit()
+    with sqlite3.connect(sidecar) as conn:
+      conn.execute("""INSERT INTO site_holder_history VALUES
+        (11,'D','2026-01-01','holder_id',22,NULL,'new','first_observation',NULL,1,NULL,1,NULL,NULL)""")
+      conn.commit()
+    output=tmp_path/"features.sqlite"
+    build_feature_store(source_db_path=str(source),sidecar_path=str(sidecar),output_db_path=str(output),sector_registry_path=str(sectors))
+    with sqlite3.connect(output) as conn:
+      confidence=conn.execute("""SELECT identity_confidence FROM position_observations
+        WHERE source_id_scheme='holder_id' AND source_shareholder_id=22""").fetchone()[0]
+      assert confidence==pytest.approx(0.85)
+      snapshot=conn.execute("""SELECT identity_confidence_mean FROM feature_snapshots
+        WHERE investor_key='share_id:2' AND as_of_date='2026-01-01'""").fetchone()[0]
+      assert snapshot==pytest.approx(0.925)
+
+
+def test_two_source_ids_resolving_to_same_instrument_position_are_quarantined(tmp_path):
+    source,sidecar,sectors=_databases(tmp_path)
+    with sqlite3.connect(source) as conn:
+      conn.execute("""INSERT INTO shareholder_holdings VALUES(11,'A','2026-01-01','holder_id',11,5,'source_id')""")
+      conn.execute("""INSERT INTO shareholder_id_xref VALUES('A','holder_id',11,'share_id',1,'verified_same_source_row')""")
+      conn.commit()
+    with sqlite3.connect(sidecar) as conn:
+      conn.execute("""INSERT INTO site_holder_history VALUES
+        (11,'A','2026-01-01','holder_id',11,NULL,'new','first_observation',NULL,1,NULL,1,NULL,NULL)""")
+      conn.commit()
+    output=tmp_path/"features.sqlite"
+    build_feature_store(source_db_path=str(source),sidecar_path=str(sidecar),output_db_path=str(output),sector_registry_path=str(sectors))
+    with sqlite3.connect(output) as conn:
+      row=conn.execute("""SELECT position_count,visible_assets_value FROM feature_snapshots
+        WHERE investor_key='share_id:1' AND as_of_date='2026-01-01'""").fetchone()
+      assert row==(2,4000.0)
+      assert conn.execute("""SELECT COUNT(*) FROM source_observation_audit
+        WHERE reason='multiple_source_identities_resolve_to_same_investor_instrument_date'""").fetchone()[0]==2
+
+
+def test_duplicate_or_conflicting_xref_is_not_used_for_identity(tmp_path):
+    source,sidecar,sectors=_databases(tmp_path)
+    with sqlite3.connect(source) as conn:
+      conn.execute("""INSERT INTO shareholder_holdings VALUES(11,'D','2026-01-01','holder_id',77,10,'source_id')""")
+      conn.execute("""INSERT INTO shareholder_id_xref VALUES
+        ('D','holder_id',77,'share_id',77,'verified_same_source_row'),
+        ('D','holder_id',77,'share_id',78,'verified_same_source_row')""")
+      conn.commit()
+    with sqlite3.connect(sidecar) as conn:
+      conn.execute("""INSERT INTO site_holder_history VALUES
+        (11,'D','2026-01-01','holder_id',77,NULL,'new','first_observation',NULL,1,NULL,1,NULL,NULL)""")
+      conn.commit()
+    output=tmp_path/"features.sqlite"
+    build_feature_store(source_db_path=str(source),sidecar_path=str(sidecar),output_db_path=str(output),sector_registry_path=str(sectors))
+    with sqlite3.connect(output) as conn:
+      assert conn.execute("""SELECT COUNT(*) FROM position_observations
+        WHERE source_id_scheme='holder_id' AND source_shareholder_id=77""").fetchone()[0]==0
+      assert conn.execute("""SELECT COUNT(*) FROM source_observation_audit
+        WHERE raw_shareholder_id=77 AND reason='missing_or_duplicate_xref'""").fetchone()[0]==1
+
+
+def test_feature_store_refuses_to_overwrite_an_input_database(tmp_path):
+    source,sidecar,sectors=_databases(tmp_path)
+    with pytest.raises(FeatureStoreContractError,match="separate"):
+      build_feature_store(source_db_path=str(source),sidecar_path=str(sidecar),
+        output_db_path=str(source),sector_registry_path=str(sectors))
