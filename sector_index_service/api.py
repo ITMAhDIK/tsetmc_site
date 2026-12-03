@@ -6,7 +6,7 @@ import os
 import re
 import sqlite3
 import time
-from datetime import date
+from datetime import date, timedelta
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -319,19 +319,10 @@ def list_indices(
     if sort_order not in {"asc", "desc"}:
         raise HTTPException(422, "sort_order must be asc or desc")
     repo = _repo_or_503()
-    paged_in_database = (
-        sort_by == "sector_code" and sort_order == "asc"
-        and status is None and return_type is None
+    definitions, total_count = repo.filtered_definitions(
+        variant=index_type, return_type=return_type, quality_status=status,
+        sort_by=sort_by, sort_order=sort_order, limit=limit, offset=offset,
     )
-    if paged_in_database:
-        definitions = repo.definitions(variant=index_type, limit=limit, offset=offset)
-        total_count = repo.count_definitions(variant=index_type)
-    else:
-        definitions = repo.definitions(variant=index_type, limit=500)
-        total_count = None
-    if return_type:
-        definitions = [d for d in definitions if VARIANTS[d["variant"]]["return_method"] ==
-                       ("price_return" if return_type == "price" else "total_return")]
     latest_map = repo.latest_rows([d["index_id"] for d in definitions])
     performance_map = repo.performance_rows([d["index_id"] for d in definitions])
     quality_map = repo.latest_quality_rows([d["index_id"] for d in definitions])
@@ -381,7 +372,9 @@ def index_history(
                        _validate_date(end_date, "end_date"), _validate_date(cursor, "cursor"))
     if start and end and start > end:
         raise HTTPException(400, "start_date must be on or before end_date")
-    if start and end and (end - start).days > 365 * 10:
+    effective_start = start or (end - timedelta(days=3650) if end else date.today() - timedelta(days=3650))
+    effective_end = end or (start + timedelta(days=3650) if start else date.today())
+    if (effective_end - effective_start).days > 3650:
         raise HTTPException(422, "history range cannot exceed ten years")
     if interval not in {"daily", "weekly", "monthly"}:
         raise HTTPException(422, "unsupported interval")
@@ -436,6 +429,8 @@ def sector_constituents(
     except sqlite3.OperationalError:
         raise HTTPException(503, "Constituent history is unavailable") from None
     for row in rows:
+        if not include_weights:
+            row.pop("weight", None)
         row["weight_status"] = (
             "persisted_historical_weight" if row.get("weight") is not None
             else ("not_persisted_as_of_date" if include_weights else "not_requested")
