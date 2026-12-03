@@ -99,13 +99,14 @@ def _score_components(
     overlap_span_days: int,
     surprise_strength: float,
     sector_jaccard: float,
+    company_rarity_weight: float,
 ) -> float:
     """Transparent, deterministic evidence-strength index before identity weighting."""
     date_recurrence = 1.0 - math.exp(-shared_dates / 4.0)
     date_spread = min(1.0, max(0.0, overlap_span_days) / 60.0)
     persistence = 0.65 * date_recurrence + 0.35 * date_spread
     return (
-        0.50 * weighted_jaccard
+        0.50 * weighted_jaccard * company_rarity_weight
         + 0.30 * persistence
         + 0.15 * surprise_strength
         + 0.05 * sector_jaccard
@@ -383,6 +384,10 @@ def build_co_investment_relationships(
         weighted_jaccard = (
             weighted_common_mass / weighted_union_mass if weighted_union_mass > 0 else 0.0
         )
+        mean_common_company_rarity = (
+            sum(rarity.get(key, 0.0) for key in common_keys) / len(common_keys)
+            if common_keys else 0.0
+        )
 
         sectors_a = {
             sector
@@ -424,6 +429,7 @@ def build_co_investment_relationships(
             overlap_span_days=span_days,
             surprise_strength=surprise_strength,
             sector_jaccard=sector_jaccard,
+            company_rarity_weight=mean_common_company_rarity,
         )
         score = max(0.0, min(100.0, 100.0 * base_strength * identity_confidence))
         evidence_confidence = identity_confidence
@@ -457,6 +463,7 @@ def build_co_investment_relationships(
                 "portfolio_company_count_a": len(portfolio_a),
                 "portfolio_company_count_b": len(portfolio_b),
                 "weighted_company_jaccard": weighted_jaccard,
+                "company_rarity_weight": mean_common_company_rarity,
                 "expected_common_company_count": expected_common,
                 "chance_lift": chance_lift,
                 "chance_adjustment_strength": surprise_strength,
