@@ -60,7 +60,7 @@ def test_index_row_audit_detects_bad_return_and_duplicate_date():
 def test_benchmark_comparison_rebases_series_and_calculates_error_metrics():
     report = compare_index_series(
         {"2026-01-01": 2000, "2026-01-02": 2100, "2026-01-03": 2205},
-        {"2026-01-01": 100, "2026-01-02": 105, "2026-01-03": 110},
+        {"2026-01-01": 100, "2026-01-02": 105, "2026-01-03": 110.25},
     )
     assert report["matching_sessions"] == 3
     assert report["daily_return_mae"] == pytest.approx(0.0)
