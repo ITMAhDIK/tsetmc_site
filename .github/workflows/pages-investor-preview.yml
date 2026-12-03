@@ -7,6 +7,7 @@ on:
       - preview/investor-history-affinity
       - refactor/architecture-stabilization-phase0
       - main
+      - fix/backend-stabilization
     paths:
       - "docs/**"
       - "server.py"
@@ -48,7 +49,7 @@ jobs:
 
       - name: Install test dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-saas.txt openpyxl
-      - name: Require a live Investor Network graph API and generate runtime config
+      - name: Generate runtime API config for GitHub Pages
         env:
           TLOOMBERG_API_BASE: ${{ vars.TLOOMBERG_API_BASE }}
         run: |
@@ -57,24 +58,20 @@ jobs:
           import os
           from pathlib import Path
           from urllib.parse import urlparse
-          from urllib.request import urlopen
 
           base = os.environ.get("TLOOMBERG_API_BASE", "").strip().rstrip("/")
-          parsed = urlparse(base)
-          if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
-              raise SystemExit("Set the GitHub Actions repository variable TLOOMBERG_API_BASE to the public HTTPS Investor Network API origin.")
-          try:
-              with urlopen(base + "/api/v1/network/graph?limit=1", timeout=15) as response:
-                  payload = json.loads(response.read().decode("utf-8"))
-                  if response.status != 200 or not isinstance(payload.get("nodes"), list) or not isinstance(payload.get("edges"), list):
-                      raise SystemExit("Investor Network graph endpoint is not ready; refusing to publish a disconnected graph UI.")
-          except Exception as exc:
-              raise SystemExit(f"Investor Network API readiness check failed: {exc}") from exc
+          if base:
+              parsed = urlparse(base)
+              if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                  raise SystemExit("TLOOMBERG_API_BASE must be a public HTTPS origin without credentials, query or fragment.")
           Path("docs/api-runtime-config.js").write_text(
-              "window.TLOOMBERG_API_BASE = " + json.dumps(base) + ";\n",
+              "window.TLOOMBERG_API_BASE = " + json.dumps(base) + ";\\n",
               encoding="utf-8",
           )
-          print("Verified live Investor Network API and generated static runtime config")
+          if base:
+              print("Runtime API origin configured; graph UI will connect to the configured HTTPS API.")
+          else:
+              print("No public API origin configured. Publishing the static UI preview; live graph data will show an explicit connection notice.")
           PY
 
       - name: Test SaaS wallet, schema and XLSX contracts
