@@ -6,17 +6,24 @@ Phase 0–3 prerequisite gate: the complete Sector Index Phase 1–3 test direct
 has passed in the dedicated CI workflow, and the main Python workflow has also
 passed its service integration suites in prior runs.
 
-**Current Phase 4 implementation gate: BLOCKED_PENDING_OFFICIAL_COMPARISON.**
-The current runner collects official TSETMC industry identities and index-level
-history observations, but it does not yet compare a calculated sector series
-against a methodologically aligned official series. The runner intentionally
-exits non-zero while that comparison gate remains open.
+**Current Phase 4 implementation gate: BLOCKED_PENDING_METHODOLOGY_ALIGNMENT.**
+The current runner now collects official TSETMC industry identities, current
+index membership, member price/share observations from the 30-day history
+endpoint, and published industry-index levels. It independently reconstructs
+equal-weight and, where share evidence exists, cap-weighted diagnostic series
+and compares them with the official index levels.
 
-The pinned 147-workbook sample is not the exchange-wide universe and does not
-provide complete effective-dated membership, certified daily close/share
-history, or an aligned official divisor methodology. Those gaps cannot be
-resolved by relabeling shareholder valuation prices or by treating reference
-history collection as a successful comparison.
+These are useful short-window diagnostics, not a certification. Membership is
+fixed to the current official snapshot for the comparison window, and the
+available 30-day history does not establish historical membership, free-float
+weights, divisor adjustments, corporate-action treatment or trading-state
+semantics across the full published index history. The runner intentionally
+exits non-zero while those methodology gates remain open.
+
+The pinned 147-workbook sample is not the exchange-wide universe. Its
+shareholder valuation prices are not silently relabeled as certified exchange
+closes, and its dated share observations are not treated as a complete
+historical issued-share ledger.
 
 Phase 4 remains an isolated, read-only validation harness. It does not change
 the production index calculation algorithm or public data contracts.
@@ -81,43 +88,45 @@ statuses.
 
 ## Official benchmark comparison
 
-The benchmark comparison engine is implemented and accepts two date-to-level
-series. The current CI fetcher now retrieves TSETMC's official index catalogue,
-industry identities (`cSecVal/lSecVal`), and available official market and
-industry index histories. When these references are retrieved, the report uses
-`reference_data_collected_not_compared`; if retrieval is unavailable, it uses
-`not_compared`.
+The Phase 4 fetcher now uses the TSETMC CDN routes:
 
-Neither status means that the calculated sector series passed a benchmark
-comparison. The 147-workbook sample is not the exchange-wide universe and
-does not provide complete effective-dated membership, certified daily close
-and issued-share history, or aligned official divisor/free-float methodology.
-The independent validation runner therefore keeps
-`phase4_implementation_gate=blocked_pending_official_comparison` and exits
-non-zero until a valid comparison is actually performed.
+- `Index/GetIndexB1LastAll/All/1` for the official index catalogue.
+- `ClosingPrice/GetIndexCompany/{index_code}` for current official members,
+  `relatedCompanyThirtyDayHistory` member prices/share observations and
+  published `indexHistory`.
+- `Instrument/GetInstrumentIdentity/{ins_code}` for
+  `sector.cSecVal/lSecVal`; `cgrValCot` remains a market-group code and is
+  never treated as an industry code.
+- `Index/GetIndexB2History/{index_code}` for the available published
+  index-level history.
 
-Potential retrieval routes are documented in the report:
-- TSETMC's Members Chart API exposes index history through
-  `https://members.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={index_code}&t=ph`;
-  the index identifier and returned schema still need to be captured.
-- Do not rely on the CDN `IndexB1LastAll` endpoint without checking it live:
-  current community endpoint documentation marks it deprecated/empty and
-  reports that TSETMC CDN endpoints are geo-blocked outside Iran.
-- Fundai's developer catalogue documents exchange-published series with
-  `source=tsetmc`, including `tedpix`, `equal_weight`, `ifx`, and TSETMC
-  industry identifiers. Historical calls require an API key and may consume
-  credits. Fundai's own `industry-<slug>` series are provider-calculated and
-  must not be mislabeled as official TSETMC industry indices. No paid request
-  or external API key was used in this phase.
+The independent validation runner uses the official membership count as the
+group denominator and reports selected-sample coverage against that count.
+It also builds a fixed-current-membership 30-day diagnostic price index:
+equal-weighted for all groups with complete member closes, and cap-weighted
+where dated shares or current share counts are available. The comparison
+rebases both series to the first common date and records matched sessions,
+return correlation, daily-return MAE/RMSE and cumulative divergence.
 
-Before a numerical comparison is accepted, the benchmark's index type, base
-date/value, return convention, constituent universe, historical membership,
-share counts, free-float, divisor, corporate actions and trading calendar must
-be aligned. The metrics are descriptive only until this gate passes.
+The report status is intentionally descriptive:
+- `diagnostic_comparison_available`: at least one group has a computable
+  independent member-price diagnostic.
+- `reference_data_collected_not_compared`: official histories were collected
+  but no member-price diagnostic could be calculated.
+- `not_compared`: no official reference observations were available.
 
-Reference documentation: https://fundai.ir/developers (index catalogue and
-history sections); the TSETMC Members Chart API route is recorded above.
-Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47186809195.
+None of these statuses is a benchmark certification. The implementation gate
+remains `blocked_pending_methodology_alignment` until the exchange's historical
+membership, official free-float/weighting rules, divisor adjustments,
+corporate-action treatment and trading-state/suspension policy are aligned.
+A current-member snapshot held fixed over 30 days cannot be projected across
+the full historical index series.
+
+The 30-day member history can provide official closing-price observations and
+may include dated `zTitad` values, but it does not establish a complete
+effective-dated issued-share or free-float ledger. Total-return indices remain
+unsupported until verified dividend entitlements, ex-dates, cash amounts and
+reinvestment methodology are available.
 
 ## Status and blockers
 
@@ -126,13 +135,13 @@ Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/
 | Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47186809195 |
 | Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47186809195 |
 | Official TSETMC selected-source inventory / data quality | selected 147-instrument-workbook sample audited; not the exchange-wide universe |
-| Phase 4 implementation validation gate | **BLOCKED_PENDING_OFFICIAL_COMPARISON**; reference data collection does not satisfy the calculated-series comparison gate |
+| Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, free-float weights or divisor treatment |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
-| Official market and equal-weight benchmark | reference histories can be collected; calculated series are not compared |
-| Official industry benchmarks | official catalogue/history discovery implemented; calculated-series comparison and methodology alignment still required |
+| Official market and equal-weight benchmark | published histories are collected; full-universe member-price comparison is not yet certified |
+| Official industry benchmarks | 30-day equal/cap-weight diagnostics are calculated where inputs permit; methodology alignment remains blocked |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
 | Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
 | Production database changes | none |
 
-Phase 4 is currently blocked pending a valid official benchmark comparison. The Phase 5 API/runtime implementation and its isolated tests can be assessed independently, but they do not clear this Phase 4 gate. Do not start Phase 6 until the official comparison and the remaining critical Phase 4 validation requirements are resolved. This does **not** certify the calculated indices for public/production publication. Full-universe historical coverage, effective-dated membership, verified dividend ledger and suspension-state provenance remain separate publication blockers.
+Phase 4 is currently blocked pending methodology alignment. The Phase 5 API/runtime implementation and its isolated tests can be assessed independently, but they do not clear this Phase 4 gate. Do not start Phase 6 until the official index methodology, historical membership, free-float weights, divisor treatment and trading-state requirements are validated. This does **not** certify the calculated indices for public/production publication. Full-universe historical coverage and a verified dividend ledger remain separate publication blockers.
