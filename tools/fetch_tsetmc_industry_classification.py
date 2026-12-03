@@ -325,6 +325,7 @@ def main():
         raise SystemExit("no instruments selected for industry identity fetch")
     fetched = {}
     ambiguous_codes = set()
+    group_fetch_errors = []
     static_groups = fetch_industrial_groups()
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
         futures = {
@@ -332,7 +333,15 @@ def main():
             for group in static_groups
         }
         for index, future in enumerate(as_completed(futures), start=1):
-            group_code, members = future.result()
+            group = futures[future]
+            try:
+                group_code, members = future.result()
+            except Exception as exc:
+                group_fetch_errors.append({
+                    "sector_code": group["sector_code"],
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+                members = []
             for code, item in members:
                 previous = fetched.get(code)
                 if previous and previous.get("sector_code") != item.get("sector_code"):
@@ -454,6 +463,7 @@ def main():
             "static_industrial_group_count": len(static_groups),
             "identity_fallback_count": len(fallback_codes),
             "ambiguous_mapping_count": len(ambiguous_codes),
+            "related_company_group_fetch_error_count": len(group_fetch_errors),
             "sector_code_field": "cSecVal",
             "sector_name_field": "lSecVal",
             "market_group_field": "cgrValCot",
@@ -461,6 +471,7 @@ def main():
         },
         "sector_member_counts": dict(sorted(sector_counts.items())),
         "selected_workbook_missing_sector_codes": selected_missing,
+        "related_company_group_fetch_errors": group_fetch_errors,
         "instruments": fetched,
         "official_index_catalogue": catalogue,
         "official_industry_index_histories": histories,
