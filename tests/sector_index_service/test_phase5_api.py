@@ -261,3 +261,10 @@ def test_phase5_api_exposes_only_persisted_metadata_weights_and_quality(tmp_path
         assert row["weight_status"] == "persisted_historical_weight"
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_metric_labels_use_route_templates_not_sector_codes():
+    from sector_index_service.api import _metric_route_label
+    assert _metric_route_label("/api/v1/sector-indices/G1") == "/api/v1/sector-indices/{sector_code}"
+    assert _metric_route_label("/api/v1/sector-indices/G1/history") == "/api/v1/sector-indices/{sector_code}/history"
+    assert _metric_route_label("/api/v1/sector-indices/G1/constituents") == "/api/v1/sector-indices/{sector_code}/constituents"

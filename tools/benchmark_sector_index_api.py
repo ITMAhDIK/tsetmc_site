@@ -7,6 +7,7 @@ import os
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock, local
 from pathlib import Path
 
 import psutil
@@ -63,9 +64,19 @@ def main():
         failures = []
         started = time.perf_counter()
 
+        thread_state = local()
+        client_lock = Lock()
+        thread_clients = []
+
         def request_one(index):
+            worker_client = getattr(thread_state, "client", None)
+            if worker_client is None:
+                worker_client = TestClient(api.app)
+                thread_state.client = worker_client
+                with client_lock:
+                    thread_clients.append(worker_client)
             t0 = time.perf_counter()
-            response = client.get(paths[index % len(paths)])
+            response = worker_client.get(paths[index % len(paths)])
             return time.perf_counter() - t0, response.status_code
 
         with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
@@ -75,6 +86,8 @@ def main():
                 latencies.append(duration)
                 if status != 200:
                     failures.append(status)
+        for worker_client in thread_clients:
+            worker_client.close()
         elapsed = time.perf_counter() - started
         memory_after = process.memory_info().rss
         query_count = int(query_counter._value.get() - queries_before)

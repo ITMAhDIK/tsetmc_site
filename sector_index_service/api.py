@@ -32,6 +32,25 @@ def _repo():
     return SectorIndexReadRepository(DB_PATH)
 
 
+def _metric_route_label(path: str) -> str:
+    """Return bounded route templates; never expose symbol or sector identifiers as labels."""
+    parts = path.strip("/").split("/")
+    if path in {"/healthz", "/readyz", "/metrics"}:
+        return path
+    if parts[:3] == ["api", "v1", "sector-indices"]:
+        if len(parts) == 3:
+            return "/api/v1/sector-indices"
+        if len(parts) == 4 and parts[3] in {"types", "compare", "rankings"}:
+            return f"/api/v1/sector-indices/{parts[3]}"
+        if len(parts) == 4:
+            return "/api/v1/sector-indices/{sector_code}"
+        if len(parts) == 5 and parts[4] in {"history", "constituents"}:
+            return f"/api/v1/sector-indices/{{sector_code}}/{parts[4]}"
+    return "unmatched"
+
+
+
+
 def _require_analytics(principal: dict):
     permissions = principal.get("permissions")
     if not isinstance(permissions, list) or "analytics.read" not in permissions:
@@ -91,7 +110,7 @@ async def request_context(request: Request, call_next):
     finally:
         HTTP_INFLIGHT.dec()
     route_obj = request.scope.get("route")
-    route_label = getattr(route_obj, "path", request.url.path)
+    route_label = getattr(route_obj, "path", None) or _metric_route_label(request.url.path)
     elapsed = time.perf_counter() - started
     HTTP_REQUESTS.labels(request.method, route_label, str(response.status_code)).inc()
     if response.status_code >= 400:
