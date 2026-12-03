@@ -116,3 +116,16 @@ def test_invalid_sample_limit_is_rejected(tmp_path):
     source, sidecar = _build_databases(tmp_path)
     with pytest.raises(ValueError):
         audit_investor_data(source, sidecar, sample_limit=0)
+
+
+
+def test_audit_handles_missing_trading_days_table_without_failing(tmp_path):
+    source, sidecar = _build_databases(tmp_path)
+    with sqlite3.connect(source) as conn:
+        conn.execute("DROP TABLE trading_days")
+        conn.commit()
+    report = audit_investor_data(source, sidecar)
+    assert report["prices"]["available"] is False
+    sample = report["reviewable_same_date_samples"][0]
+    assert sample["close_price"] is None
+    assert sample["recalculated_market_value"] is None
