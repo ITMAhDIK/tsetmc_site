@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const Core = require("../../docs/investor-network-core.js");
 
 const graph = {
@@ -99,4 +101,23 @@ test("Cytoscape elements encode clusters, capital sizes and evidence widths", ()
 test("large graphs select the faster concentric layout", () => {
   assert.equal(Core.layoutForSize(450).name, "cose");
   assert.equal(Core.layoutForSize(451).name, "concentric");
+});
+
+
+test("interactive page is wired to the independent Phase 6 API and controls", () => {
+  const root = path.resolve(__dirname, "../..");
+  const html = fs.readFileSync(path.join(root, "docs/investor-network.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "docs/investor-network.js"), "utf8");
+  assert.match(html, /cytoscape@3\.30\.4/);
+  assert.match(html, /investor-network-core\.js/);
+  assert.match(html, /investor-network\.js/);
+  assert.match(html, /tloomberg-network-api-base/);
+  for (const control of ["graph-type", "tier-filter", "sector-filter", "company-filter",
+    "from-date", "to-date", "min-score", "large-only", "show-communities"]) {
+    assert.match(html, new RegExp('id="' + control + '"'));
+  }
+  assert.match(app, /\/api\/v1\/network\/graph/);
+  assert.match(app, /\/api\/v1\/network\/investors\//);
+  assert.match(app, /\/connections/);
+  assert.match(app, /event_affinity/);
 });
