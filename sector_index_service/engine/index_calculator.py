@@ -10,7 +10,6 @@ from decimal import Decimal, localcontext
 
 from ..models.index import IndexVariant, IndexValue
 from ..models.constituent import Constituent
-from ..models.corporate_action import CorporateAction, CorporateActionType
 from .constituent_manager import active_constituents, validate_membership_intervals, rebalance_due
 from .corporate_actions import actions_by_instrument_date, share_unit_ratio
 from .divisor_adjustment import adjust_divisor
@@ -246,6 +245,7 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
                     )
 
             cap_price_return = weighted_return(price_returns, previous_caps)
+            previous_cap_level = levels[IndexVariant.SECTOR_CAP_PRICE]
             target_cap_level = levels[IndexVariant.SECTOR_CAP_PRICE] * (
                 Decimal("1") + cap_price_return
             )
@@ -285,8 +285,7 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
             for variant in variants:
                 if variant == IndexVariant.SECTOR_CAP_PRICE:
                     level = levels[variant]
-                    prior_level = _decimal(output[_index_id(group_code, variant)][-1].value)
-                    daily_return = level / prior_level - Decimal("1")
+                    daily_return = level / previous_cap_level - Decimal("1")
                     row_divisor = divisor
                 elif variant == IndexVariant.SECTOR_EQUAL_PRICE:
                     level, daily_return, row_divisor = levels[variant], equal_price_return, None
