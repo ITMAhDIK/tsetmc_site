@@ -9,6 +9,7 @@ from investor_network_service import api
 from investor_network_service.dataset_benchmark import load_dataset_benchmark
 from investor_network_service.graph_builder import NetworkBuildError,build_network_snapshot
 from investor_network_service.repository import NetworkRepositoryError, active_run, readonly_connection
+from investor_network_service.runtime import readiness_payload
 
 
 def _phase4(path, *, fingerprint="123:456",feature_run="feature-run-1"):
@@ -329,3 +330,12 @@ def test_phase6_metadata_surfaces_missing_family_and_corporate_action_coverage(p
     warnings = metadata["data_quality_warnings"]
     assert any("families" in warning for warning in warnings)
     assert any("Corporate-action" in warning for warning in warnings)
+
+
+
+def test_phase6_readiness_exposes_operational_and_data_quality_states(prepared):
+    *_, output, _, _, _ = prepared
+    payload = readiness_payload(str(output))
+    assert payload["status"] == "ready"
+    assert payload["data_quality_status"] == "warning"
+    assert any("families" in warning for warning in payload["data_quality_warnings"])

@@ -1,5 +1,7 @@
 """Runtime configuration and service readiness checks."""
 from __future__ import annotations
+
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,8 +28,14 @@ def readiness_payload(database_path:str):
     conn=readonly_connection(database_path)
     try:
         run=active_run(conn)
+        try:
+            metadata=json.loads(run["metadata_json"])
+        except (TypeError,json.JSONDecodeError) as exc:
+            raise NetworkRepositoryError("active Investor Network run metadata is invalid") from exc
         return {"status":"ready","service":"investor-network","active_run_id":run["run_id"],
             "created_at":run["created_at"],"node_count":int(run["node_count"]),
-            "edge_count":int(run["edge_count"])}
+            "edge_count":int(run["edge_count"]),
+            "data_quality_status":metadata.get("data_quality_status","unknown"),
+            "data_quality_warnings":metadata.get("data_quality_warnings",[])}
     finally:
         conn.close()

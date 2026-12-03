@@ -212,7 +212,28 @@ def build_network_snapshot(*,phase4_graph_path:str,feature_store_path:str,output
     family_group_count=int(graph_meta.get("instrument_family_groups") or 0)
     family_registry_status=str(graph_meta.get("instrument_family_registry_status") or "unknown")
     corporate_action_meta=graph_meta.get("corporate_action_metadata")
+    co_investment_edges=[edge for edge in edges if edge["graph_type"] == "co_investment_overlap"]
+    edge_direct_supported_count=sum(
+        int(edge.get("verified_or_direct_identity_evidence_count") or 0) > 0
+        for edge in co_investment_edges
+    )
+    edge_inferred_only_count=sum(
+        int(edge.get("verified_or_direct_identity_evidence_count") or 0) == 0
+        and int(edge.get("inferred_identity_evidence_count") or 0) > 0
+        for edge in co_investment_edges
+    )
+    edge_inferred_only_share=edge_inferred_only_count / len(co_investment_edges) if co_investment_edges else 0.0
+    edge_identity_support={
+        "edge_count":len(co_investment_edges),
+        "edges_with_direct_identity_evidence":edge_direct_supported_count,
+        "inferred_only_edges":edge_inferred_only_count,
+        "inferred_only_edge_share":edge_inferred_only_share,
+    }
     quality_warnings=[]
+    if edge_inferred_only_share > 0.5:
+        quality_warnings.append(
+            "More than half of Phase 4 edges have inferred-only identity evidence; review identity provenance before treating edges as reliable."
+        )
     if family_group_count == 0:
         quality_warnings.append(
             "No manually verified equivalent-share-line families are active; symbol variants may remain separate company witnesses."
@@ -237,11 +258,13 @@ def build_network_snapshot(*,phase4_graph_path:str,feature_store_path:str,output
             "built_at":graph_meta["built_at"],
             "instrument_family_registry_status":family_registry_status,
             "instrument_family_groups":family_group_count,
-            "corporate_action_metadata":corporate_action_meta},
+            "corporate_action_metadata":corporate_action_meta,
+            "edge_identity_support":edge_identity_support},
         "phase5_validation":{"validation_id":report["validation_id"],"repetitions":int(report["repetitions"]),
             "aggregate":{key:aggregate[key] for key in sorted(required_metrics)},
             "interpretation":"synthetic-control diagnostics; not calibrated probabilities or real-world accuracy"},
         "test_dataset_benchmark":dataset_meta,
+        "data_quality_status":"warning" if quality_warnings else "ok",
         "data_quality_status":"warning" if quality_warnings else "ok",
         "data_quality_warnings":quality_warnings,
         "community_method":"deterministic connected components over edges >= configured threshold; not social groups",

@@ -310,12 +310,20 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
     health, ready = client.get("/healthz"), client.get("/readyz")
     if health.status_code != 200 or ready.status_code != 200:
         raise RuntimeError(f"Investor Network health/readiness failed: {health.status_code}/{ready.status_code}")
+    ready_payload = ready.json()
+    if ready_payload.get("data_quality_status") != "warning":
+        raise RuntimeError("real-data readiness must surface the unresolved family/corporate-action quality warnings")
     graph_response = client.get("/api/v1/network/graph?limit=20000")
     tiers_response = client.get("/api/v1/network/tiers")
     communities_response = client.get("/api/v1/network/communities?min_members=1")
     if any(response.status_code != 200 for response in (graph_response, tiers_response, communities_response)):
         raise RuntimeError("Investor Network graph, tiers or communities API failed")
     graph = graph_response.json()
+    identity_support = graph["metadata"]["phase4_graph"]["edge_identity_support"]
+    if identity_support["inferred_only_edges"] > identity_support["edge_count"] / 2:
+        if not any("inferred-only identity evidence" in warning
+                   for warning in graph["metadata"]["data_quality_warnings"]):
+            raise RuntimeError("Phase 6 did not surface the inferred-only identity warning")
     if not graph["nodes"]:
         raise RuntimeError("real workbook dataset produced no stable investor nodes in Phase 6")
     first_key = graph["nodes"][0]["investor_key"]
@@ -366,6 +374,7 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
             "data_quality_warnings": graph["metadata"]["data_quality_warnings"],
             "phase4_family_registry_status": graph["metadata"]["phase4_graph"]["instrument_family_registry_status"],
             "phase4_approved_family_groups": graph["metadata"]["phase4_graph"]["instrument_family_groups"],
+            "phase4_edge_identity_support": graph["metadata"]["phase4_graph"]["edge_identity_support"],
             "corporate_action_metadata": graph["metadata"]["phase4_graph"]["corporate_action_metadata"],
             "legal_name_candidates_promoted_to_identity": False,
             "capital_tier_affects_edges": False,
