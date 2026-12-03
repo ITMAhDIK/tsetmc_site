@@ -35,6 +35,8 @@
     .result{padding:10px 12px;text-align:right;border:0;border-bottom:1px solid var(--line);background:var(--raised);color:var(--text)}.result:last-child{border-bottom:0}.result:hover{background:#202d42}
     .error{color:#fda4af;background:#3b1620;border:1px solid #7f1d35;border-radius:9px;padding:10px;margin-top:9px}.foot{font-size:10px;line-height:2;color:var(--muted);margin-top:13px}
     @media(max-width:850px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{padding:13px}.graph-wrap{min-height:260px}}
+  
+    body.embedded .wrap{padding:10px 0}body.embedded .top>a{display:none!important}body.embedded .top{margin-bottom:10px}
   </style>
 </head>
 <body>
@@ -212,6 +214,21 @@
   loadSummary();
   const initial=new URLSearchParams(location.search).get('investor');
   if(initial){$('query').value=initial;loadInvestor(initial);}
+})();
+</script>
+<script>
+(() => {
+  if (window.parent === window || new URLSearchParams(location.search).get("embedded") !== "1") return;
+  document.body.classList.add("embedded");
+  const publishHeight = () => window.parent.postMessage({
+    type: "tloomberg:embedded-height",
+    height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)
+  }, location.origin);
+  const observer = new ResizeObserver(publishHeight);
+  observer.observe(document.documentElement);
+  window.addEventListener("load", publishHeight, { once: true });
+  window.addEventListener("resize", publishHeight);
+  requestAnimationFrame(publishHeight);
 })();
 </script>
 </body>
