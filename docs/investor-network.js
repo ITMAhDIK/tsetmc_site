@@ -318,13 +318,14 @@
       state.loadMs = Math.round(performance.now() - started);
       $("stat-load").textContent = number(state.loadMs) + " ms";
       populateFilters(graph);
+      const qualityWarnings = Array.isArray(graph.metadata?.data_quality_warnings)
+        ? graph.metadata.data_quality_warnings.filter(Boolean) : [];
       if (graph.truncated) {
-        $("data-warning").textContent = "تعداد یال‌ها به سقف " + number(limit) +
-          " رسید؛ برای مشاهده بخش بیشتری از شبکه، سقف یال‌ها را افزایش بده یا حداقل قدرت شواهد را بالاتر ببر.";
-        $("data-warning").hidden = false;
-      } else {
-        $("data-warning").hidden = true;
+        qualityWarnings.unshift("تعداد یال‌ها به سقف " + number(limit) +
+          " رسید؛ برای مشاهده بخش بیشتری از شبکه، سقف یال‌ها را افزایش بده یا حداقل قدرت شواهد را بالاتر ببر.");
       }
+      $("data-warning").textContent = qualityWarnings.join(" · ");
+      $("data-warning").hidden = qualityWarnings.length === 0;
       setStatus("سرویس آماده · " + (ready.service_version || "Investor Network"), "ok");
       renderGraph();
       const initial = new URLSearchParams(location.search).get("investor");
