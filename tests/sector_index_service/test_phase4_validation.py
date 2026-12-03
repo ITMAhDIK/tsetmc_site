@@ -72,7 +72,7 @@ def test_benchmark_comparison_rebases_series_and_calculates_error_metrics():
 def test_benchmark_comparison_reports_unmatched_dates():
     report = compare_index_series(
         {"2026-01-01": 100, "2026-01-02": 110, "2026-01-04": 121},
-        {"2026-01-01": 500, "2026-01-02": 550, "2026-01-03": 600, "2026-01-04": 605},
+        {"2026-01-01": 500, "2026-01-02": 550, "2026-01-03": 600, "2026-01-04": 660},
     )
     assert report["matching_sessions"] == 3
     assert report["calculated_only_sessions"] == 0
