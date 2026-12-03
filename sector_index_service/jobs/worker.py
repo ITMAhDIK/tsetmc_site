@@ -42,6 +42,7 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
         "instrument_metadata": job.get("instrument_metadata", ()),
         "weight_history": job.get("weight_history", ()),
         "data_quality": job.get("data_quality", ()),
+        "membership_complete": bool(job.get("membership_complete", False)),
     }
     if any(auxiliary_inputs.values()):
         fingerprint = sha256((
@@ -68,6 +69,40 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
                         "source": f"sector-index-calculator/{row.algorithm_version}/{row.input_fingerprint}",
                     }
     weight_history = chain(job.get("weight_history", ()), calculated_weight_history())
+
+    def calculated_data_quality():
+        if not job.get("membership_complete", False):
+            return
+        for index_id, rows in series.items():
+            for row in rows:
+                expected = sum(
+                    1 for constituent in constituents
+                    if constituent.group_code == group and constituent.active_on(row.date)
+                )
+                if expected <= 0:
+                    continue
+                observed = int(row.constituent_count)
+                if observed > expected:
+                    raise ValueError(
+                        f"{index_id} {row.date}: observed constituents exceed complete membership"
+                    )
+                missing = expected - observed
+                yield {
+                    "index_id": index_id, "date": row.date,
+                    "expected_constituents": expected,
+                    "observed_constituents": observed,
+                    "coverage_ratio": observed / expected,
+                    "missing_observations": missing,
+                    "quality_status": "complete" if missing == 0 else "incomplete",
+                }
+
+    supplied_quality = list(job.get("data_quality", ()))
+    if supplied_quality:
+        data_quality = supplied_quality
+    elif job.get("membership_complete", False):
+        data_quality = calculated_data_quality()
+    else:
+        data_quality = ()
     prepared = writer.submit("prepare_run", run_id, _now(), days[0], days[-1], fingerprint)
     if prepared["already_complete"]:
         return {"group_code": group, "run_id": run_id, "status": "already_complete",
@@ -108,7 +143,7 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
         count = writer.submit("promote_run", run_id, definitions, _now(),
                               instrument_metadata=job.get("instrument_metadata", ()),
                               weight_history=weight_history,
-                              data_quality=job.get("data_quality", ()))
+                              data_quality=data_quality)
         return {"group_code": group, "run_id": run_id, "status": "success",
                 "dates": len(days), "rows": count, "fingerprint": fingerprint, "series": series}
     except Exception as exc:

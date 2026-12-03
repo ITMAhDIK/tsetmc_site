@@ -330,3 +330,40 @@ def test_phase5_rate_limit_rejects_before_protected_endpoint(tmp_path, monkeypat
         assert response.headers["Retry-After"] == "60"
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_rankings_filter_uses_persisted_completeness(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    connection = sqlite3.connect(path)
+    try:
+        connection.executemany(
+            """INSERT INTO index_data_quality
+            (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+             missing_observations,quality_status,calculated_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            [
+                ("G1:sector_cap_price", "2026-01-03", 10, 9, 0.9, 1, "incomplete", "2026-01-03T16:00:00Z"),
+                ("G2:sector_cap_price", "2026-01-03", 10, 7, 0.7, 3, "incomplete", "2026-01-03T16:00:00Z"),
+            ],
+        )
+        connection.commit()
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        connection.close()
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get(
+            "/api/v1/sector-indices/rankings",
+            params={
+                "index_type": "sector_cap_price",
+                "period": "daily",
+                "minimum_completeness": 80,
+            },
+        )
+        assert response.status_code == 200
+        assert [row["sector_code"] for row in response.json()["data"]] == ["G1"]
+        assert response.json()["meta"]["completeness_filter_applied"] is True
+    finally:
+        api.app.dependency_overrides.clear()

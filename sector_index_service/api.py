@@ -282,8 +282,10 @@ def rankings(
         latest = latest_map.get(definition["index_id"])
         if not latest or latest["quality_status"] != "valid":
             continue
+        completeness = quality_map.get(definition["index_id"], {}).get("coverage_ratio")
         if minimum_completeness is not None:
-            raise HTTPException(422, "data completeness is not persisted; completeness filtering is unavailable")
+            if completeness is None or float(completeness) * 100 < minimum_completeness:
+                continue
         perf = performance_summary(performance_map.get(definition["index_id"], []), latest)
         value = perf[period]
         if value is None:
@@ -292,7 +294,7 @@ def rankings(
             "sector_code": definition["group_code"], "index_id": definition["index_id"],
             "index_type": index_type, "period": period, "period_return": value,
             "relative_strength": None, "volatility": None,
-            "constituent_count": latest["constituent_count"], "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
+            "constituent_count": latest["constituent_count"], "data_completeness": completeness,
             "validation_status": latest["quality_status"], "trading_date": latest["date"],
         })
     candidates.sort(key=lambda x: (x["period_return"] if sort_order == "asc" else -x["period_return"],
@@ -301,7 +303,7 @@ def rankings(
     for rank, row in enumerate(result, 1):
         row["rank"] = rank
     return {"data": result, "meta": {"excluded_invalid_or_unavailable": True,
-                                     "completeness_filter_applied": minimum_completeness is None}}
+                                     "completeness_filter_applied": minimum_completeness is not None}}
 
 
 @app.get("/api/v1/sector-indices")
