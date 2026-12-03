@@ -95,14 +95,14 @@ be aligned. The metrics are descriptive only until this gate passes.
 
 Reference documentation: https://fundai.ir/developers (index catalogue and
 history sections); the TSETMC Members Chart API route is recorded above.
-Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47185985882.
+Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47186809195.
 
 ## Status and blockers
 
 | Evidence category | Status |
 |---|---|
-| Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47185985882 (the suspension carry-forward test is included in the next run) |
-| Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47185985882 |
+| Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47186809195 |
+| Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47186809195 |
 | Selected-sample inventory / data quality | reported; Phase 0 gate passed |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |

@@ -187,6 +187,7 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
         "- Benchmark status: **not compared** (no official benchmark observations supplied)",
         "- Price-series status: **incomplete** for all groups (selected workbook sample is not the full universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
+        "- Suspension-state status: **incomplete** (PriceObservation has no explicit trading_state/suspension field)",
         "",
         "## Phase 0 sample audit", "",
         f"- Instrument workbooks scanned: {audit['inventory']['instrument_workbook_count']}",
@@ -203,6 +204,7 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
         "2. Matching official index methodology and constituent universe/history.",
         "3. Verified daily closing prices and effective-dated shares/membership for the exact comparison universe.",
         "4. Verified corporate-action and cash-dividend ledger for total-return validation.",
+        "5. Effective-dated TSETMC trading-state/suspension intervals and official halt/resumption treatment.",
     ]
     (output_dir / "validation_summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
     return {"audit": audit, "benchmark": benchmark, "group_count": len(group_rows), "report_dir": str(output_dir)}
