@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from sector_index_service.engine.corporate_actions import UnsupportedCorporateAction
 from sector_index_service.engine.index_calculator import (
     CorporateActionCoverage,
     IndexCalculationError,
@@ -225,6 +226,18 @@ def test_unverified_and_unknown_actions_fail_closed():
         calculate_price_indices("G1", rows, members("A"), [action], base_date="2026-01-01")
 
 
+def test_generic_share_change_is_not_accepted_as_total_return_entitlement():
+    rows = [obs("2026-01-01", "A", 100, 1000), obs("2026-01-02", "A", 100, 1100)]
+    action = CorporateAction(
+        "SC1", "A", "2026-01-02", CorporateActionType.SHARE_CHANGE
+    )
+    with pytest.raises(UnsupportedCorporateAction, match="no verified total-return entitlement"):
+        calculate_sector_indices(
+            "G1", rows, members("A"), [action], base_date="2026-01-01",
+            coverage=coverage(end="2026-01-02"),
+        )
+
+
 def test_divisor_adjustment_is_continuity_preserving():
     assert adjust_divisor(100, 110000, 1000) == Decimal("110")
 
@@ -238,6 +251,11 @@ def test_same_input_produces_identical_fingerprint_and_values():
     assert [row.value for row in left] == [row.value for row in right]
     assert {row.input_fingerprint for row in left} == {row.input_fingerprint for row in right}
     assert len(left[0].input_fingerprint) == 64
+    quarterly = calculate_price_indices(
+        "G1", rows, members("A"), base_date="2026-01-01",
+        rebalance_frequency="quarterly",
+    )
+    assert quarterly["G1:sector_cap_price"][0].input_fingerprint != left[0].input_fingerprint
 
 
 def test_randomized_returns_keep_levels_finite_and_weights_mathematically_consistent():
