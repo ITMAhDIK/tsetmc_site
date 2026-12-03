@@ -172,7 +172,7 @@ def _snapshot_stats(database_path: Path) -> dict[str, Any]:
 
 
 def run_shadow_build(manifest_path: Path, output_dir: Path, *, min_nodes: int, repeats: int) -> dict[str, Any]:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     models = manifest.get("models")
     if not isinstance(models, list) or not models:
         raise ShadowBuildError("manifest must contain a non-empty models array")
@@ -295,8 +295,8 @@ def main() -> None:
         parser.error("--min-nodes and --api-repeats must be positive")
     report = run_shadow_build(args.manifest, args.output_dir, min_nodes=args.min_nodes, repeats=args.api_repeats)
     target = (args.report or (args.output_dir / "phase8-shadow-report.json")).expanduser().resolve()
-    protected = {str(manifest_path.expanduser().resolve())}
-    for model in json.loads(manifest_path.read_text(encoding="utf-8")).get("models", []):
+    protected = {str(args.manifest.expanduser().resolve())}
+    for model in json.loads(args.manifest.read_text(encoding="utf-8")).get("models", []):
         protected.update(input_fingerprints(model))
     if str(target) in protected:
         raise ShadowBuildError("Phase 8 report path must be separate from the manifest and all protected inputs")
