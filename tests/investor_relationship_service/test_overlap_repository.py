@@ -68,7 +68,8 @@ def _make_feature_store(path, source_path, rows):
                 price_status TEXT, sector_code TEXT, sector_name TEXT,
                 identity_status TEXT, identity_confidence REAL,
                 shares_change REAL, shares_change_status TEXT,
-                change_type TEXT, previous_date TEXT, gap_trading_days INTEGER
+                change_type TEXT, previous_date TEXT, gap_trading_days INTEGER,
+                source_row_id TEXT
             );
             CREATE TABLE source_observation_audit (
                 run_id TEXT, source_row_id TEXT, disposition TEXT, reason TEXT
@@ -95,10 +96,11 @@ def _make_feature_store(path, source_path, rows):
                     "valid_same_date_price", sector, sector,
                     "stable_source_share_id", 1.0, None,
                     "sidecar_missing_or_duplicate", None, None, None,
+                    f"{investor_key}|{ins_code}|{observed}",
                 )
             )
         conn.executemany(
-            "INSERT INTO position_observations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO position_observations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             normalized,
         )
         conn.executemany(
@@ -223,7 +225,7 @@ def test_rebuild_publishes_separate_overlap_edges_and_exact_company_date_evidenc
         ).fetchone()[0] == 2
         evidence = conn.execute(
             """
-            SELECT company_key,shared_dates_json
+            SELECT company_key,shared_dates_json,shared_observations_json
             FROM co_investment_evidence ORDER BY company_key
             """
         ).fetchall()
@@ -231,6 +233,11 @@ def test_rebuild_publishes_separate_overlap_edges_and_exact_company_date_evidenc
         assert json.loads(evidence[0]["shared_dates_json"]) == [
             "2026-01-01", "2026-01-05"
         ]
+        witnesses = json.loads(evidence[0]["shared_observations_json"])
+        assert witnesses[0]["investor_a"]["source_observations"][0]["source_row_id"] == (
+            "share_id:1|A|2026-01-01"
+        )
+        assert witnesses[0]["investor_b"]["identity_status"] == "stable_source_share_id"
         metadata = dict(conn.execute("SELECT key,value FROM metadata"))
         assert metadata["graph_type"] == "co_investment_overlap"
         assert metadata["score_semantics"].startswith("0-100 deterministic co-investment")
