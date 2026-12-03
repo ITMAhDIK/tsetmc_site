@@ -86,7 +86,9 @@
     $("graph").replaceChildren();
     if (typeof window.cytoscape !== "function") {
       $("graph").innerHTML = '<div class="empty">کتابخانه Cytoscape.js بارگذاری نشد. اتصال CDN را بررسی کن.</div>';
-      throw new Error("Cytoscape.js is unavailable");
+      showError("Cytoscape.js is unavailable");
+      setStatus("کتابخانه گراف در دسترس نیست", "bad");
+      return;
     }
     const hover = document.createElement("div");
     hover.className = "hover-card";
@@ -350,6 +352,7 @@
   function init() {
     if (!Core) { showError("هسته گراف بارگذاری نشد."); return; }
     initCy();
+    if (!state.cy) return;
     $("apply-filters").addEventListener("click", applyFilters);
     $("reset-filters").addEventListener("click", resetFilters);
     $("reload-graph").addEventListener("click", loadGraph);
