@@ -6,12 +6,7 @@ import argparse
 import json
 import time
 import tracemalloc
-import sys
 from pathlib import Path
-
-REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
-if REPOSITORY_ROOT not in sys.path:
-    sys.path.insert(0, REPOSITORY_ROOT)
 
 from sector_index_service.engine.index_calculator import PriceObservation, calculate_price_indices
 from sector_index_service.models.constituent import Constituent
