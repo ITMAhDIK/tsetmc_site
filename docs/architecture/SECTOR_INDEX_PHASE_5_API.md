@@ -80,7 +80,8 @@ generation in the publication transaction, checkpoints WAL, and then
 invalidates old-generation keys; if Redis is unavailable, reads bypass cache.
 Latest observations use a configurable TTL (SECTOR_INDEX_CACHE_TTL, default
 300 seconds). The gateway rate-limit hook uses a shared atomic Redis counter
-and fails closed in production when Redis is unavailable. Listing, latest
+and fails closed in production when Redis is unavailable. Production readiness
+also checks Redis connectivity; liveness remains independent of dependencies. Listing, latest
 summaries, quality, and performance observations are fetched in bounded batch
 queries rather than per-sector N+1 reads.
 
