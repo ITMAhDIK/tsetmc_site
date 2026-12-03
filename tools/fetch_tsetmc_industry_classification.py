@@ -157,6 +157,8 @@ def fetch_index_catalogue():
             continue
         name = str(row.get("lVal30") or "").strip()
         match = re.match(r"^\s*(\d{1,2})\s*[-–]?\s*", name)
+        if not match:
+            match = re.search(r"(\d{1,2})\s*$", name)
         sector_code = normalize_sector_code(match.group(1)) if match else ""
         if sector_code:
             catalogue.append({
