@@ -160,6 +160,8 @@ jobs:
           python -m pip install -r requirements-investor-network.txt
           python -m py_compile investor_network_service/*.py
           python -m pytest -q tests/investor_network_service
+      - name: Verify Investor Network Phase 8 shadow-build and read-only integration gates
+        run: python -m pytest -q tests/investor_network_service/test_service_integration.py -k phase8
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
 
