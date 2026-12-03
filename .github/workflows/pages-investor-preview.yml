@@ -71,7 +71,7 @@ jobs:
           except Exception as exc:
               raise SystemExit(f"Investor Network API readiness check failed: {exc}") from exc
           Path("docs/api-runtime-config.js").write_text(
-              "window.TLOOMBERG_API_BASE = " + json.dumps(base) + ";\\n",
+              "window.TLOOMBERG_API_BASE = " + json.dumps(base) + ";\n",
               encoding="utf-8",
           )
           print("Verified live Investor Network API and generated static runtime config")
