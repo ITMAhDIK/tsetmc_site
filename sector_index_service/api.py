@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, Response
 from analytics_service.identity import current_user
 from .repositories.read_repository import SectorIndexReadRepository
 from .services.query_service import VARIANTS, aggregate_history, compare_series, performance_summary
-from .observability import HTTP_DURATION, HTTP_ERRORS, HTTP_INFLIGHT, HTTP_REQUESTS, RATE_LIMITED, consume_rate_limit, metrics_payload, rate_limit_key
+from .observability import HTTP_DURATION, HTTP_ERRORS, HTTP_INFLIGHT, HTTP_REQUESTS, RATE_LIMITED, consume_rate_limit, metrics_payload, rate_limit_key, redis_client
 
 DB_PATH = os.getenv("SECTOR_INDEX_DB_PATH", "/var/lib/tloomberg/sector-index/sector_index.sqlite")
 logger = logging.getLogger("tloomberg.sector_index.api")
@@ -180,9 +180,16 @@ def healthz():
 @app.get("/readyz")
 def readyz():
     try:
-        return {"status": "ready", "service": "sector-index", "dependencies": _repo().readiness()}
+        dependencies = _repo().readiness()
+        if os.getenv("APP_ENV") == "production":
+            client = redis_client()
+            if client is None:
+                raise RuntimeError("shared rate limiter is not configured")
+            client.ping()
+            dependencies["rate_limiter"] = "ready"
+        return {"status": "ready", "service": "sector-index", "dependencies": dependencies}
     except Exception:
-        raise HTTPException(503, "Sector Index storage is not ready") from None
+        raise HTTPException(503, "Sector Index required dependencies are not ready") from None
 
 
 @app.get("/api/v1/sector-indices/types")
