@@ -63,7 +63,9 @@ def classification(root: Path):
                 decisions[decision] += 1
                 inst[code] = {
                     "symbol": txt(item.get("Symbol")), "market": txt(item.get("Market")),
-                    "flow": txt(item.get("flow")), "group_code": txt(item.get("cgrValCot")),
+                    "flow": txt(item.get("flow")),
+                    "market_group_code": txt(item.get("cgrValCot")),
+                    "group_code": txt(item.get("cgrValCot")),  # backward-compatible alias; not an industry code
                     "sheet": sn, "eligibility_decision": decision,
                 }
             sheets[sn] = {"exists": True, "headers": h, "rows_with_ins_code": n,
@@ -72,9 +74,12 @@ def classification(root: Path):
     return {
         "exists": True, "workbook": path.name, "sheets": sheets,
         "instrument_count": len(inst),
-        "group_count": len({v["group_code"] for v in inst.values() if v["group_code"]}),
+        "group_count": len({v["market_group_code"] for v in inst.values() if v["market_group_code"]}),
+        "market_group_count": len({v["market_group_code"] for v in inst.values() if v["market_group_code"]}),
+        "group_code_semantics": "cgrValCot is a market/trading group code, not an industry code; use official sector.cSecVal for industry indices.",
         "market_counts": dict(sorted(Counter(v["market"] for v in inst.values()).items())),
-        "group_member_counts": dict(sorted(Counter(v["group_code"] for v in inst.values() if v["group_code"]).items())),
+        "group_member_counts": dict(sorted(Counter(v["market_group_code"] for v in inst.values() if v["market_group_code"]).items())),
+        "market_group_member_counts": dict(sorted(Counter(v["market_group_code"] for v in inst.values() if v["market_group_code"]).items())),
         "instruments": inst,
     }
 
@@ -141,7 +146,9 @@ def audit_dataset(root: str | Path, *, minimum_workbooks=1):
     aligned=[]; pconf=[]; sconf=[]; action_types=Counter(); action_ver=Counter()
     for code in matched:
         r=by_code[code]; common=sorted(set(r["share_dates"]) & set(r["price_dates"]))
-        aligned.append({"ins_code":code,"symbol":r["symbol"],"group_code":declared[code]["group_code"],
+        aligned.append({"ins_code":code,"symbol":r["symbol"],
+                        "market_group_code":declared[code]["market_group_code"],
+                        "group_code":declared[code]["market_group_code"],
                         "aligned_date_count":len(common),"first_aligned_date":common[0] if common else None,
                         "last_aligned_date":common[-1] if common else None,
                         "price_date_count":len(r["price_dates"]),"share_date_count":len(r["share_dates"]),
