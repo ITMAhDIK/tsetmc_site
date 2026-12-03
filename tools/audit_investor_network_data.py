@@ -353,9 +353,11 @@ def audit_investor_data(source_path: str | Path, sidecar_path: str | Path,
                 pcols = _columns(conn, "source", "trading_days") if "trading_days" in source_tables else set()
                 price_join = ""
                 price_select = "NULL AS close_price"
+                market_value_select = "NULL AS recalculated_market_value"
                 if {"ins_code", "date", "p_closing"}.issubset(pcols):
                     price_join = "LEFT JOIN source.trading_days p ON p.ins_code=h.ins_code AND p.date=h.date"
                     price_select = "p.p_closing AS close_price"
+                    market_value_select = "ROUND(h.shares*p.p_closing,2) AS recalculated_market_value"
                 samples = [
                     dict(row) for row in conn.execute(f"""
                         WITH denominators AS (
@@ -368,7 +370,8 @@ def audit_investor_data(source_path: str | Path, sidecar_path: str | Path,
                         SELECT h.ins_code,h.date,h.id_scheme,h.shareholder_id,h.shares,
                                d.total_shares,
                                ROUND(h.shares*100.0/NULLIF(d.total_shares,0),6) AS recalculated_ownership_pct,
-                               {price_select}
+                               {price_select},
+                               {market_value_select}
                         FROM source.shareholder_holdings h
                         JOIN denominators d ON d.ins_code=h.ins_code AND d.date=h.date
                         {price_join}
