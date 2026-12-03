@@ -35,6 +35,7 @@ def test_official_index_catalogue_maps_numeric_sector_prefix(monkeypatch):
             {"insCode": "32453344048876642", "lVal30": "27-فلزات اساسي"},
             {"insCode": "32097828799138957", "lVal30": "شاخص كل"},
             {"insCode": "34408080767216529", "lVal30": "01-زراعت"},
+            {"insCode": "65675836323214668", "lVal30": "استخراج نفت جزكشف11"},
         ]
     }
     monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
@@ -42,6 +43,7 @@ def test_official_index_catalogue_maps_numeric_sector_prefix(monkeypatch):
     assert {row["sector_code"]: row["index_code"] for row in rows} == {
         "27": "32453344048876642",
         "01": "34408080767216529",
+        "11": "65675836323214668",
     }
 
 
