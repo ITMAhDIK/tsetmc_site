@@ -208,8 +208,11 @@ def test_correction_marks_only_affected_index_rows_stale(tmp_path):
         IndexValue(definition.index_id,"2026-01-01",1000,None,1,1000,1),
         IndexValue(definition.index_id,"2026-01-03",1010,.01,1,1010,1),
         IndexValue(unrelated.index_id,"2026-01-03",1005,.005,1,1005,1)])
-    events=EventRepository(path); source=event(ex_date="2026-01-03"); events.ingest(source)
-    events.ingest(replace(source,cash_amount="8"),change_reason="correction")
+    events=EventRepository(path)
+    source=event(kind=SectorIndexEventType.RIGHTS_ISSUE,old_shares="1000",new_shares="1200",
+                 subscription_price="50",reference_price="100",rights_value="8")
+    events.ingest(source)
+    events.ingest(replace(source,rights_value="9"),change_reason="correction")
     history=index_repo.history(definition.index_id)
     assert history[0]["quality_status"]=="valid"
     assert history[1]["quality_status"]=="stale"
@@ -242,6 +245,29 @@ def test_suspension_and_resumption_gate_without_stale_price_fallback(tmp_path):
     assert service.calculation_gate("A","2026-01-05")["allowed"] is True
 
 
+
+
+
+
+def test_cash_dividend_invalidates_total_return_series_only(tmp_path):
+    path=tmp_path/"dividend.sqlite"
+    members=ConstituentRepository(path); members.save_membership(membership())
+    repo=IndexRepository(path)
+    definitions=[
+        IndexDefinition(f"G1:{variant}","G1",IndexVariant(variant))
+        for variant in VARIANTS
+    ]
+    for definition in definitions:
+        repo.save_definition(definition)
+        repo.save_values([IndexValue(definition.index_id,"2026-01-04",1000,None,1,1000,1)])
+    events=EventRepository(path)
+    events.ingest(event(event_id="DIV",ex_date="2026-01-04",cash_amount="5"))
+    for variant in VARIANTS:
+        status=repo.history(f"G1:{variant}")[0]["quality_status"]
+        if variant.endswith("total_return"):
+            assert status=="stale"
+        else:
+            assert status=="valid"
 
 
 def test_event_range_queries_use_ex_date_for_cash_dividends(tmp_path):
