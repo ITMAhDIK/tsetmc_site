@@ -149,6 +149,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/sector_index_service/test_phase3_pipeline.py
+      - name: Run the complete Sector Index Phase 1-3 suite together
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
+        run: python -m pytest -q tests/sector_index_service
       - name: Benchmark 1k, 10k, 100k memberships and 10k events
         env:
           PYTHONPATH: .
