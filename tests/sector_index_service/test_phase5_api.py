@@ -402,3 +402,45 @@ def test_phase5_sector_code_listing_paginates_in_sql_and_preserves_total(tmp_pat
         assert first.json()["data"][0]["sector_code"] != second.json()["data"][0]["sector_code"]
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_list_filters_and_pagination_are_applied_before_sql_limit(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    try:
+        first = client.get("/api/v1/sector-indices", params={"return_type": "price", "limit": 1})
+        second = client.get("/api/v1/sector-indices", params={"return_type": "price", "limit": 1, "offset": 1})
+        assert first.status_code == second.status_code == 200
+        assert first.json()["meta"]["total"] == second.json()["meta"]["total"] == 2
+        assert first.json()["data"][0]["sector_code"] != second.json()["data"][0]["sector_code"]
+        missing = client.get("/api/v1/sector-indices", params={"status": "not_calculated"})
+        assert missing.status_code == 200
+        assert missing.json()["data"] == []
+    finally:
+        api.app.dependency_overrides.clear()
+
+
+def test_phase5_history_enforces_ten_year_limit_with_one_sided_dates(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get("/api/v1/sector-indices/G1/history", params={"start_date": "2000-01-01"})
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "invalid_semantics"
+    finally:
+        api.app.dependency_overrides.clear()
+
+
+def test_phase5_constituents_hide_weights_when_not_requested(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get("/api/v1/sector-indices/G1/constituents", params={"date": "2026-01-03"})
+        assert response.status_code == 200
+        assert "weight" not in response.json()["data"][0]
+        assert response.json()["data"][0]["weight_status"] == "not_requested"
+    finally:
+        api.app.dependency_overrides.clear()
