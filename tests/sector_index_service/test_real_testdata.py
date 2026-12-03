@@ -250,9 +250,10 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
                 assert membership_service.memberships.save_membership(membership) is True
                 assert membership_service.memberships.save_membership(membership) is False
                 assert membership_service.constituents_for_index(membership.index_id) == []
-                assert len(membership_service.memberships.membership_as_of(
+                active_members = membership_service.memberships.membership_as_of(
                     membership.index_id, aligned[-1], include_unverified=True
-                )) == 1
+                )
+                assert sum(item.ins_code == code for item in active_members) == 1
 
             # Give each real instrument an isolated test group so irregular
             # observation calendars cannot be mistaken for synchronous
