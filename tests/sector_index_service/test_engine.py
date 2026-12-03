@@ -37,3 +37,12 @@ def test_equal_weight_rebalances_monthly_after_close():
  rows=[o("2026-01-30","A",100,1000),o("2026-01-30","B",100,1000),o("2026-01-31","A",110,1000),o("2026-01-31","B",100,1000),o("2026-02-02","A",110,1000),o("2026-02-02","B",110,1000)]
  r=calculate_sector_indices("G1",rows,cs("A","B"),base_date="2026-01-30")
  assert r["G1:sector_equal_price"][-1].value==pytest.approx(1000*1.05*1.05)
+
+
+def test_generic_share_change_adjusts_divisor_but_does_not_masquerade_as_split():
+ rows=[o("2026-01-01","A",100,1000),o("2026-01-02","A",90,1100)]
+ action=CorporateAction("C1","A","2026-01-02",CorporateActionType.SHARE_CHANGE,share_ratio_new_over_old=1.1)
+ result=calculate_sector_indices("G1",rows,cs("A"),[action],base_date="2026-01-01")
+ assert result["G1:sector_cap_price"][-1].value==pytest.approx(900)
+ assert result["G1:sector_equal_price"][-1].value==pytest.approx(900)
+ assert result["G1:sector_cap_total_return"][-1].value==pytest.approx(900)
