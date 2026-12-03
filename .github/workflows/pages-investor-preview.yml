@@ -48,6 +48,34 @@ jobs:
 
       - name: Install test dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-saas.txt openpyxl
+      - name: Require a live Investor Network API and generate runtime config
+        env:
+          TLOOMBERG_API_BASE: ${{ vars.TLOOMBERG_API_BASE }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import urlparse
+          from urllib.request import urlopen
+
+          base = os.environ.get("TLOOMBERG_API_BASE", "").strip().rstrip("/")
+          parsed = urlparse(base)
+          if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+              raise SystemExit("Set the GitHub Actions repository variable TLOOMBERG_API_BASE to the public HTTPS Investor Network API origin.")
+          try:
+              with urlopen(base + "/readyz", timeout=15) as response:
+                  payload = json.loads(response.read().decode("utf-8"))
+                  if response.status != 200 or payload.get("status") != "ready":
+                      raise SystemExit("Investor Network API /readyz is not ready; refusing to publish a disconnected graph UI.")
+          except Exception as exc:
+              raise SystemExit(f"Investor Network API readiness check failed: {exc}") from exc
+          Path("docs/api-runtime-config.js").write_text(
+              "window.TLOOMBERG_API_BASE = " + json.dumps(base) + ";\\n",
+              encoding="utf-8",
+          )
+          print("Verified live Investor Network API and generated static runtime config")
+          PY
 
       - name: Test SaaS wallet, schema and XLSX contracts
         run: python -m pytest tests/saas tests/test_screener_export_xlsx.py -q
