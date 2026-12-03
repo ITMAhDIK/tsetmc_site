@@ -49,7 +49,7 @@ def test_phase5_all_read_endpoints_and_persisted_data_only(tmp_path, monkeypatch
     _seed(path)
     client = _client(path, monkeypatch)
     try:
-        listed = client.get("/internal/rate-limit/check")
+        listed = client.get("/api/v1/sector-indices")
         assert listed.status_code == 200
         assert len(listed.json()["data"]) == 2
         assert listed.json()["data"][0]["latest_value"] in {1020.0, 1030.0}
@@ -325,7 +325,7 @@ def test_phase5_rate_limit_rejects_before_protected_endpoint(tmp_path, monkeypat
     monkeypatch.setattr(api, "consume_rate_limit", lambda *args: False)
     client = _client(path, monkeypatch)
     try:
-        response = client.get("/api/v1/sector-indices")
+        response = client.get("/internal/rate-limit/check")
         assert response.status_code == 429
         assert response.headers["Retry-After"] == "60"
     finally:
