@@ -148,7 +148,7 @@ def run_synthetic_validation(*, seed: int = 20261203, repetitions: int = 20) -> 
             _position("name:شرکت سرمایه گذاری مشترک", code, day)
             for code in sorted(codes)[:2] for day in data["dates"][:3]
         ]
-        name_edges, name_nodes, _ = _run(name_rows, codes)
+        name_edges, name_nodes, name_metrics = _run(name_rows, codes)
         name_invariant = _edge_set(name_edges) == baseline_set and all(
             not key.startswith("name:") for key in name_nodes
         )
@@ -156,9 +156,10 @@ def run_synthetic_validation(*, seed: int = 20261203, repetitions: int = 20) -> 
         # Extra price fields and a 10x share-count change cannot create a new edge:
         # the Phase 4 co-presence model does not consume market prices or share size.
         price_rows = []
+        price_rng = random.Random(seed + trial + 73001)
         for row in rows:
             copy = dict(row)
-            copy["close_price"] = rng.uniform(1, 1_000_000)
+            copy["close_price"] = price_rng.uniform(1, 1_000_000)
             copy["market_value"] = copy["shares"] * copy["close_price"]
             copy["shares"] = copy["shares"] * (10 if row["ins_code"].endswith("_0") else 1)
             price_rows.append(copy)
