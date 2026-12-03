@@ -35,44 +35,45 @@ def build_reports(
     if industry_data.get("status") != "pass":
         raise SystemExit("Official TSETMC industry classification fetch did not pass its coverage gate")
     industry_instruments = industry_data.get("instruments", {})
-    industry_names = {}
+    official_catalogue = {
+        str(item.get("sector_code") or "").strip(): item
+        for item in industry_data.get("official_index_catalogue", [])
+    }
+    official_histories = industry_data.get("official_industry_index_histories", {})
+    industry_names = {
+        code: str(item.get("sector_name_official") or "")
+        for code, item in official_catalogue.items()
+    }
     sector_counts = Counter()
-    # Phase 0 intentionally omits the full instrument map from its compact
-    # report. Build industry counts from the official cSecVal identity payload,
-    # never from the cgrValCot market-group counts retained by Phase 0.
+    # cSecVal identifies the sector; official_index_membership_counts is the
+    # denominator for comparison with the exchange's actual industry indices.
     for official in industry_instruments.values():
         sector_code = str(official.get("sector_code") or "").strip()
-        sector_name = str(official.get("sector_name") or "").strip()
         if sector_code:
             sector_counts[sector_code] += 1
-            industry_names.setdefault(sector_code, sector_name)
     audit["classification"]["industry_group_member_counts"] = dict(sorted(sector_counts.items()))
     audit["classification"]["industry_group_count"] = len(sector_counts)
     for aligned in audit["price_and_shares"]["price_share_alignment"]:
         official = industry_instruments.get(aligned["ins_code"], {})
         aligned["market_group_code"] = aligned.get("market_group_code") or aligned.get("group_code", "")
         aligned["group_code"] = str(official.get("sector_code") or "").strip()
+        aligned["official_index_sector_code"] = str(official.get("official_index_sector_code") or "").strip()
+        aligned["official_index_member"] = bool(official.get("official_index_member"))
     if any(not row["group_code"] for row in audit["price_and_shares"]["price_share_alignment"]):
         raise SystemExit("A selected workbook is missing official cSecVal industry classification")
 
-    official_catalogue = {
-        str(item.get("sector_code") or "").strip(): item
-        for item in industry_data.get("official_index_catalogue", [])
-    }
-    official_histories = industry_data.get("official_industry_index_histories", {})
-    eligible = sector_counts
+    eligible = industry_data.get("official_index_membership_counts", {})
     matched_by_group = Counter()
     aligned_by_group = defaultdict(list)
     workbook_by_code = {row["ins_code"]: row for row in audit["instrument_workbooks"] if row.get("ins_code")}
     # Reconstruct selected-to-group mapping from the audited instrument records.
     for code, workbook in workbook_by_code.items():
-        group = None
-        # The detailed Phase 0 report stores aligned rows with the declared group.
         for aligned in audit["price_and_shares"]["price_share_alignment"]:
             if aligned["ins_code"] == code:
-                group = aligned["group_code"]
-                aligned_by_group[group].append(aligned)
-                matched_by_group[group] += 1
+                official_group = aligned.get("official_index_sector_code")
+                if aligned.get("official_index_member") and official_group:
+                    aligned_by_group[official_group].append(aligned)
+                    matched_by_group[official_group] += 1
                 break
 
     group_rows = []
@@ -87,7 +88,7 @@ def build_reports(
             "official_index_code": official_index.get("index_code", ""),
             "official_index_history_status": official_history.get("history_status", "not_listed"),
             "official_index_observation_count": official_history.get("observation_count", 0),
-            "eligible_instruments_in_classification_snapshot": total_eligible,
+            "official_index_member_count": total_eligible,
             "matched_selected_instruments": matched_by_group[group],
             "selected_sample_coverage_pct": round(100 * matched_by_group[group] / total_eligible, 4) if total_eligible else None,
             "aligned_instrument_count": len(matched),
