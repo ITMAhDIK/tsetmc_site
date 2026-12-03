@@ -75,12 +75,14 @@ The weight is clamped to [0, 1]; an almost ubiquitous company therefore receives
 The graph also estimates an independent random-overlap baseline:
 
 - dA / dB are the distinct observed economic-company counts for investors A and B.
-- M is the eligible economic-company universe at the as-of date.
+- M is the number of distinct economic companies actually observed in the selected Phase 2 feature window, after verified family collapsing.
 - expected_common_company_count = dA × dB / M.
+
+This deliberately uses observed coverage, not the full eligible exchange universe. Using all eligible symbols when history is available for only a small subset would make the expected overlap artificially small and inflate chance-lift. The selected window's observed company count is included in graph metrics.
 - chance_lift = (observed_common_company_count + 0.5) / (expected_common_company_count + 0.5).
 - chance_adjustment_strength = min(1, max(0, ln(chance_lift) / ln(10))).
 
-The baseline is a transparent portfolio-set null approximation, not a statistical p-value. It does not correct for every market-selection or disclosure bias.
+The baseline is a transparent portfolio-set null approximation over observed coverage, not a statistical p-value. It does not correct for every market-selection or disclosure bias.
 
 ## 7. Score and confidence
 
