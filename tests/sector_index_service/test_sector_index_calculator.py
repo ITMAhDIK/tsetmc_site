@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import random
-from decimal import Decimal
-
 import pytest
 
 from sector_index_service.engine.index_calculator import (

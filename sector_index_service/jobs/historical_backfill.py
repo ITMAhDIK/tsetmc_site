@@ -21,13 +21,18 @@ def run_historical_backfill(
     fingerprint = next(iter(series.values()))[0].input_fingerprint
     repository.start_run(run_id, now, days[0] if days else None, days[-1] if days else None, fingerprint)
     try:
-        for variant in IndexVariant:
-            index_id = f"{group_code}:{variant.value}"
-            repository.save_definition(IndexDefinition(
-                index_id, group_code, variant, base_value, base_date,
-                rebalance_frequency=rebalance_frequency,
-            ))
-            repository.save_values(series[index_id])
+        definitions = [
+            IndexDefinition(
+                f"{group_code}:{variant.value}", group_code, variant,
+                base_value, base_date, rebalance_frequency=rebalance_frequency,
+            )
+            for variant in IndexVariant
+        ]
+        all_values = [
+            item for variant in IndexVariant
+            for item in series[f"{group_code}:{variant.value}"]
+        ]
+        repository.save_calculation_batch(definitions, all_values)
         repository.finish_run(run_id, datetime.now(timezone.utc).isoformat(), "success")
         return {"run_id": run_id, "status": "success", "series": series}
     except Exception as exc:

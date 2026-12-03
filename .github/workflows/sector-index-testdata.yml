@@ -1,20 +1,28 @@
-name: Sector Index Phase 0 Test Data Audit
+name: Sector Index Phase 0 and Phase 1 Tests
 
 on:
   push:
     branches: [fix/backend-stabilization]
     paths:
       - 'tools/audit_sector_index_testdata.py'
+      - 'tools/benchmark_sector_index_engine.py'
       - 'tests/sector_index_phase0/**'
-      - '.github/workflows/sector-index-testdata.yml'
+      - 'tests/sector_index_service/**'
+      - 'sector_index_service/**'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
+      - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
+      - '.github/workflows/sector-index-testdata.yml'
   pull_request:
     branches: [fix/backend-stabilization]
     paths:
       - 'tools/audit_sector_index_testdata.py'
+      - 'tools/benchmark_sector_index_engine.py'
       - 'tests/sector_index_phase0/**'
-      - '.github/workflows/sector-index-testdata.yml'
+      - 'tests/sector_index_service/**'
+      - 'sector_index_service/**'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
+      - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
+      - '.github/workflows/sector-index-testdata.yml'
   workflow_dispatch:
 
 permissions:
@@ -29,27 +37,69 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
-          ref: main
+          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
           path: .test-data/tsetmc-affinity-test-data
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install audit dependencies
         run: python -m pip install pytest openpyxl
-      - name: Run Phase 0 unit tests
+      - name: Run Phase 0 tests
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/sector_index_phase0
-      - name: Audit the complete selected workbook collection
+      - name: Audit selected workbook collection
         run: >-
           python tools/audit_sector_index_testdata.py
           .test-data/tsetmc-affinity-test-data
           --minimum-workbooks 140
           --output output/sector_index_phase0_testdata_audit.json
-      - name: Upload Phase 0 audit report
+      - name: Upload Phase 0 report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sector-index-phase0-testdata-audit
+          name: sector-index-phase0-audit
           path: output/sector_index_phase0_testdata_audit.json
+          if-no-files-found: warn
+
+  phase1-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned selected test-data repository
+        uses: actions/checkout@v4
+        with:
+          repository: ITMAhDIK/tsetmc-affinity-test-data
+          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          path: .test-data/tsetmc-affinity-test-data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated engine test dependencies
+        run: python -m pip install pytest fastapi httpx openpyxl ruff
+      - name: Compile Phase 1 modules
+        run: python -m compileall -q sector_index_service
+      - name: Lint Phase 1 files
+        run: >-
+          ruff check sector_index_service/engine sector_index_service/models
+          sector_index_service/repositories sector_index_service/jobs
+          tests/sector_index_service tools/benchmark_sector_index_engine.py
+      - name: Run Phase 1 unit and repository/API tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/sector_index_service/test_sector_index_calculator.py tests/sector_index_service/test_repositories_api.py
+      - name: Run Phase 1 real selected-workbook smoke test
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
+        run: python -m pytest -q tests/sector_index_service/test_real_testdata.py
+      - name: Benchmark 10 to 3000 constituents
+        run: python tools/benchmark_sector_index_engine.py --output output/sector_index_phase1_benchmark.json
+      - name: Upload Phase 1 benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-index-phase1-benchmark
+          path: output/sector_index_phase1_benchmark.json
           if-no-files-found: warn

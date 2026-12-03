@@ -9,9 +9,8 @@ from datetime import date
 from decimal import Decimal, localcontext
 
 from ..models.index import IndexVariant, IndexValue
-from ..models.constituent import Constituent
 from .constituent_manager import active_constituents, validate_membership_intervals, rebalance_due
-from .corporate_actions import actions_by_instrument_date, share_unit_ratio
+from .corporate_actions import actions_by_instrument_date
 from .divisor_adjustment import adjust_divisor
 from .market_cap import instrument_market_cap
 from .equal_weight import weighted_return, normalize_weights, drift_weights

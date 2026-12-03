@@ -141,6 +141,52 @@ class IndexRepository:
                 )
             ]
 
+
+    def save_calculation_batch(self, definitions, values):
+        """Persist the four definitions and all daily rows in one SQLite transaction."""
+        if self.readonly:
+            raise PermissionError("index repository is read-only")
+        definition_rows = [
+            (
+                item.index_id, item.group_code, item.variant.value, item.base_value,
+                item.base_date, item.rebalance_frequency, item.methodology_version,
+            )
+            for item in definitions
+        ]
+        value_rows = [
+            (
+                item.index_id, item.date, item.value, item.daily_return, item.divisor,
+                item.aggregate_market_value, item.constituent_count, item.quality_status,
+                item.cumulative_return, item.input_fingerprint, item.algorithm_version,
+            )
+            for item in values
+        ]
+        with self.connect() as connection:
+            connection.executemany(
+                """INSERT INTO index_definitions
+                (index_id,group_code,variant,base_value,base_date,rebalance_frequency,methodology_version,active)
+                VALUES(?,?,?,?,?,?,?,1)
+                ON CONFLICT(index_id) DO UPDATE SET group_code=excluded.group_code,
+                variant=excluded.variant,base_value=excluded.base_value,base_date=excluded.base_date,
+                rebalance_frequency=excluded.rebalance_frequency,
+                methodology_version=excluded.methodology_version,active=1""",
+                definition_rows,
+            )
+            connection.executemany(
+                """INSERT INTO index_daily_values
+                (index_id,date,value,daily_return,divisor,aggregate_market_value,
+                 constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(index_id,date) DO UPDATE SET value=excluded.value,
+                daily_return=excluded.daily_return,divisor=excluded.divisor,
+                aggregate_market_value=excluded.aggregate_market_value,
+                constituent_count=excluded.constituent_count,quality_status=excluded.quality_status,
+                cumulative_return=excluded.cumulative_return,input_fingerprint=excluded.input_fingerprint,
+                algorithm_version=excluded.algorithm_version""",
+                value_rows,
+            )
+        return len(value_rows)
+
     def start_run(self, run_id, started_at, start=None, end=None, fingerprint=None):
         if self.readonly:
             raise PermissionError("index repository is read-only")

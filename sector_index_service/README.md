@@ -1,46 +1,70 @@
-# Sector Index Service — Phase 1
+# Sector Index Service — Phase 1 calculation engine
 
-Independent calculation service for four sector-index variants. The service owns only its derived index database; Market Data, instrument identity and original event sources remain read-only inputs.
+Independent, deterministic calculation service for four separate sector-index series. The service owns only derived index definitions and values. It does not own instrument identity, market prices, issued-share history, or source corporate actions.
 
 ## Four independent series
 
 | Internal ID | Weighting | Return basis |
 |---|---|---|
-| sector_cap_price | Market capitalization | Price return |
-| sector_equal_price | Equal weight | Price return |
-| sector_cap_total_return | Market capitalization | Total return |
-| sector_equal_total_return | Equal weight | Total return |
+| \`sector_cap_price\` | Market capitalization | Price return |
+| \`sector_equal_price\` | Equal weight | Price return |
+| \`sector_cap_total_return\` | Market capitalization | Total return |
+| \`sector_equal_total_return\` | Equal weight | Total return |
 
-All four series use the same group base date and base value (default **1000**). Price and total-return values are stored as distinct index IDs and rows; one is never renamed or relabelled as the other.
+All series use one common group base date and base value (default 1000). The two price series and two total-return series are separately calculated and stored under separate IDs.
 
-## Calculation policy
+## Methodology v1.1
 
-- Market-cap price: index = aggregate_market_value / divisor, with market_value = close × shares_outstanding.
-- Divisor adjustment neutralizes constituent additions/removals and non-split share-count changes. Split/stock-dividend ratios convert the ex-date price into old-share units before divisor comparison.
-- Equal weight: arithmetic mean of constituent daily returns. Monthly rebalance takes effect after the close of the first observed session in the new month; that session's return uses prior-close weights.
-- Total return: each constituent's gross return includes cash dividend per share on its effective/ex-date and explicit split/stock-dividend unit ratios. Dividends are assumed reinvested at that session's close.
-- A generic share_change event is not treated as a split or a dividend. Unverified actions are rejected.
-- Missing active-constituent close or shares data fails closed. No zero substitution or forward-fill is performed.
+- Market-cap price: \(I_t = \sum_i P_{i,t}Q_{i,t}/D_t\). The target level is computed from previous-close market-cap weights and split-adjusted price returns; the new divisor is current aggregate market value divided by that target level. This neutralizes membership and share-count changes without removing market price returns.
+- Equal-weight price: arithmetic weighted return using previous-close weights. Weights drift by constituent returns and reset after the close of the first observed session in a new month. Quarterly reset is configurable. Any effective membership change triggers a post-close rebalance; the current session return still uses the previous membership and weights.
+- Cap total return: previous-close capitalization weights applied to constituent gross total returns, with weights drifting by total return and resetting on scheduled or membership rebalance dates.
+- Equal total return: equal-weight starting weights, natural drift between rebalance dates, and the same membership/rebalance convention as equal-price.
+- Cash dividends are per share held immediately before the ex-date event and are reinvested at that session's close. Gross return is the default (tax rate 0); an explicit validated coverage record may supply a tax rate.
+- Split and stock-dividend ratios are expressed as new shares per old share. They neutralize split unit changes in price return and are applied to total-return wealth.
+- \`share_change\` does not masquerade as a split or dividend. The dated shares input and divisor handle its non-market market-cap change.
+- \`valid_to\` on membership is exclusive. A removed constituent still needs a valid observation on the removal date to calculate its final included return.
+- Missing active or removal-date prices, invalid prices/shares, duplicate records, overlapping membership, and unverified corporate actions fail closed. No zero-return substitution or forward-fill is performed.
+- Calculation uses Decimal arithmetic at precision 34. SQLite REAL conversion occurs only at the persistence boundary. An SHA-256 fingerprint binds the immutable inputs and algorithm version.
 
-The calculator expects normalized Gregorian daily closes, dated shares outstanding, effective-dated constituents and typed/verified corporate actions. The test-data workbook adapter uses same-date valid price rows and company-history shares; it does not treat the holdings register as complete shareholder coverage.
+## Total-return data gate
 
-## API
+\`calculate_sector_indices\` produces all four series only when a \`CorporateActionCoverage\` record is complete, validated, source-referenced, and spans the entire calculation range. The declared convention is gross cash reinvestment at ex-date close. A coverage object is an explicit upstream attestation; it is not inferred from the presence of corporate-action rows.
 
-- GET /healthz, GET /readyz
-- GET /api/v1/sector-indices?group_code=...
-- GET /api/v1/sector-indices/{group_code}:{variant}/history?start_date=&end_date=&limit=
-- GET /api/v1/sector-indices/{group_code}:{variant}/constituents?as_of=
+The selected repository \`ITMAhDIK/tsetmc-affinity-test-data\` does **not** establish a validated cash-dividend ledger or reinvestment convention. Therefore its real-workbook test exercises the two price indices only and asserts that total-return calculation is rejected. Synthetic tests with explicit validated coverage exercise both total-return algorithms. This is intentional and prevents fabricated TR results.
 
-The API opens the service database in SQLite read-only/query-only mode. Calculation jobs are the only writers.
+## Corporate-action support matrix
 
-## Run locally
+| Event | Phase 1 behavior |
+|---|---|
+| Cash dividend | Supported only with verified amount, ex-date and full-range coverage; per pre-event share |
+| Stock split | Supported with verified new/old share ratio |
+| Stock dividend / bonus shares | Supported with verified new/old share ratio |
+| Generic share-count change | Divisor-only; no assumed split or distribution |
+| Rights issue | Unsupported until subscription price, entitlement and rights-value treatment are supplied |
+| Capital increase / retained earnings | Unsupported unless normalized into verified split/bonus or separately priced rights treatment |
+| Special distribution | Unsupported pending explicit event valuation and entitlement policy |
+| Unknown or unverified action | Calculation rejected |
 
-Install fastapi, uvicorn, and pytest. Import the app with:
+The selected test-data labels \`capital_increase\`, \`issued_shares_increase\`, and \`price_adjustment\` are not automatically translated into these normalized action types.
 
-uvicorn sector_index_service.api:app --host 0.0.0.0 --port 8000
+## Architecture and storage
 
-Set SECTOR_INDEX_DB_PATH to the service-owned SQLite file. The historical and daily jobs accept normalized observations and constituent/action models; source-database integration and production deployment are deliberately separate follow-up work.
+- Pure calculation modules do not access SQLite or call external APIs.
+- Market Data remains a read-only upstream source. No Market Data or Sidecar schema is modified.
+- The index repository owns only the derived index database and exposes a single-transaction batch write for the four series.
+- API routes remain read-only. Jobs are explicit functions and are not scheduled or wired to production.
+- Daily refresh currently performs deterministic full-range recomputation because incremental weight/divisor state belongs to a later phase.
 
-## Focused test-data validation
+## Tests and benchmark
 
-The GitHub Actions workflow checks out ITMAhDIK/tsetmc-affinity-test-data and runs the pure calculation tests plus a read-only real-workbook smoke test. That repository contains 147 instrument workbooks and a classification workbook. Its corporate_actions rows are not automatically mapped to split/dividend types because source metadata does not establish those semantics.
+Run:
+\`\`\`bash
+python -m pytest -q tests/sector_index_service tests/sector_index_phase0
+python tools/benchmark_sector_index_engine.py --output output/sector_index_phase1_benchmark.json
+\`\`\`
+
+The real-workbook smoke test uses \`SECTOR_INDEX_TEST_DATA_DIR\` and is run in GitHub Actions against the pinned selected dataset commit. Benchmarks cover 10, 100, 500, 1,000 and 3,000 constituents and record elapsed time and peak traced memory. They are measurements, not hard CI timing gates.
+
+## Explicit non-goals
+
+No production backfill, production scheduling, source-data adapter, frontend change, public API integration, production database write, merge, or deployment is included in Phase 1.
