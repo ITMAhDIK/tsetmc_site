@@ -59,11 +59,31 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
             {"sector_code": "27", "index_code": "IDX-27", "sector_name_official": "فلزات اساسی"},
         ],
         "official_index_membership_counts": {"01": 2, "27": 1},
+        "official_sector_members": {
+            "01": [{"insCode": "I1"}, {"insCode": "I2"}],
+            "27": [{"insCode": "I3"}],
+        },
+        "related_company_thirty_day_history": {
+            "01": [
+                {"insCode": "I1", "dEven": 20260101, "pClosing": 100, "zTitad": 100},
+                {"insCode": "I2", "dEven": 20260101, "pClosing": 200, "zTitad": 100},
+                {"insCode": "I1", "dEven": 20260102, "pClosing": 110, "zTitad": 100},
+                {"insCode": "I2", "dEven": 20260102, "pClosing": 180, "zTitad": 100},
+            ],
+            "27": [
+                {"insCode": "I3", "dEven": 20260101, "pClosing": 100, "zTitad": 100},
+                {"insCode": "I3", "dEven": 20260102, "pClosing": 110, "zTitad": 100},
+            ],
+        },
         "official_industry_index_histories": {
-            "01": {"history_status": "ok", "observation_count": 100,
-                   "first_date": "2020-01-01", "last_date": "2026-01-01"},
-            "27": {"history_status": "ok", "observation_count": 120,
-                   "first_date": "2020-01-01", "last_date": "2026-01-01"},
+            "01": {"index_code": "IDX-01", "history_status": "ok", "observation_count": 100,
+                   "first_date": "2020-01-01", "last_date": "2026-01-01",
+                   "series": [{"date": "2026-01-01", "close": 1000},
+                              {"date": "2026-01-02", "close": 1000}]},
+            "27": {"index_code": "IDX-27", "history_status": "ok", "observation_count": 120,
+                   "first_date": "2020-01-01", "last_date": "2026-01-01",
+                   "series": [{"date": "2026-01-01", "close": 1000},
+                              {"date": "2026-01-02", "close": 1100}]},
         },
         "official_market_index_histories": {
             "tedpix": {"history_status": "ok", "observation_count": 2, "series": []},
@@ -95,5 +115,7 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     assert rows["27"]["selected_sample_coverage_pct"] == "100.0"
 
     metrics = json.loads((tmp_path / "reports" / "benchmark_metrics.json").read_text())
-    assert metrics["status"] == "reference_data_collected_not_compared"
-    assert metrics["phase4_implementation_gate"] == "blocked_pending_official_comparison"
+    assert metrics["status"] == "diagnostic_comparison_available"
+    assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
+    assert metrics["comparison_counts"]["groups_with_equal_weight_diagnostic"] == 2
+    assert metrics["comparison_counts"]["groups_with_cap_weight_diagnostic"] == 2
