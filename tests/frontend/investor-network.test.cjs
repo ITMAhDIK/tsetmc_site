@@ -38,6 +38,23 @@ test("capital tiers map to stable visual colors and labels", () => {
   assert.equal(Core.tierLabel("tier_2_medium"), "طبقه ۲");
 });
 
+test("filter options always expose all three tiers and labeled TSETMC groups and symbols", () => {
+  const options = Core.buildFilterOptions({
+    "1001": { cSecVal: "27", lSecVal: "فلزات اساسی", symbol: "فولاد" },
+    "1002": { cSecVal: "27", lSecVal: "فلزات اساسی", symbol: "فملی" },
+    "1003": { cSecVal: "34", lSecVal: "خودرو و ساخت قطعات", symbol: "خودرو" }
+  });
+  assert.deepEqual(options.tiers.map(item => item.value), [
+    "tier_1_large", "tier_2_medium", "tier_3_small"
+  ]);
+  assert.deepEqual(options.groups, [
+    { value: "34", label: "خودرو و ساخت قطعات" },
+    { value: "27", label: "فلزات اساسی" }
+  ].sort((a, b) => a.label.localeCompare(b.label, "fa")));
+  assert.ok(options.companies.some(item => item.value === "1001" && item.label === "فولاد"));
+  assert.ok(options.groups.every(item => !item.label.includes(item.value)));
+});
+
 test("node size is monotonic in visible capital and safe for missing values", () => {
   const values = [100, 1000, 10000];
   assert.ok(Core.nodeSize(100, values) < Core.nodeSize(1000, values));
