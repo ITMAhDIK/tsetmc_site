@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 
 import pytest
@@ -239,7 +240,7 @@ def test_rebuild_publishes_separate_overlap_edges_and_exact_company_date_evidenc
         assert conn.execute("SELECT COUNT(*) FROM equity_universe").fetchone()[0] == 7
     with sqlite3.connect(feature) as conn:
         assert conn.execute("SELECT COUNT(*) FROM position_observations").fetchone()[0] == len(_base_rows())
-        assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 3
+        assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 4
 
 
 def test_options_and_funds_are_not_included_and_corporate_action_windows_are_visible(tmp_path):
@@ -410,6 +411,8 @@ def test_source_fingerprint_mismatch_blocks_build_and_does_not_create_output(tmp
             "INSERT INTO equity_universe VALUES('NEW','NEW','TSE','ordinary_equity','eligible')"
         )
         conn.commit()
+    stat = source.stat()
+    os.utime(source, (stat.st_atime, stat.st_mtime + 5))
     docs = tmp_path / "docs"
     (docs / "data").mkdir(parents=True)
     (docs / "data" / "instrument_sectors.json").write_text(
