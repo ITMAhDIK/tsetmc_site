@@ -749,6 +749,9 @@ def rebuild_co_investment_database(
                 ),
                 "observed_persistence_weight": 0.30,
                 "chance_adjusted_overlap_surprise_weight": 0.15,
+                "chance_null_universe": (
+                    "distinct economic companies observed in the selected feature window"
+                ),
                 "sector_similarity_weight": 0.05,
                 "identity_confidence_multiplier": True,
                 "company_rarity": "normalized inverse frequency across canonical investors",
