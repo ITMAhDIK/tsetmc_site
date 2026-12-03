@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="tloomberg-network-api-base" content="">
+  <meta name="description" content="گراف تعاملی روابط سرمایه‌گذاران در Tloomberg">
+  <title>شبکه هوشمند سرمایه‌گذاران | Tloomberg</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+  <style>
+    :root{color-scheme:dark;--bg:#090e18;--panel:#111a29;--raised:#182438;--line:#2a3a53;--text:#eaf0fa;--muted:#91a1b9;--blue:#6095ff;--green:#20c997;--gold:#d6a84f;--red:#f47786}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,rgba(55,103,179,.15),transparent 36rem),var(--bg);color:var(--text);font:13px Vazirmatn,Tahoma,sans-serif}
+    button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+    .shell{max-width:1800px;margin:auto;padding:20px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+    .brand{display:flex;align-items:center;gap:12px}.brand-mark{width:42px;height:42px;border-radius:12px;background:linear-gradient(145deg,#244b85,#172943);display:grid;place-items:center;font-size:20px;font-weight:900;color:#a8c6ff}
+    .eyebrow{font-size:10px;color:#8da9d6;letter-spacing:.5px}h1{font-size:22px;margin:2px 0}.subtitle{color:var(--muted);font-size:12px;line-height:1.9;max-width:1000px;margin:0 0 14px}
+    .button{border:1px solid var(--line);border-radius:9px;background:var(--raised);color:var(--text);padding:9px 13px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+    .button.primary{background:#2457d6;border-color:#2457d6;color:#fff}.button:hover{border-color:var(--blue)}
+    .status{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:11px}
+    .dot{width:7px;height:7px;border-radius:50%;background:#7b8798}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px}.stat{padding:12px}.stat-label{font-size:10px;color:var(--muted)}.stat-value{font-size:18px;font-weight:800;margin-top:5px;font-variant-numeric:tabular-nums}
+    .workspace{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}.panel{padding:13px;min-width:0}.panel-title{font-size:13px;font-weight:800;margin:0 0 4px}.panel-hint{font-size:10px;color:var(--muted);line-height:1.8}
+    .filters{display:grid;grid-template-columns:repeat(6,minmax(115px,1fr));gap:8px;margin-top:12px}.field{min-width:0;display:grid;gap:4px}.field label{font-size:10px;color:var(--muted)}.field input,.field select{width:100%;min-width:0;background:#0b1320;border:1px solid var(--line);border-radius:8px;padding:9px;color:var(--text);height:38px}
+    .range-row{display:flex;align-items:center;gap:9px}.range-row input{height:auto;padding:0;accent-color:var(--blue)}.range-value{font-variant-numeric:tabular-nums;min-width:34px;text-align:center;color:#c5d6f5}
+    .checks{display:flex;align-items:center;gap:15px;flex-wrap:wrap;margin-top:11px}.check{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:11px}.check input{accent-color:var(--blue)}
+    .graph-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.graph-meta{font-size:10px;color:var(--muted)}#graph{height:min(72vh,820px);min-height:520px;width:100%;margin-top:10px;border:1px solid #253650;border-radius:10px;background:radial-gradient(circle at 50% 45%,#15243a,#0c1421 72%);overflow:hidden}
+    .legend{display:flex;gap:13px;flex-wrap:wrap;align-items:center;margin-top:10px;color:var(--muted);font-size:10px}.legend-item{display:inline-flex;align-items:center;gap:6px}.swatch{width:10px;height:10px;border-radius:50%;display:inline-block}.line-swatch{width:23px;height:0;border-top:3px solid #6c86ad;display:inline-block}
+    .detail{position:sticky;top:12px}.search{display:flex;gap:7px;margin:10px 0}.search input{flex:1;min-width:0;background:#0b1320;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--text)}
+    .suggestions{display:grid;gap:5px;max-height:210px;overflow:auto}.suggestion{width:100%;text-align:right;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--text)}.suggestion:hover{border-color:var(--blue)}
+    .profile{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.profile-name{font-size:16px;font-weight:800;overflow-wrap:anywhere}.profile-id{font:10px monospace;color:#9eb8e5;direction:ltr;text-align:right;margin-top:4px}
+    .profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:11px}.metric{background:var(--raised);border:1px solid #273851;border-radius:8px;padding:9px}.metric span{display:block;color:var(--muted);font-size:9px}.metric strong{display:block;margin-top:4px;font-size:12px;overflow-wrap:anywhere}
+    .connections{display:grid;gap:7px;margin-top:12px;max-height:440px;overflow:auto}.connection{background:#0d1624;border:1px solid var(--line);border-radius:9px;padding:9px}.connection-head{display:flex;justify-content:space-between;gap:8px;align-items:start}.connection button{border:0;background:none;color:#a8c6ff;padding:0;text-align:right;font-weight:700}.score{font-weight:900;font-variant-numeric:tabular-nums;direction:ltr}.meter{height:5px;background:#1e2b40;border-radius:99px;overflow:hidden;margin-top:7px}.meter i{height:100%;display:block;background:linear-gradient(90deg,#4f8df7,#20c997)}
+    .notice{border:1px solid #705b29;background:#302714;color:#e8d39b;border-radius:9px;padding:10px 12px;font-size:10px;line-height:1.9;margin-top:12px}.error{border:1px solid #813748;background:#321923;color:#ffb6c0;border-radius:9px;padding:10px;margin-top:10px;line-height:1.8}.empty{color:var(--muted);text-align:center;padding:24px 8px;line-height:1.9}
+    .foot{font-size:10px;color:var(--muted);line-height:1.9;margin:12px 2px}
+    @media(max-width:1150px){.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.workspace{grid-template-columns:minmax(0,1fr) 300px}}
+    @media(max-width:850px){.workspace{grid-template-columns:1fr}.detail{position:static}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.shell{padding:12px}#graph{height:62vh;min-height:420px}}
+    @media(max-width:480px){.filters{grid-template-columns:1fr 1fr}.stats{gap:6px}.stat{padding:9px}.stat-value{font-size:15px}#graph{min-height:360px}.shell{padding:9px}}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  </style>
+</head>
+<body>
+<main class="shell">
+  <header class="top">
+    <div class="brand"><div class="brand-mark">T</div><div><div class="eyebrow">TLOOMBERG · GRAPH INTELLIGENCE</div><h1>شبکه هوشمند سرمایه‌گذاران</h1></div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="status" id="api-status"><i class="dot"></i><span>در انتظار اتصال</span></span><a class="button" href="./index.html">بازگشت به داشبورد</a></div>
+  </header>
+  <p class="subtitle">کاوش تعاملی ارتباطات سرمایه‌گذاران بر پایه شواهد مالکیت. اندازه گره‌ها از ارزش مرجع سرمایه قابل مشاهده، رنگ از طبقه سرمایه و ضخامت یال از قدرت شواهد گرفته می‌شود. خوشه‌ها صرفاً اجزای متصل گراف هستند و به معنی رابطه اجتماعی یا هماهنگی نیستند.</p>
+
+  <section class="stats" aria-label="آمار شبکه">
+    <div class="stat"><div class="stat-label">گره‌های قابل نمایش</div><div class="stat-value" id="stat-nodes">—</div></div>
+    <div class="stat"><div class="stat-label">ارتباطات پس از فیلتر</div><div class="stat-value" id="stat-edges">—</div></div>
+    <div class="stat"><div class="stat-label">خوشه‌های قابل مشاهده</div><div class="stat-value" id="stat-communities">—</div></div>
+    <div class="stat"><div class="stat-label">زمان بارگذاری داده</div><div class="stat-value" id="stat-load">—</div></div>
+  </section>
+
+  <section class="panel" style="margin-bottom:12px">
+    <div class="graph-head"><div><h2 class="panel-title">فیلترهای شبکه</h2><div class="panel-hint">فیلترها روی داده گراف دریافت‌شده اعمال می‌شوند؛ برای شبکه‌های بزرگ ابتدا حداقل قدرت ارتباط را افزایش بده.</div></div><button class="button" id="reset-filters" type="button">پاک‌کردن فیلترها</button></div>
+    <div class="filters">
+      <div class="field"><label for="graph-type">نوع گراف</label><select id="graph-type"><option value="co_investment_overlap">هم‌سرمایه‌گذاری</option><option value="event_affinity">هم‌رفتاری رویدادها</option></select></div>
+      <div class="field"><label for="tier-filter">طبقه سرمایه</label><select id="tier-filter"><option value="">همه طبقات</option></select></div>
+      <div class="field"><label for="sector-filter">صنعت</label><select id="sector-filter"><option value="">همه صنایع</option></select></div>
+      <div class="field"><label for="company-filter">شرکت / نماد</label><select id="company-filter"><option value="">همه شرکت‌ها</option></select></div>
+      <div class="field"><label for="from-date">از تاریخ مشاهده</label><input id="from-date" type="date"></div>
+      <div class="field"><label for="to-date">تا تاریخ مشاهده</label><input id="to-date" type="date"></div>
+      <div class="field" style="grid-column:span 2"><label for="min-score">حداقل قدرت شواهد</label><div class="range-row"><input id="min-score" type="range" min="0" max="100" step="5" value="20"><output class="range-value" id="min-score-value">۲۰</output></div></div>
+      <div class="field"><label for="edge-limit">حداکثر یال دریافتی</label><select id="edge-limit"><option value="1000">۱٬۰۰۰</option><option value="3000" selected>۳٬۰۰۰</option><option value="5000">۵٬۰۰۰</option><option value="10000">۱۰٬۰۰۰</option><option value="20000">۲۰٬۰۰۰</option></select></div>
+    </div>
+    <div class="checks">
+      <label class="check"><input id="large-only" type="checkbox"> فقط سرمایه‌گذاران بزرگ (طبقه ۱)</label>
+      <label class="check"><input id="show-communities" type="checkbox" checked> نمایش مرز خوشه‌ها</label>
+      <button class="button primary" id="apply-filters" type="button">اعمال فیلترها</button>
+      <button class="button" id="reload-graph" type="button">بارگذاری مجدد</button>
+    </div>
+    <div id="error" class="error" hidden role="alert"></div>
+    <div id="data-warning" class="notice" hidden></div>
+  </section>
+
+  <section class="workspace">
+    <section class="panel">
+      <div class="graph-head"><div><h2 class="panel-title">نقشه روابط</h2><div class="panel-hint" id="graph-meta">در حال آماده‌سازی گراف…</div></div><span class="graph-meta" id="layout-meta">Cytoscape.js</span></div>
+      <div id="graph" role="application" aria-label="گراف تعاملی سرمایه‌گذاران"><div class="empty">در حال اتصال به سرویس Investor Network…</div></div>
+      <div class="legend">
+        <span class="legend-item"><i class="swatch" style="background:#20c997"></i>طبقه ۱</span>
+        <span class="legend-item"><i class="swatch" style="background:#4f8df7"></i>طبقه ۲</span>
+        <span class="legend-item"><i class="swatch" style="background:#d6a84f"></i>طبقه ۳</span>
+        <span class="legend-item"><i class="swatch" style="background:#7b8798"></i>نامشخص</span>
+        <span class="legend-item"><i class="line-swatch"></i>ضخامت متناسب با امتیاز شواهد</span>
+      </div>
+      <p class="foot">برای جابه‌جایی، گره‌ها را بکش؛ با چرخ ماوس بزرگ‌نمایی کن؛ روی گره کلیک کن تا مشخصات و همسایه‌ها نمایش داده شوند. برای گراف‌های بیش از ۴۵۰ گره، چیدمان سریع‌تر مبتنی بر مرکزیت استفاده می‌شود.</p>
+    </section>
+
+    <aside class="panel detail">
+      <h2 class="panel-title">جست‌وجو و جزئیات سرمایه‌گذار</h2>
+      <div class="panel-hint">نام یا شناسه پایدار را وارد کن؛ برای جست‌وجوی دقیق از قالب share_id:123 یا holder_id:123 استفاده کن.</div>
+      <div class="search"><input id="investor-search" type="search" placeholder="نام یا شناسه سرمایه‌گذار" autocomplete="off"><button class="button primary" id="search-investor" type="button">جستجو</button></div>
+      <div class="suggestions" id="suggestions" hidden></div>
+      <div class="profile" id="profile"><div class="empty">برای مشاهده جزئیات، یک گره را انتخاب کن.</div></div>
+      <div class="connections" id="connections"></div>
+    </aside>
+  </section>
+
+  <div class="notice">تفسیر داده: امتیاز یال، شاخص قدرت شواهد ثبت‌شده است و احتمال رابطه، دوستی، هماهنگی یا تبانی نیست. اندازه گره از فیلد ارزش مرجع طبقه‌بندی در داده موجود استفاده می‌کند؛ در نبود مقدار، گره با اندازه پایه نمایش داده می‌شود. داده‌های نامطمئن یا هویت‌های مبتنی بر نام به گره معتبر تبدیل نمی‌شوند.</div>
+  <p class="foot">Investor Network API · فقط خواندنی · نسخه‌های گراف از سرویس مستقل Phase 6 خوانده می‌شوند. این صفحه هیچ تغییری در Ownership، Portfolio، دیتابیس اصلی یا Sidecar ایجاد نمی‌کند.</p>
+</main>
+<script src="https://unpkg.com/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
+<script src="./investor-network-core.js"></script>
+<script src="./investor-network.js"></script>
+</body>
+</html>
