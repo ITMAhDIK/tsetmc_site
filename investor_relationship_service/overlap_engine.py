@@ -166,7 +166,6 @@ def build_co_investment_relationships(
     max_investors_per_company: int = 1500,
     max_candidate_pairs: int = 1_000_000,
     corporate_action_guard_days: int = 1,
-    company_universe_count: int | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """Build co-investment edges from exact same-date disclosed co-holdings.
 
@@ -402,9 +401,12 @@ def build_co_investment_relationships(
         common_sectors = sorted(sectors_a & sectors_b)
         sector_jaccard = _jaccard(sectors_a, sectors_b)
 
-        universe_count = company_universe_count or len(company_investors)
+        # Use the actually observed economic-company universe for this graph window.
+        # The full eligible exchange universe would inflate chance-lift when input
+        # history coverage is incomplete.
+        observed_universe_count = len(company_investors)
         expected_common = (
-            len(portfolio_a) * len(portfolio_b) / max(1, universe_count)
+            len(portfolio_a) * len(portfolio_b) / max(1, observed_universe_count)
         )
         chance_lift = (common_company_count + 0.5) / (expected_common + 0.5)
         surprise_strength = (
