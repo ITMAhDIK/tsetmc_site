@@ -336,7 +336,10 @@ def list_indices(
     rows = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
-        if status and (not latest or latest["quality_status"] != status):
+        if status == "not_calculated":
+            if latest is not None:
+                continue
+        elif status and (not latest or latest["quality_status"] != status):
             continue
         rows.append({
             "sector_code": definition["group_code"], "sector_name": None,
