@@ -23,6 +23,7 @@ def run_daily_calculation(
             "base_date": base_date, "base_value": base_value, "coverage": coverage,
             "rebalance_frequency": rebalance_frequency,
         }}
-    return run_backfill_groups(repository, jobs, max_workers=max_workers,
-                               batch_size=batch_size, writer_queue_size=writer_queue_size,
-                               resume=True)
+    results = run_backfill_groups(repository, jobs, max_workers=max_workers,
+                                  batch_size=batch_size, writer_queue_size=writer_queue_size,
+                                  resume=True)
+    return results if isinstance(group_code, dict) else results[group_code]

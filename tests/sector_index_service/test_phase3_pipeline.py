@@ -3,8 +3,14 @@ import pytest
 from sector_index_service.engine.index_calculator import CorporateActionCoverage, PriceObservation
 from sector_index_service.jobs.daily_calculation import run_incremental_calculation
 from sector_index_service.jobs.worker import BackfillGroupError, run_backfill_groups
-from sector_index_service.models.constituent import Constituent
+from sector_index_service.models.constituent import (
+    Constituent, MembershipConfidence, SectorIndexConstituent,
+)
+from sector_index_service.models.corporate_action import (
+    DataConfidence, EventStatus, SectorIndexEvent, SectorIndexEventType,
+)
 from sector_index_service.repositories.index_repository import IndexRepository
+from sector_index_service.services.management import SectorIndexManagementService
 
 
 def job(group="G1", *, final_close=110, coverage=True):
@@ -151,3 +157,60 @@ def test_1000_constituent_backfill_load_and_generation_switch(tmp_path):
         "sector_cap_price", "sector_equal_price"
     }
     assert repo.history("GLOAD:sector_cap_total_return") == []
+
+
+def test_phase1_phase2_management_and_phase3_publication_work_together(tmp_path):
+    management = SectorIndexManagementService(tmp_path / "management.sqlite")
+    for variant in (
+        "sector_cap_price", "sector_equal_price",
+        "sector_cap_total_return", "sector_equal_total_return",
+    ):
+        management.memberships.save_membership(SectorIndexConstituent(
+            f"G1:{variant}", "G1", "A", "2026-01-02", None, "1", "1",
+            "fixture://historical-membership", MembershipConfidence.SOURCE_CONFIRMED,
+        ))
+    dividend = SectorIndexEvent(
+        event_id="DIV-1", ins_code="A", event_type=SectorIndexEventType.CASH_DIVIDEND,
+        effective_date="2026-01-05", source_id="fixture-codal",
+        source_reference="fixture://dividend/DIV-1", status=EventStatus.VALIDATED,
+        confidence=DataConfidence.VERIFIED, ex_date="2026-01-05", cash_amount="5",
+    )
+    management.ingest_event(dividend)
+    constituents = management.constituents_for_index("G1:sector_cap_price")
+    normalized = management.actions_for_range("A", "2026-01-02", "2026-01-06")
+    assert len(constituents) == 1
+    assert len(normalized["actions"]) == 1
+    assert normalized["incomplete"] == [] and normalized["unsupported"] == []
+
+    observations = [
+        PriceObservation("2026-01-02", "A", 100, 1000, "G1"),
+        PriceObservation("2026-01-05", "A", 95, 1000, "G1"),
+        PriceObservation("2026-01-06", "A", 95, 1000, "G1"),
+    ]
+    coverage = CorporateActionCoverage(
+        "2026-01-02", "2026-01-06", True, True, "fixture://validated-dividend-coverage"
+    )
+    repo = IndexRepository(tmp_path / "published-indices.sqlite")
+    result = run_backfill_groups(repo, {"G1": {
+        "observations": observations, "constituents": constituents,
+        "actions": normalized["actions"], "coverage": coverage,
+        "base_date": "2026-01-02",
+    }})
+    series = result["G1"]["series"]
+    assert series["G1:sector_cap_price"][-1].value == pytest.approx(950)
+    assert series["G1:sector_cap_total_return"][-1].value == pytest.approx(1000)
+    assert len(repo.history("G1:sector_cap_price")) == 3
+    assert len(repo.history("G1:sector_cap_total_return")) == 3
+
+
+def test_daily_calculation_keeps_legacy_single_group_return_shape(tmp_path):
+    from sector_index_service.jobs.daily_calculation import run_daily_calculation
+
+    repo = IndexRepository(tmp_path / "indices.sqlite")
+    sample = job()
+    result = run_daily_calculation(
+        repo, "G1", sample["observations"], sample["constituents"],
+        base_date="2026-01-02",
+    )
+    assert result["status"] == "success"
+    assert "series" in result and "G1:sector_cap_price" in result["series"]
