@@ -25,3 +25,19 @@ def test_api_read_endpoints(tmp_path,monkeypatch):
  assert client.get("/healthz").status_code==200
  assert client.get("/api/v1/sector-indices").json()["indices"][0]["index_id"]==d.index_id
  assert client.get(f"/api/v1/sector-indices/{d.index_id}/history").json()["history"][0]["value"]==1000
+
+
+def test_readonly_repositories_do_not_initialize_or_write(tmp_path):
+ import pytest
+ path=str(tmp_path/"readonly.sqlite")
+ writer=IndexRepository(path)
+ definition=IndexDefinition("G1:sector_cap_price","G1",IndexVariant.SECTOR_CAP_PRICE)
+ writer.save_definition(definition)
+ reader=IndexRepository(path,initialize=False,readonly=True)
+ assert reader.definitions("G1")[0]["index_id"]==definition.index_id
+ with pytest.raises(PermissionError):reader.save_definition(definition)
+ const_writer=ConstituentRepository(path)
+ const_writer.save(Constituent("A","G1","2026-01-01"))
+ const_reader=ConstituentRepository(path,initialize=False,readonly=True)
+ assert len(const_reader.list("G1"))==1
+ with pytest.raises(PermissionError):const_reader.save(Constituent("B","G1","2026-01-01"))
