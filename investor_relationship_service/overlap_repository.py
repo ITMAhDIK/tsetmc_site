@@ -563,19 +563,6 @@ def rebuild_co_investment_database(
         instrument_universe = _load_instrument_universe(
             feature, family_memberships
         )
-        company_universe_keys = set()
-        for code in instrument_universe:
-            family_id = next(
-                (
-                    family for family, start, end in family_memberships.get(code, [])
-                    if (start is None or start <= date.today())
-                    and (end is None or end >= date.today())
-                ),
-                None,
-            )
-            company_universe_keys.add(
-                f"family:{family_id}" if family_id else f"instrument:{code}"
-            )
         latest_row = feature.execute(
             """
             SELECT MAX(as_of_date) AS latest
@@ -598,6 +585,20 @@ def rebuild_co_investment_database(
             raise CoInvestmentDataUnavailable(
                 "as_of_date cannot be later than the selected feature run's latest observation"
             )
+        company_universe_keys = set()
+        for code in instrument_universe:
+            family_id = next(
+                (
+                    family for family, start, end in family_memberships.get(code, [])
+                    if (start is None or start <= cutoff)
+                    and (end is None or end >= cutoff)
+                ),
+                None,
+            )
+            company_universe_keys.add(
+                f"family:{family_id}" if family_id else f"instrument:{code}"
+            )
+
         window_start = cutoff - timedelta(days=window_days - 1)
 
         corporate_actions, corporate_action_metadata = _load_corporate_action_dates(
