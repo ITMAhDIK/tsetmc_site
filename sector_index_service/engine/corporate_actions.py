@@ -1,22 +1,43 @@
+"""Verified corporate-action grouping and share-unit factors."""
 from collections import defaultdict
+from decimal import Decimal
 from ..models.corporate_action import CorporateActionType
 
+SUPPORTED_TYPES = {
+    CorporateActionType.SHARE_CHANGE,
+    CorporateActionType.STOCK_SPLIT,
+    CorporateActionType.STOCK_DIVIDEND,
+    CorporateActionType.CASH_DIVIDEND,
+}
+
+
+class UnsupportedCorporateAction(ValueError):
+    pass
+
+
 def actions_by_instrument_date(actions):
- result=defaultdict(list)
- for action in actions:
-  if not action.verified: raise ValueError(f"unverified corporate action: {action.action_id}")
-  result[(action.ins_code,action.effective_date)].append(action)
- return dict(result)
+    result = defaultdict(list)
+    seen = set()
+    for action in actions:
+        if action.action_id in seen:
+            raise ValueError(f"duplicate corporate action id: {action.action_id}")
+        seen.add(action.action_id)
+        if not action.verified:
+            raise ValueError(f"unverified corporate action: {action.action_id}")
+        if action.action_type not in SUPPORTED_TYPES:
+            raise UnsupportedCorporateAction(
+                f"unsupported corporate action {action.action_id}: {action.action_type}"
+            )
+        result[(action.ins_code, action.effective_date)].append(action)
+    return {
+        key: tuple(sorted(items, key=lambda item: item.action_id))
+        for key, items in result.items()
+    }
+
 
 def share_unit_ratio(actions):
- ratio=1.0
- for action in actions:
-  if action.action_type in {CorporateActionType.STOCK_SPLIT,CorporateActionType.STOCK_DIVIDEND}:
-   ratio*=action.share_ratio_new_over_old
- return ratio
-
-def action_factors(actions):
- ratio=share_unit_ratio(actions); dividend=0.0
- for action in actions:
-  if action.action_type==CorporateActionType.CASH_DIVIDEND: dividend+=action.cash_dividend_per_share
- return ratio,dividend
+    ratio = Decimal("1")
+    for action in actions:
+        if action.action_type in {CorporateActionType.STOCK_SPLIT, CorporateActionType.STOCK_DIVIDEND}:
+            ratio *= Decimal(str(action.share_ratio_new_over_old))
+    return ratio
