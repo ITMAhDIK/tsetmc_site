@@ -161,7 +161,9 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/sector_index_service/test_phase4_validation.py
-      - name: Probe official TSETMC index history routes (no paid API)
+      - name: Probe official TSETMC index history routes (non-blocking diagnostic)
+        continue-on-error: true
+        timeout-minutes: 1
         run: python tools/probe_tsetmc_official_index_sources.py output/tsetmc_official_index_probe.json
       - name: Generate read-only reports from all selected workbooks
         env:
