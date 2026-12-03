@@ -74,8 +74,8 @@ def test_equal_weights_drift_between_monthly_rebalances():
     rows = [
         obs("2026-01-30", "A", 100, 10), obs("2026-01-30", "B", 100, 10),
         obs("2026-01-31", "A", 200, 10), obs("2026-01-31", "B", 100, 10),
-        obs("2026-02-02", "A", 200, 10), obs("2026-02-02", "B", 100, 10),
-        obs("2026-02-03", "A", 200, 10), obs("2026-02-03", "B", 200, 10),
+        obs("2026-02-02", "A", 200, 10), obs("2026-02-02", "B", 200, 10),
+        obs("2026-02-03", "A", 200, 10), obs("2026-02-03", "B", 400, 10),
     ]
     result = calculate_price_indices("G1", rows, members("A", "B"), base_date="2026-01-30")
     series = result["G1:sector_equal_price"]
@@ -88,8 +88,8 @@ def test_quarterly_rebalance_frequency_is_configurable():
     rows = [
         obs("2026-01-30", "A", 100, 10), obs("2026-01-30", "B", 100, 10),
         obs("2026-01-31", "A", 200, 10), obs("2026-01-31", "B", 100, 10),
-        obs("2026-02-02", "A", 200, 10), obs("2026-02-02", "B", 200, 10),
-        obs("2026-02-03", "A", 200, 10), obs("2026-02-03", "B", 400, 10),
+        obs("2026-02-02", "A", 200, 10), obs("2026-02-02", "B", 100, 10),
+        obs("2026-02-03", "A", 200, 10), obs("2026-02-03", "B", 200, 10),
     ]
     monthly = calculate_price_indices(
         "G1", rows, members("A", "B"), base_date="2026-01-30",
