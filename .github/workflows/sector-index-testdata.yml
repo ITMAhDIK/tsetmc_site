@@ -176,7 +176,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sector-index-phase4-validation
-          path: |\n            reports/sector_index_validation/\n            output/tsetmc_official_index_probe.json
+          path: |
+            reports/sector_index_validation/
+            output/tsetmc_official_index_probe.json
           if-no-files-found: warn
 
   phase2-membership-events:
