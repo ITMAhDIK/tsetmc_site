@@ -78,7 +78,7 @@ def test_audit_profiles_both_stores_identity_prices_actions_and_aliases(tmp_path
     assert report["missing_required_tables"] == {"sidecar": [], "source": []}
     assert report["history"]["rows"] == 1
     assert report["latest"]["rows"] == 1
-    assert report["identity"]["link_status_counts"]["verified_same_source_row"] == 1
+    assert report["identity"]["status_counts"]["verified_same_source_row"] == 1
     assert report["prices"]["rows"] == 1
     assert report["corporate_actions"]["status"] == "found"
     assert report["data_gaps_and_reconciliation"]["tables"][0]["name"] == "data_gaps"
