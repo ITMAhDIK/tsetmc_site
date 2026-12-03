@@ -235,7 +235,7 @@ def test_rebuild_publishes_separate_overlap_edges_and_exact_company_date_evidenc
         assert conn.execute("SELECT COUNT(*) FROM equity_universe").fetchone()[0] == 7
     with sqlite3.connect(feature) as conn:
         assert conn.execute("SELECT COUNT(*) FROM position_observations").fetchone()[0] == len(_base_rows())
-        assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 4
+        assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 3
 
 
 def test_options_and_funds_are_not_included_and_corporate_action_windows_are_visible(tmp_path):
@@ -258,11 +258,15 @@ def test_options_and_funds_are_not_included_and_corporate_action_windows_are_vis
 
 
 def test_phase3_capital_tiers_are_attached_without_changing_edge_scores(tmp_path):
+    plain_dir = tmp_path / "plain"
+    tiered_dir = tmp_path / "tiered"
+    plain_dir.mkdir()
+    tiered_dir.mkdir()
     _, _, plain_output, plain_result = _build(
-        tmp_path, with_classification=False, output_name="plain.sqlite"
+        plain_dir, with_classification=False, output_name="plain.sqlite"
     )
     _, _, tiered_output, tiered_result = _build(
-        tmp_path, with_classification=True, output_name="tiered.sqlite"
+        tiered_dir, with_classification=True, output_name="tiered.sqlite"
     )
 
     with sqlite3.connect(plain_output) as conn:
@@ -281,7 +285,8 @@ def test_phase3_capital_tiers_are_attached_without_changing_edge_scores(tmp_path
         metadata = dict(conn.execute("SELECT key,value FROM metadata"))
         assert tiers == {"share_id:1": "tier_1_large", "share_id:2": "tier_3_small"}
         assert metadata["capital_classification_changes_relationship_score"] == "false"
-        assert metadata["capital_classification_join"]["capital_classification_run_id"] if isinstance(metadata["capital_classification_join"], dict) else True
+        classification_join = json.loads(metadata["capital_classification_join"])
+        assert classification_join["capital_classification_run_id"] == "phase3-run-1"
 
     assert plain_scores == tiered_scores
     assert plain_result["metrics"]["relationships"] == tiered_result["metrics"]["relationships"] == 1
@@ -418,22 +423,40 @@ def test_source_fingerprint_mismatch_blocks_build_and_does_not_create_output(tmp
 
 
 def test_candidate_pair_limit_refuses_to_replace_previous_graph(tmp_path):
-    source, feature, output, _ = _build(tmp_path)
-    before = output.read_bytes()
+    source = tmp_path / "source.sqlite"
+    feature = tmp_path / "features.sqlite"
+    output = tmp_path / "overlap.sqlite"
+    rows = [
+        (investor, instrument, observed, "S1")
+        for investor in ("share_id:1", "share_id:2", "share_id:3")
+        for instrument in ("A", "B")
+        for observed in ("2026-01-01", "2026-01-05")
+    ]
+    _make_source(source)
+    _make_feature_store(feature, source, rows)
+    docs = tmp_path / "docs"
+    (docs / "data").mkdir(parents=True)
+    (docs / "data" / "instrument_sectors.json").write_text(
+        '{"instruments":{}}', encoding="utf-8"
+    )
+    family_path = docs / "data" / "instrument_families.json"
+    family_path.write_text('{"schema_version":1,"families":{}}', encoding="utf-8")
+    output.write_bytes(b"previous graph snapshot")
+
     with pytest.raises(RuntimeError, match="refusing to publish"):
         rebuild_co_investment_database(
             feature_store_path=str(feature),
             source_db_path=str(source),
             output_db_path=str(output),
-            site_dir=str(tmp_path / "docs"),
-            family_registry_path=str(tmp_path / "docs" / "data" / "instrument_families.json"),
+            site_dir=str(docs),
+            family_registry_path=str(family_path),
             as_of_date="2026-01-05",
             window_days=20,
             min_common_companies=1,
             min_shared_dates=1,
-            max_candidate_pairs=0,
+            max_candidate_pairs=1,
         )
-    assert output.read_bytes() == before
+    assert output.read_bytes() == b"previous graph snapshot"
 
 
 def test_output_path_must_not_overwrite_any_input_database(tmp_path):
