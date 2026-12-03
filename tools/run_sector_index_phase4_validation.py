@@ -38,7 +38,7 @@ def build_reports(
     industry_names = {}
     sector_counts = Counter()
     for code, record in audit["classification"].get("instruments", {}).items():
-        record["market_group_code"] = record.get("group_code", "")
+        record["market_group_code"] = record.get("market_group_code") or record.get("group_code", "")
         official = industry_instruments.get(code, {})
         sector_code = str(official.get("sector_code") or "").strip()
         record["group_code"] = sector_code
@@ -50,7 +50,7 @@ def build_reports(
     audit["classification"]["group_count"] = len(sector_counts)
     for aligned in audit["price_and_shares"]["price_share_alignment"]:
         official = industry_instruments.get(aligned["ins_code"], {})
-        aligned["market_group_code"] = aligned.get("group_code", "")
+        aligned["market_group_code"] = aligned.get("market_group_code") or aligned.get("group_code", "")
         aligned["group_code"] = str(official.get("sector_code") or "").strip()
     if any(not row["group_code"] for row in audit["price_and_shares"]["price_share_alignment"]):
         raise SystemExit("A selected workbook is missing official cSecVal industry classification")
