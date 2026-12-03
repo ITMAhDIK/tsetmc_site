@@ -472,3 +472,32 @@ def test_output_path_must_not_overwrite_any_input_database(tmp_path):
             output_db_path=str(source),
             site_dir=str(tmp_path / "docs"),
         )
+
+
+
+def test_phase3_classification_from_different_feature_run_is_rejected(tmp_path):
+    source, feature, _, _ = _build(tmp_path, with_classification=False)
+    classification = tmp_path / "classification-mismatched.sqlite"
+    _make_classification(classification, source)
+    with sqlite3.connect(classification) as conn:
+        conn.execute(
+            "UPDATE classification_runs SET feature_run_id='some-other-feature-run'"
+        )
+        conn.commit()
+
+    output = tmp_path / "mismatched-classification-output.sqlite"
+    with pytest.raises(
+        CoInvestmentDataUnavailable,
+        match="different Phase 2 feature run",
+    ):
+        rebuild_co_investment_database(
+            feature_store_path=str(feature),
+            source_db_path=str(source),
+            output_db_path=str(output),
+            site_dir=str(tmp_path / "docs"),
+            family_registry_path=str(tmp_path / "docs" / "data" / "instrument_families.json"),
+            classification_store_path=str(classification),
+            as_of_date="2026-01-05",
+            window_days=20,
+        )
+    assert not output.exists()
