@@ -41,12 +41,17 @@ def probe(name: str, url: str) -> dict:
             try:
                 payload = json.loads(decoded)
                 item["json_keys"] = list(payload) if isinstance(payload, dict) else []
-                for key in ("indexB2", "indexB1", "data", "result"):
+                for key in ("indexB2", "indexB1", "instrumentIdentity", "instrumentInfo", "data", "result"):
                     value = payload.get(key) if isinstance(payload, dict) else None
                     if isinstance(value, list):
                         item["row_count"] = len(value)
                         item["records"] = value[:500] if name == "cdn_all_index_catalogue" else value[:2]
                         item["sample"] = json.dumps(value[:2], ensure_ascii=False)[:1200]
+                        break
+                    if isinstance(value, dict):
+                        item["row_count"] = 1
+                        item["records"] = [value]
+                        item["sample"] = json.dumps(value, ensure_ascii=False)[:1600]
                         break
                 else:
                     if isinstance(payload, list):
@@ -81,6 +86,17 @@ def main() -> int:
             f"https://cdn.tsetmc.com/api/Index/GetIndexB2History/{code}",
         ))
 
+    identity_codes = {
+        "abadana_sample": "47865386295478927",
+        "foolad_melli_sample": "35425587644337450",
+        "bank_dey_sample": "44818950263583523",
+    }
+    for label, code in identity_codes.items():
+        results.append(probe(
+            f"cdn_instrument_identity_{label}",
+            f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{code}",
+        ))
+
     catalogue_records = catalogue.get("records", [])
     catalogue_index_summary = [
         {
@@ -109,6 +125,11 @@ def main() -> int:
             for row in results
             if row.get("has_observations") and row["name"].startswith("cdn_index_history_")
         ],
+        "instrument_identity_samples": [
+            {"name": row["name"], "http_status": row["http_status"], "row_count": row["row_count"], "sample": row["sample"]}
+            for row in results
+            if row["name"].startswith("cdn_instrument_identity_")
+        ],
     }
     output = Path(sys.argv[1] if len(sys.argv) > 1 else "output/tsetmc_official_index_probe.json")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +142,7 @@ def main() -> int:
         "catalogue_count": len(catalogue_index_summary),
         "catalogue_index_summary": catalogue_index_summary,
         "official_history_samples": report["official_history_samples"],
+        "instrument_identity_samples": report["instrument_identity_samples"],
         "failed_routes": [{"name": x["name"], "status": x["http_status"], "error": x["error"]}
                           for x in results if not x.get("has_observations")],
     }, ensure_ascii=False, indent=2))
