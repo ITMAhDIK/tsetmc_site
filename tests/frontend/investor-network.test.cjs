@@ -125,10 +125,19 @@ test("interactive page is wired to the independent Phase 6 API and controls", ()
   const root = path.resolve(__dirname, "../..");
   const html = fs.readFileSync(path.join(root, "docs/investor-network.html"), "utf8");
   const app = fs.readFileSync(path.join(root, "docs/investor-network.js"), "utf8");
+  const dashboard = fs.readFileSync(path.join(root, "docs/index.html"), "utf8");
   assert.match(html, /cytoscape@3\.30\.4/);
   assert.match(html, /investor-network-core\.js/);
   assert.match(html, /investor-network\.js/);
   assert.match(html, /tloomberg-network-api-base/);
+  assert.match(html, /<label for="sector-filter">گروه<\/label>/);
+  assert.match(html, /tloomberg:embedded-height/);
+  assert.match(dashboard, /investor-relationships\.html\?embedded=1/);
+  assert.match(dashboard, /investor-network\.html\?embedded=1/);
+  assert.match(dashboard, /id: 'investor-relationships'/);
+  assert.match(dashboard, /id: 'investor-network'/);
+  assert.doesNotMatch(dashboard, /<a href="\.\/investor-(relationships|network)\.html"/);
+
   for (const control of ["graph-type", "tier-filter", "sector-filter", "company-filter",
     "from-date", "to-date", "min-score", "large-only", "show-communities"]) {
     assert.match(html, new RegExp('id="' + control + '"'));
