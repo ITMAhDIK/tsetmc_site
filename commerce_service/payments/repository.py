@@ -77,11 +77,18 @@ def create_payment_attempt(conn, *, order_id: UUID, provider: str):
                 raise ValueError("order has expired")
             cur.execute(
                 """SELECT id FROM payment_attempts
-                   WHERE order_id=%s AND status IN ('initiated','pending')
+                   WHERE order_id=%s
+                     AND (
+                         status IN ('initiated','pending','verified')
+                         OR (
+                             status='failed'
+                             AND COALESCE(failure_code,'') <> 'PaymentNotConfigured'
+                         )
+                     )
                    LIMIT 1 FOR UPDATE""", (order_id,)
             )
             if cur.fetchone():
-                raise ValueError("an active checkout already exists for this order")
+                raise ValueError("a prior payment attempt has an unresolved provider outcome")
             cur.execute(
                 """INSERT INTO payment_attempts(order_id,provider,amount_toman,currency,status)
                    VALUES (%s,%s,%s,'toman','initiated')
@@ -311,12 +318,21 @@ def pay_order_with_wallet(conn, *, order_id: UUID, user_id: UUID, idempotency_ke
             if order["expires_at"] and order["expires_at"] <= datetime.now(timezone.utc):
                 raise ValueError("order has expired")
 
-            # Even a failed initiation can have an unknown provider outcome
-            # (for example, a network timeout after the provider accepted it).
-            # Do not switch payment methods until that attempt is reconciled.
+            # An ordinary failure may have an unknown provider outcome (for
+            # example, a timeout after the gateway accepted the request), so
+            # keep wallet payment blocked until reconciliation. PaymentNotConfigured
+            # is different: the adapter failed closed before any provider request
+            # could be sent, so this failed attempt is safe to bypass.
             cur.execute(
                 """SELECT id FROM payment_attempts
                    WHERE order_id=%s
+                     AND (
+                         status IN ('initiated','pending','verified')
+                         OR (
+                             status='failed'
+                             AND COALESCE(failure_code,'') <> 'PaymentNotConfigured'
+                         )
+                     )
                    LIMIT 1 FOR UPDATE""",
                 (order_id,),
             )

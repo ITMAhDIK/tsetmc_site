@@ -116,18 +116,27 @@ def project_identity_user(conn, principal: dict) -> dict:
             )
             cur.execute("INSERT INTO user_preferences(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
             cur.execute("INSERT INTO wallet_accounts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-            roles = [str(role) for role in principal.get("roles", [])]
-            cur.execute(
-                """DELETE FROM user_roles ur USING roles r
-                   WHERE ur.role_id=r.id AND ur.user_id=%s AND NOT (r.code = ANY(%s::text[]))""",
-                (user_id, roles),
-            )
-            for role in roles:
+            # Some Identity mutations (for example, profile updates) return
+            # only the changed user document, not a complete authorization
+            # principal. In that case roles are intentionally absent and the
+            # existing local role projection must be preserved. Only reconcile
+            # roles when Identity explicitly supplies the authoritative list.
+            raw_roles = principal.get("roles")
+            if raw_roles is not None and not isinstance(raw_roles, list):
+                raise IdentityUnavailable("Identity returned an invalid role projection")
+            if isinstance(raw_roles, list):
+                roles = [str(role) for role in raw_roles]
                 cur.execute(
-                    """INSERT INTO user_roles(user_id,role_id)
-                       SELECT %s,id FROM roles WHERE code=%s ON CONFLICT DO NOTHING""",
-                    (user_id, role),
+                    """DELETE FROM user_roles ur USING roles r
+                       WHERE ur.role_id=r.id AND ur.user_id=%s AND NOT (r.code = ANY(%s::text[]))""",
+                    (user_id, roles),
                 )
+                for role in roles:
+                    cur.execute(
+                        """INSERT INTO user_roles(user_id,role_id)
+                           SELECT %s,id FROM roles WHERE code=%s ON CONFLICT DO NOTHING""",
+                        (user_id, role),
+                    )
     # Preserve the legacy flat principal contract while keeping the nested
     # Identity document available to account-projection and audit consumers.
     for key, value in normalized_user.items():
