@@ -218,7 +218,7 @@ def run_synthetic_validation(*, seed: int = 20261203, repetitions: int = 20) -> 
         "validation_id": "phase5_synthetic_co_investment_v1",
         "seed": seed,
         "repetitions": repetitions,
-        "truth_definition": "Six predeclared investor pairs share two distinct companies on four exact dates; remaining investors are negative controls with disjoint portfolios.",
+        "truth_definition": "Six predeclared investor pairs share two distinct companies on four exact dates; remaining investors are negative controls drawing random portfolios from a shared company pool, allowing accidental overlaps.",
         "aggregate": {
             "mean_precision": mean(("baseline", "precision")),
             "mean_recall": mean(("baseline", "recall")),
