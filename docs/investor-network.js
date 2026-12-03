@@ -61,6 +61,8 @@
     const unavailable = graph.graph_type === "event_affinity";
     $("sector-filter").disabled = unavailable;
     $("company-filter").disabled = unavailable;
+    $("tier-filter").disabled = unavailable;
+    $("large-only").disabled = unavailable;
     if (unavailable) {
       $("sector-filter").value = "";
       $("company-filter").value = "";
@@ -81,6 +83,7 @@
   }
 
   function initCy() {
+    $("graph").replaceChildren();
     if (typeof window.cytoscape !== "function") {
       $("graph").innerHTML = '<div class="empty">کتابخانه Cytoscape.js بارگذاری نشد. اتصال CDN را بررسی کن.</div>';
       throw new Error("Cytoscape.js is unavailable");
@@ -256,7 +259,6 @@
 
   function selectInvestor(key) {
     state.selected = key;
-    renderGraph(key);
     loadInvestor(key);
   }
 
