@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS constituent_weight_history(
 CREATE TABLE IF NOT EXISTS index_data_quality(
  index_id TEXT NOT NULL, date TEXT NOT NULL, expected_constituents INTEGER,
  observed_constituents INTEGER NOT NULL, coverage_ratio REAL,
- missing_observations INTEGER NOT NULL DEFAULT 0, quality_status TEXT NOT NULL,
+ missing_observations INTEGER, quality_status TEXT NOT NULL,
  calculated_at TEXT, PRIMARY KEY(index_id,date)
 );
 """

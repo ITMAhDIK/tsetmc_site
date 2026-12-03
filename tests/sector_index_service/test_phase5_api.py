@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import pytest
 
 import sector_index_service.api as api
 from sector_index_service.models.constituent import MembershipConfidence, SectorIndexConstituent
