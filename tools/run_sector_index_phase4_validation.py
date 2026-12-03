@@ -304,21 +304,41 @@ def build_reports(
          "affected_scope": "all index variants on halted instruments", "resolution": "Add verified trading-state/suspension intervals and an explicit carry-forward/resumption policy; retain stale-price exposure diagnostics."},
     ]
 
+    benchmark_comparisons = _compare_official_industry_members(industry_data)
+    cap_compared_groups = sum(row.get("cap_weight_status") == "compared" for row in benchmark_comparisons)
+    equal_compared_groups = sum(row.get("equal_weight_status") == "compared" for row in benchmark_comparisons)
     official_reference_observations = sum(
         int(item.get("observation_count", 0))
         for item in official_histories.values()
     )
+    benchmark_status = (
+        "diagnostic_comparison_available"
+        if cap_compared_groups or equal_compared_groups
+        else "reference_data_collected_not_compared"
+        if official_reference_observations
+        else "not_compared"
+    )
     benchmark = {
-        "status": "reference_data_collected_not_compared" if official_reference_observations else "not_compared",
+        "status": benchmark_status,
         "official_reference_observations": official_reference_observations,
-        "source_dataset_status": "official_tsetmc_published_index_history_and_current_industry_identity",
-        "phase4_implementation_gate": "blocked_pending_official_comparison",
-        "reason": "Official TSETMC index catalogue, index histories and cSecVal/lSecVal identities are now fetched from the CDN. A calculated series is not yet compared because the pinned 147-workbook sample is not the full universe and does not provide effective-dated membership, certified daily close/share history or aligned official divisor methodology.",
+        "source_dataset_status": "official_tsetmc_index_membership_member_history_and_index_history",
+        "phase4_implementation_gate": "blocked_pending_methodology_alignment",
+        "reason": "Official TSETMC industry index membership, 30-day member price histories and published index levels are collected through ClosingPrice/GetIndexCompany. Independent equal-weight and, where share counts are present, market-cap-weighted chain-linked diagnostics are calculated. This is not yet a certification because historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment must be aligned with the exchange methodology.",
         "benchmark_targets": [
+            {"key": "industry", "name": "Official TSETMC industry indices", "index_count": len(official_catalogue)},
             {"key": "tedpix", "name": "TSETMC main market index", "index_code": "32097828799138957"},
             {"key": "equal_weight", "name": "TSETMC equal-weight market index", "index_code": "67130298613737946"},
-            {"key": "industry", "name": "Official TSETMC industry indices mapped by cSecVal", "index_count": len(official_catalogue)}
         ],
+        "comparison_counts": {
+            "official_industry_groups": len(official_catalogue),
+            "groups_with_equal_weight_diagnostic": equal_compared_groups,
+            "groups_with_cap_weight_diagnostic": cap_compared_groups,
+            "groups_with_any_comparison": sum(
+                row.get("comparison_status") != "insufficient_data"
+                for row in benchmark_comparisons
+            ),
+        },
+        "industry_index_comparisons": benchmark_comparisons,
         "official_market_index_histories": industry_data.get("official_market_index_histories", {}),
         "official_industry_index_history_status": {
             code: {
@@ -327,16 +347,18 @@ def build_reports(
                 "observation_count": row.get("observation_count", 0),
                 "first_date": row.get("first_date"),
                 "last_date": row.get("last_date"),
+                "member_count": row.get("member_count", 0),
+                "member_history_count": row.get("member_history_count", 0),
             }
             for code, row in official_histories.items()
         },
         "supported_official_reference_routes": [
-            {"source": "TSETMC CDN Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1", "use": "Live-tested in GitHub Actions; returned 58 official index catalogue records including industry index identifiers."},
-            {"source": "TSETMC CDN Index History API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB2History/{index_code}", "use": "Live-tested; returned 4,341 TEDPIX observations and 3,062 equal-weight observations, plus official industry index histories."},
-            {"source": "TSETMC CDN Instrument Identity API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{ins_code}", "use": "Live-tested; sector.cSecVal/lSecVal is the industry code/name, while cgrValCot is the market group code."}
+            {"source": "TSETMC CDN Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1", "use": "Official index catalogue and industry index identifiers."},
+            {"source": "TSETMC CDN Index Membership API", "endpoint": "https://cdn.tsetmc.com/api/ClosingPrice/GetIndexCompany/{index_code}", "use": "Official current indexCompany membership, relatedCompanyThirtyDayHistory member prices and indexHistory published index levels."},
+            {"source": "TSETMC CDN Instrument Identity API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{ins_code}", "use": "Official sector.cSecVal/lSecVal industry classification; cgrValCot is a market group code."},
         ],
         "methodology_gate": "not_passed",
-        "required_alignment": ["index type", "base date/value", "price vs total return", "universe", "historical membership", "share counts", "free-float", "divisor", "corporate actions", "trading calendar"],
+        "required_alignment": ["historical membership", "official share/free-float weights", "divisor adjustments", "corporate actions", "price adjustment basis", "trading calendar", "suspension treatment"],
     }
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -345,18 +367,16 @@ def build_reports(
     write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "trading_state_support", "severity"])
     write_csv(output_dir / "historical_continuity.csv", continuity_rows, ["group_code", "ins_code", "symbol", "aligned_observation_count", "first_aligned_date", "last_aligned_date", "expected_trading_sessions", "missing_trading_sessions", "completeness_pct", "status", "note"])
     write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "dataset_global_verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
-    write_csv(output_dir / "benchmark_comparison.csv", [{
-        "benchmark_name": "TSETMC official market/equal-weight/industry references",
-        "comparison_status": benchmark["status"],
-        "official_reference_observations": benchmark["official_reference_observations"],
-        "matching_sessions": "",
-        "daily_return_mae": "",
-        "daily_return_rmse": "",
-        "daily_return_correlation": "",
-        "maximum_absolute_daily_return_difference": "",
-        "maximum_absolute_cumulative_return_divergence": "",
-        "reason": benchmark["reason"],
-    }], ["benchmark_name", "comparison_status", "official_reference_observations", "matching_sessions", "daily_return_mae", "daily_return_rmse", "daily_return_correlation", "maximum_absolute_daily_return_difference", "maximum_absolute_cumulative_return_divergence", "reason"])
+    benchmark_fields = [
+        "group_code", "official_index_code", "official_index_members", "member_history_rows",
+        "official_index_history_rows", "equal_weight_status", "equal_weight_matching_sessions",
+        "equal_weight_daily_return_correlation", "equal_weight_daily_return_mae",
+        "equal_weight_max_cumulative_divergence", "cap_weight_status", "cap_weighting_basis",
+        "cap_weight_matching_sessions", "cap_weight_daily_return_correlation",
+        "cap_weight_daily_return_mae", "cap_weight_max_cumulative_divergence",
+        "comparison_status", "reason",
+    ]
+    write_csv(output_dir / "benchmark_comparison.csv", benchmark_comparisons, benchmark_fields)
     write_csv(output_dir / "anomaly_register.csv", anomalies, ["anomaly_id", "classification", "severity", "evidence", "affected_scope", "resolution"])
     (output_dir / "benchmark_metrics.json").write_text(json.dumps(benchmark, ensure_ascii=False, indent=2), encoding="utf-8")
     (output_dir / "reproducibility_report.json").write_text(json.dumps({
@@ -378,7 +398,7 @@ def build_reports(
         "- Phase 4 implementation gate: **BLOCKED** pending independent comparison against official TSETMC index levels",
         "- Industry classification: **official cSecVal/lSecVal** fetched from TSETMC; cgrValCot retained separately as market-group metadata",
         "- Source data: **official TSETMC-published instrument records**, selected sample (not the full exchange universe)",
-        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['official_reference_observations']} official industry-index observations collected; calculated-series comparison is still pending)",
+        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} equal-weight and {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} cap-weight diagnostics computed across official industry indices)",
         "- Price-series status: **incomplete** for all groups (selected workbook sample is not the full universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
         "- Suspension-state status: **incomplete** (PriceObservation has no explicit trading_state/suspension field)",
@@ -391,14 +411,13 @@ def build_reports(
         f"- Selected workbooks outside eligible classification: {len(reconciliation['selected_workbooks_not_in_eligible_classification'])}",
         "",
         "## Interpretation", "",
-        "The selected source workbooks are official TSETMC-published instrument records. Industry codes are resolved from the official cSecVal/lSecVal identity endpoint, and official industry index histories are collected from the TSETMC CDN. This run still does not certify exchange-wide calculated index levels: the selected sample is not the complete universe, and historical membership, official-close/share alignment and divisor methodology remain unresolved. No missing observations are fabricated or imputed.",
+        "The selected source workbooks are official TSETMC-published instrument records. Official industry index membership, 30-day constituent price histories and published index levels are collected from TSETMC. Independent equal-weight and available market-cap-weighted diagnostics are calculated against those official levels. The Phase 4 gate remains blocked until historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment are methodologically aligned. No missing observations are fabricated or imputed.",
         "",
         "## Required next inputs", "",
-        "1. Official TSETMC daily index CSVs (index identifier, retrieval timestamp, date, close value).",
-        "2. Matching official index methodology and constituent universe/history.",
-        "3. Verified daily closing prices and effective-dated shares/membership for the exact comparison universe.",
-        "4. Verified corporate-action and cash-dividend ledger for total-return validation.",
-        "5. Effective-dated TSETMC trading-state/suspension intervals and official halt/resumption treatment.",
+        "1. Official index weighting/free-float fields and divisor adjustment rules for each industry index.",
+        "2. Effective-dated index membership and historical share counts for the comparison window.",
+        "3. Verified corporate-action adjustment factors and cash-dividend ledger for total-return validation.",
+        "4. Effective-dated trading-state/suspension intervals and official halt/resumption treatment.",
     ]
     (output_dir / "validation_summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
     return {"audit": audit, "benchmark": benchmark, "group_count": len(group_rows), "report_dir": str(output_dir)}
