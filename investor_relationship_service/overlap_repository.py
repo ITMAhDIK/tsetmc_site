@@ -2,19 +2,14 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import sqlite3
 import tempfile
-from collections import Counter
 from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
-from .overlap_engine import (
-    TRUSTED_IDENTITY_STATUSES,
-    build_co_investment_relationships,
-)
+from .overlap_engine import build_co_investment_relationships
 
 
 class CoInvestmentDataUnavailable(RuntimeError):
@@ -535,6 +530,10 @@ def rebuild_co_investment_database(
         raise CoInvestmentDataUnavailable(
             "co-investment output must be separate from every input database"
         )
+    if classification_path and classification_path in {feature_path, source_path}:
+        raise CoInvestmentDataUnavailable(
+            "capital-classification input must be separate from Source and Feature Store"
+        )
     if window_days < 1:
         raise ValueError("window_days must be positive")
 
@@ -564,6 +563,19 @@ def rebuild_co_investment_database(
         instrument_universe = _load_instrument_universe(
             feature, family_memberships
         )
+        company_universe_keys = set()
+        for code in instrument_universe:
+            family_id = next(
+                (
+                    family for family, start, end in family_memberships.get(code, [])
+                    if (start is None or start <= date.today())
+                    and (end is None or end >= date.today())
+                ),
+                None,
+            )
+            company_universe_keys.add(
+                f"family:{family_id}" if family_id else f"instrument:{code}"
+            )
         latest_row = feature.execute(
             """
             SELECT MAX(as_of_date) AS latest
@@ -658,6 +670,7 @@ def rebuild_co_investment_database(
             max_investors_per_company=max_investors_per_company,
             max_candidate_pairs=max_candidate_pairs,
             corporate_action_guard_days=corporate_action_guard_days,
+            company_universe_count=len(company_universe_keys),
         )
         investor_keys = set(nodes)
         display_names = _load_display_names(feature, investor_keys)
