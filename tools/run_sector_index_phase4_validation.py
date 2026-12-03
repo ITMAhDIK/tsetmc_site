@@ -29,7 +29,6 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
     matched_by_group = Counter()
     aligned_by_group = defaultdict(list)
     workbook_by_code = {row["ins_code"]: row for row in audit["instrument_workbooks"] if row.get("ins_code")}
-    classified = audit["classification"].get("instruments", {})  # intentionally absent from compact audit
     # Reconstruct selected-to-group mapping from the audited instrument records.
     for code, workbook in workbook_by_code.items():
         group = None

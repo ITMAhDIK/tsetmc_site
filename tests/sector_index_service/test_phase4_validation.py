@@ -18,12 +18,14 @@ def test_independent_market_cap_and_equal_weight_reference_returns():
     assert independent_equal_weight_return(returns) == pytest.approx(0.05)
 
 
-def test_small_company_has_larger_equal_weight_effect():
-    large_move = {"large": 0.01, "small": 0.0}
-    small_move = {"large": 0.0, "small": 0.10}
+def test_small_company_has_larger_equal_weight_effect_than_cap_weight_effect():
+    small_company_move = {"large": 0.0, "small": 0.10}
+    large_company_move = {"large": 0.10, "small": 0.0}
     cap_values = {"large": 900.0, "small": 100.0}
-    assert independent_equal_weight_return(small_move) > independent_equal_weight_return(large_move)
-    assert independent_weighted_return(large_move, cap_values) > independent_weighted_return(small_move, cap_values)
+    assert independent_equal_weight_return(small_company_move) == pytest.approx(0.05)
+    assert independent_weighted_return(small_company_move, cap_values) == pytest.approx(0.01)
+    assert independent_equal_weight_return(large_company_move) == pytest.approx(0.05)
+    assert independent_weighted_return(large_company_move, cap_values) == pytest.approx(0.09)
 
 
 def test_all_constituents_same_return_produces_same_weighted_return():
