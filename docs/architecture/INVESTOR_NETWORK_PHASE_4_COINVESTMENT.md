@@ -133,7 +133,9 @@ Tables:
 - metadata: selected source/feature/model versions, scope, window, thresholds, score semantics and coverage diagnostics;
 - investor_nodes: canonical identity, observed portfolio coverage, sector evidence and optional Phase 3 tier;
 - co_investment_edges: pair metrics, score, confidence, chance adjustment and overlap history;
-- co_investment_evidence: per-economic-company shared dates, codes, sectors, prevalence and rarity weight.
+- co_investment_evidence: per-economic-company shared dates, instrument codes, sectors, prevalence, rarity weight, and a per-date evidence ledger containing each side's identity status/confidence plus original source scheme, source shareholder ID and source row ID where available.
+
+The evidence ledger is built from the Phase 2 position observations. It preserves raw observation references without using names to establish identity.
 
 Read-only API endpoints:
 
