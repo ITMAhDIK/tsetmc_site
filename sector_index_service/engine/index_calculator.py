@@ -7,7 +7,7 @@ from .equal_weight import weighted_return
 from .total_return import constituent_return
 from .constituent_manager import active_constituents,monthly_rebalance_due
 from .divisor_adjustment import adjust_divisor
-from .corporate_actions import actions_by_instrument_date
+from .corporate_actions import actions_by_instrument_date,share_unit_ratio
 
 class IndexCalculationError(ValueError): pass
 @dataclass(frozen=True)
@@ -23,8 +23,8 @@ def calculate_sector_indices(group_code,observations,constituents,actions=(),*,b
 
  Active constituent prices and dated shares must be present for each observed
  session. Missing values are never forward-filled. The cap-price series is
- aggregate market value divided by a divisor adjusted for membership/share
- changes. Equal weights are reset after the first observed close each month.
+ aggregate market value divided by a divisor adjusted for membership and
+ non-split share changes. Equal weights reset after each month's first close.
  """
  if base_value<=0: raise ValueError("base_value must be positive")
  by_day=defaultdict(dict)
@@ -53,7 +53,10 @@ def calculate_sector_indices(group_code,observations,constituents,actions=(),*,b
   for code in prev_members:
    today=daily.get(code)
    if today is None: raise IndexCalculationError(f"previous constituent {code} lacks effective-date price on {day}")
-   pre_event+=today.close*prev_obs[code].shares_outstanding
+   # A split/stock dividend changes units, not economic market value. Convert
+   # today's price back to old-share units before computing the divisor step.
+   ratio=share_unit_ratio(action_map.get((code,day),()))
+   pre_event+=today.close*prev_obs[code].shares_outstanding*ratio
   divisor=adjust_divisor(divisor,pre_event,aggregate)
   cap_price=aggregate/divisor
   cap_price_return=cap_price/output[IndexVariant.SECTOR_CAP_PRICE][-1].value-1.0
