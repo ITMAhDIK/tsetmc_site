@@ -408,6 +408,7 @@ def _overlap_evidence(row):
         "instrument_codes": _json_value(row["instrument_codes_json"], []),
         "sector_codes": _json_value(row["sector_codes_json"], []),
         "shared_dates": _json_value(row["shared_dates_json"], []),
+        "shared_observations": _json_value(row["shared_observations_json"], []),
         "shared_date_count": int(row["shared_date_count"]),
         "first_shared_date": row["first_shared_date"],
         "last_shared_date": row["last_shared_date"],
