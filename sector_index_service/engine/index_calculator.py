@@ -88,12 +88,13 @@ def _index_id(group, variant):
     return f"{group}:{variant.value}"
 
 
-def _fingerprint(group, observations, constituents, actions, base_date, base_value, coverage):
+def _fingerprint(group, observations, constituents, actions, base_date, base_value, coverage, rebalance_frequency):
     payload = {
         "algorithm_version": ALGORITHM_VERSION,
         "group": group,
         "base_date": base_date,
         "base_value": str(base_value),
+        "rebalance_frequency": rebalance_frequency,
         "observations": sorted(
             [[x.date, x.ins_code, str(x.close), str(x.shares_outstanding), x.group_code]
              for x in observations]
@@ -164,9 +165,10 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
     } for v in variants)
     if tr_requested:
         _validate_tr_coverage(coverage, first_date, last_date)
-    action_map = actions_by_instrument_date(actions)
+    action_map = actions_by_instrument_date(actions, total_return=tr_requested)
     fingerprint = _fingerprint(
-        group_code, observations, constituents, actions, first_date, base, coverage
+        group_code, observations, constituents, actions, first_date, base, coverage,
+        rebalance_frequency,
     )
 
     output = {_index_id(group_code, variant): [] for variant in variants}
