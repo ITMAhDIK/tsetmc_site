@@ -1,5 +1,6 @@
 import pytest
 from tools import fetch_tsetmc_industry_classification as source
+from sector_index_service.validation import independent
 
 
 def test_industry_code_is_trimmed_and_numeric_codes_are_zero_padded():
@@ -40,7 +41,7 @@ def test_official_index_catalogue_maps_numeric_sector_prefix(monkeypatch):
         ]
     }
     monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
-    rows = source.fetch_index_catalogue()
+    rows = source.fetch_index_catalogue(1)
     assert {row["sector_code"]: row["index_code"] for row in rows} == {
         "27": "32453344048876642",
         "01": "34408080767216529",
@@ -95,8 +96,8 @@ def test_independent_member_index_supports_equal_and_market_cap_weighting():
         {"insCode": "A", "dEven": 20260102, "pClosing": 110},
         {"insCode": "B", "dEven": 20260102, "pClosing": 180},
     ]
-    equal = source.calculate_member_price_index(history, ["A", "B"])
-    cap = source.calculate_member_price_index(
+    equal = independent.calculate_member_price_index(history, ["A", "B"])
+    cap = independent.calculate_member_price_index(
         history, ["A", "B"], shares_outstanding={"A": 100, "B": 100}
     )
     assert equal["weighting_basis"] == "equal_weight"
@@ -113,6 +114,6 @@ def test_independent_member_index_forward_fills_missing_daily_close():
         {"insCode": "A", "dEven": 20260103, "pClosing": 121},
         {"insCode": "B", "dEven": 20260103, "pClosing": 200},
     ]
-    result = source.calculate_member_price_index(history, ["A", "B"])
+    result = independent.calculate_member_price_index(history, ["A", "B"])
     assert result["series"]["2026-01-02"] == pytest.approx(1050.0)
     assert result["stale_member_day_count"] == 1
