@@ -155,7 +155,7 @@ def calculate_member_price_index(
         )
 
     share_rows = share_history
-    if share_rows is None and shares_outstanding is None:
+    if share_rows is None and shares_outstanding is None and weights is None:
         if any(row.get("zTitad") is not None or row.get("shares_outstanding") is not None for row in member_history):
             share_rows = member_history
 
