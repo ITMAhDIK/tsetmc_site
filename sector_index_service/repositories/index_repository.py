@@ -271,6 +271,7 @@ class IndexRepository:
         all_index_ids = [f"{group_code}:{variant.value}" for variant in IndexVariant]
         placeholders = ",".join("?" for _ in all_index_ids)
         index_ids = [row[0] for row in definition_rows]
+        selected_placeholders = ",".join("?" for _ in index_ids)
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             staged = c.execute(
@@ -287,7 +288,7 @@ class IndexRepository:
                  constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version)
                 SELECT index_id,date,value,daily_return,divisor,aggregate_market_value,
                  constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version
-                FROM index_daily_values_staging WHERE run_id=? AND index_id IN ({placeholders})""",
+                FROM index_daily_values_staging WHERE run_id=? AND index_id IN ({selected_placeholders})""",
                 [run_id, *index_ids],
             )
             c.execute("DELETE FROM index_daily_values_staging WHERE run_id=?", (run_id,))
