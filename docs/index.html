@@ -2914,6 +2914,8 @@
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
+      { id: 'investor-relationships', label: 'شبکه ارتباط سرمایه‌گذاران' },
+      { id: 'investor-network', label: 'گراف تعاملی سرمایه‌گذاران' },
       { id: 'account', label: 'خرید اشتراک' },
     ];
 
@@ -2975,6 +2977,17 @@
         };
         window.addEventListener('popstate',onPopState);
         return ()=>window.removeEventListener('popstate',onPopState);
+      }, []);
+      useEffect(() => {
+        const onEmbeddedFrameMessage = event => {
+          if (event.origin !== window.location.origin || event.data?.type !== 'tloomberg:embedded-height') return;
+          const frame = document.querySelector('iframe[data-tloomberg-embedded="true"]');
+          if (!frame || event.source !== frame.contentWindow) return;
+          const height = Number(event.data.height);
+          if (Number.isFinite(height)) frame.style.height = Math.max(760, Math.min(14000, height + 12)) + 'px';
+        };
+        window.addEventListener('message', onEmbeddedFrameMessage);
+        return () => window.removeEventListener('message', onEmbeddedFrameMessage);
       }, []);
       const openInvestor = (id) => navigateTo('portfolio',{portfolioInvestor:id});
       const [quickSearch, setQuickSearch] = useState('');
@@ -3152,13 +3165,11 @@
             </div>
             <div className="app-nav-wrap">
               <nav className="app-nav" aria-label="بخش‌های سامانه">
-                <a href="./investor-relationships.html" className="app-nav-item app-nav-item-featured" data-analytics-id="nav-investor-relationships" aria-label="ورود به شبکه ارتباط سرمایه‌گذاران">شبکه ارتباط سرمایه‌گذاران</a>
                 {NAV_PAGES.map(n => (
-                  <button key={n.id} data-analytics-id={`nav-${n.id}`} onClick={() => navigateTo(n.id)} aria-current={page === n.id ? 'page' : undefined} className={`app-nav-item ${page === n.id ? 'is-active' : ''}`}>
+                  <button key={n.id} data-analytics-id={`nav-${n.id}`} onClick={() => navigateTo(n.id)} aria-current={page === n.id ? 'page' : undefined} className={`app-nav-item ${page === n.id ? 'is-active' : ''} ${['investor-relationships','investor-network'].includes(n.id) ? 'app-nav-item-featured' : ''}`}>
                     {n.label}
                   </button>
                 ))}
-                <a href="./investor-network.html" className="app-nav-item" data-analytics-id="nav-investor-network">گراف تعاملی سرمایه‌گذاران</a>
               </nav>
             </div>
           </header>
@@ -3169,6 +3180,8 @@
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
             {page === 'investor-history' && <InvestorHistoryPage />}
+            {page === 'investor-relationships' && <iframe key={page} className="app-embedded-tool" title="شبکه ارتباط سرمایه‌گذاران" src="./investor-relationships.html?embedded=1" data-tloomberg-embedded="true" loading="lazy" />}
+            {page === 'investor-network' && <iframe key={page} className="app-embedded-tool" title="گراف تعاملی سرمایه‌گذاران" src="./investor-network.html?embedded=1" data-tloomberg-embedded="true" loading="lazy" />}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
             {page === 'account' && <AccountAndPlansPage />}
             {page === 'admin' && <AdminDashboardPage />}
