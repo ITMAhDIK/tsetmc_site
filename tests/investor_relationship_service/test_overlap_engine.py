@@ -33,6 +33,9 @@ def position(
         "identity_status": identity_status,
         "identity_confidence": confidence,
         "shares_change_status": change_status,
+        "source_row_id": f"{investor}|{instrument}|{observed}",
+        "source_id_scheme": scheme,
+        "source_shareholder_id": shareholder_id,
         "sector_code": sector,
     }
 
@@ -83,6 +86,13 @@ def test_pair_requires_exact_same_date_co_ownership_in_two_companies():
     assert 0 < edge["score"] <= 100
     assert 0 < edge["evidence_confidence"] <= 1
     assert len(edge["evidence"]) == 2
+    witness = edge["evidence"][0]["shared_observations"][0]
+    assert witness["date"] == "2026-01-01"
+    assert witness["investor_a"]["identity_status"] == "stable_source_share_id"
+    assert witness["investor_a"]["source_observations"][0]["source_row_id"] == (
+        "share_id:1|A|2026-01-01"
+    )
+    assert witness["investor_b"]["source_observations"][0]["source_shareholder_id"] == 2
     assert nodes["share_id:1"]["relationship_count"] == 1
     assert metrics["relationships"] == 1
 
