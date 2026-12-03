@@ -29,6 +29,7 @@ from investor_network_service.repository import readonly_connection  # noqa: E40
 from investor_relationship_service.overlap_repository import rebuild_co_investment_database  # noqa: E402
 from investor_relationship_service.overlap_engine import build_co_investment_relationships  # noqa: E402
 from investor_relationship_service.phase5_validation import run_synthetic_validation  # noqa: E402
+from tools.phase8_shadow_build import run_shadow_build  # noqa: E402
 
 
 def _numeric_id(value: object) -> int | None:
@@ -334,6 +335,27 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
     if graph["graph_type"] != "co_investment_overlap":
         raise RuntimeError("Phase 6 default graph type is not the Phase 4 co-investment graph")
 
+    # Phase 8 shadow replay against the 147 real-workbook observations. The
+    # runner writes a second service DB in an isolated directory and must
+    # block release while the real-data warnings remain unresolved.
+    shadow_manifest = output_dir / "phase8-shadow-manifest.json"
+    shadow_manifest.write_text(json.dumps({
+        "models": [{
+            "model_id": "real-147-phase4-v1",
+            "phase4_graph_path": str(phase4),
+            "feature_store_path": str(feature),
+            "phase5_report_path": str(phase5),
+            "dataset_benchmark_path": str(benchmark_report),
+        }]
+    }), encoding="utf-8")
+    phase8_shadow = run_shadow_build(
+        shadow_manifest, output_dir / "phase8-shadow", min_nodes=500, repeats=5
+    )
+    if phase8_shadow["release_gate"] != "blocked":
+        raise RuntimeError("Phase 8 must block release while real-workbook quality warnings remain")
+    if not all(item["protected_inputs_unchanged"] for item in phase8_shadow["models"]):
+        raise RuntimeError("Phase 8 shadow build changed a protected real-workbook input")
+
     conn = readonly_connection(network)
     try:
         run_row = conn.execute(
@@ -379,6 +401,7 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
             "legal_name_candidates_promoted_to_identity": False,
             "capital_tier_affects_edges": False,
         },
+        "phase8": phase8_shadow,
         "protected_inputs_unchanged": True,
         "service_database_sha256_after_api_reads": network_hash_after_api,
         "limitations": [
