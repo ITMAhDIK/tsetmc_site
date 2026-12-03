@@ -163,7 +163,7 @@ def test_frequent_companies_receive_lower_rarity_weight():
     popular = by_pair[("share_id:1", "share_id:2")]
     rare = by_pair[("share_id:3", "share_id:4")]
     assert popular["common_company_count"] == rare["common_company_count"] == 2
-    assert popular["weighted_company_jaccard"] < rare["weighted_company_jaccard"]
+    assert popular["company_rarity_weight"] < rare["company_rarity_weight"]
     assert popular["score"] < rare["score"]
 
 
@@ -285,6 +285,7 @@ def test_corporate_action_flags_and_effective_dates_are_excluded():
         rows,
         ("A", "B", "C"),
         corporate_action_dates={"C": {date(2026, 1, 2)}},
+        corporate_action_guard_days=0,
     )
 
     assert len(edges) == 1
