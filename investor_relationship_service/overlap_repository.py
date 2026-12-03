@@ -758,10 +758,13 @@ def rebuild_co_investment_database(
                 "friendship score, coordination detector, or proof of exchange trades"
             ),
             "score_formula": {
-                "weighted_company_jaccard": 0.50,
-                "observed_persistence": 0.30,
-                "chance_adjusted_overlap_surprise": 0.15,
-                "sector_similarity": 0.05,
+                "weighted_company_jaccard_base_weight": 0.50,
+                "company_rarity_multiplier": (
+                    "mean normalized inverse-frequency weight of the common economic companies"
+                ),
+                "observed_persistence_weight": 0.30,
+                "chance_adjusted_overlap_surprise_weight": 0.15,
+                "sector_similarity_weight": 0.05,
                 "identity_confidence_multiplier": True,
                 "company_rarity": "normalized inverse frequency across canonical investors",
             },
