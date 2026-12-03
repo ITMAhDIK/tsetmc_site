@@ -110,13 +110,16 @@ def _make_feature_store(path, source_path, rows):
         conn.commit()
 
 
-def _make_classification(path):
+def _make_classification(path, source_path):
+    source_stat = source_path.stat()
+    source_fingerprint = f"{source_stat.st_size}:{int(source_stat.st_mtime)}"
     with sqlite3.connect(path) as conn:
         conn.executescript(
             """
             CREATE TABLE classification_runs (
                 run_id TEXT PRIMARY KEY, model_id TEXT, model_version TEXT,
-                status TEXT, completed_at TEXT
+                status TEXT, completed_at TEXT, feature_run_id TEXT,
+                source_fingerprint TEXT
             );
             CREATE TABLE investor_capital_tiers (
                 run_id TEXT, investor_key TEXT, tier_code TEXT, tier_label_fa TEXT,
@@ -182,7 +185,7 @@ def _build(tmp_path, *, with_classification=False, rows=None, output_name="overl
     classification = None
     if with_classification:
         classification = tmp_path / "classification.sqlite"
-        _make_classification(classification)
+        _make_classification(classification, source)
     result = rebuild_co_investment_database(
         feature_store_path=str(feature),
         source_db_path=str(source),
