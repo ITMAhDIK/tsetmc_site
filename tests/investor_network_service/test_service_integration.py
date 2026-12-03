@@ -325,6 +325,7 @@ def test_phase6_metadata_surfaces_missing_family_and_corporate_action_coverage(p
     finally:
         conn.close()
     assert metadata["phase4_graph"]["instrument_family_groups"] == 0
+    assert metadata["data_quality_status"] == "warning"
     warnings = metadata["data_quality_warnings"]
     assert any("families" in warning for warning in warnings)
     assert any("Corporate-action" in warning for warning in warnings)

@@ -48,7 +48,11 @@ async function runLayout(nodeCount) {
       { selector: "edge", style: { width: 2 } }],
     elements
   });
-  const layout = cy.layout(Core.layoutForSize(filtered.nodes.length));
+  const layout = cy.layout({
+    ...Core.layoutForSize(filtered.nodes.length),
+    // Headless Cytoscape has no DOM viewport; give force layouts a finite box.
+    boundingBox: { x1: 0, y1: 0, w: 1600, h: 1000 }
+  });
   const started = performance.now();
   await new Promise((resolve) => {
     layout.one("layoutstop", resolve);

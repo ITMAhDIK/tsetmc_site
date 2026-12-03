@@ -242,6 +242,7 @@ def build_network_snapshot(*,phase4_graph_path:str,feature_store_path:str,output
             "aggregate":{key:aggregate[key] for key in sorted(required_metrics)},
             "interpretation":"synthetic-control diagnostics; not calibrated probabilities or real-world accuracy"},
         "test_dataset_benchmark":dataset_meta,
+        "data_quality_status":"warning" if quality_warnings else "ok",
         "data_quality_warnings":quality_warnings,
         "community_method":"deterministic connected components over edges >= configured threshold; not social groups",
         "score_semantics":{"co_investment_overlap":"co-investment evidence-strength index; not a probability",
