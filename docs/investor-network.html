@@ -37,6 +37,8 @@
     @media(max-width:850px){.workspace{grid-template-columns:1fr}.detail{position:static}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.shell{padding:12px}#graph{height:62vh;min-height:420px}}
     @media(max-width:480px){.filters{grid-template-columns:1fr 1fr}.stats{gap:6px}.stat{padding:9px}.stat-value{font-size:15px}#graph{min-height:360px}.shell{padding:9px}}
     @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  
+    body.embedded .shell{padding:10px 0}body.embedded .top a{display:none!important}body.embedded .top{margin-bottom:10px}
   </style>
 </head>
 <body>
@@ -107,5 +109,20 @@
 <script src="./api-runtime-config.js"></script>
 <script src="./investor-network-core.js"></script>
 <script src="./investor-network.js"></script>
+<script>
+(() => {
+  if (window.parent === window || new URLSearchParams(location.search).get("embedded") !== "1") return;
+  document.body.classList.add("embedded");
+  const publishHeight = () => window.parent.postMessage({
+    type: "tloomberg:embedded-height",
+    height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)
+  }, location.origin);
+  const observer = new ResizeObserver(publishHeight);
+  observer.observe(document.documentElement);
+  window.addEventListener("load", publishHeight, { once: true });
+  window.addEventListener("resize", publishHeight);
+  requestAnimationFrame(publishHeight);
+})();
+</script>
 </body>
 </html>
