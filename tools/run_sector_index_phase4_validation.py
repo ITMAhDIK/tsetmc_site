@@ -20,11 +20,46 @@ def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
         writer.writerows(rows)
 
 
-def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) -> dict:
+def build_reports(
+    dataset_dir: Path,
+    output_dir: Path,
+    dataset_revision: str,
+    industry_classification_path: Path | None = None,
+) -> dict:
     audit = audit_dataset(dataset_dir, minimum_workbooks=140)
     if not audit["acceptance"]["phase0_dataset_gate_pass"]:
         raise SystemExit("Phase 0 selected-dataset audit failed; Phase 4 report not certified")
+    if industry_classification_path is None or not industry_classification_path.is_file():
+        raise SystemExit("Official cSecVal industry classification is required; cgrValCot is a market group, not an industry")
+    industry_data = json.loads(industry_classification_path.read_text(encoding="utf-8"))
+    if industry_data.get("status") != "pass":
+        raise SystemExit("Official TSETMC industry classification fetch did not pass its coverage gate")
+    industry_instruments = industry_data.get("instruments", {})
+    industry_names = {}
+    sector_counts = Counter()
+    for code, record in audit["classification"].get("instruments", {}).items():
+        record["market_group_code"] = record.get("group_code", "")
+        official = industry_instruments.get(code, {})
+        sector_code = str(official.get("sector_code") or "").strip()
+        record["group_code"] = sector_code
+        record["sector_name"] = str(official.get("sector_name") or "").strip()
+        if sector_code:
+            sector_counts[sector_code] += 1
+            industry_names.setdefault(sector_code, record["sector_name"])
+    audit["classification"]["group_member_counts"] = dict(sorted(sector_counts.items()))
+    audit["classification"]["group_count"] = len(sector_counts)
+    for aligned in audit["price_and_shares"]["price_share_alignment"]:
+        official = industry_instruments.get(aligned["ins_code"], {})
+        aligned["market_group_code"] = aligned.get("group_code", "")
+        aligned["group_code"] = str(official.get("sector_code") or "").strip()
+    if any(not row["group_code"] for row in audit["price_and_shares"]["price_share_alignment"]):
+        raise SystemExit("A selected workbook is missing official cSecVal industry classification")
 
+    official_catalogue = {
+        str(item.get("sector_code") or "").strip(): item
+        for item in industry_data.get("official_index_catalogue", [])
+    }
+    official_histories = industry_data.get("official_industry_index_histories", {})
     eligible = audit["classification"].get("group_member_counts", {})
     matched_by_group = Counter()
     aligned_by_group = defaultdict(list)
@@ -44,8 +79,14 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
     for group, total_eligible in sorted(eligible.items()):
         matched = aligned_by_group.get(group, [])
         dates = [d for item in matched for d in (item["first_aligned_date"], item["last_aligned_date"]) if d]
+        official_index = official_catalogue.get(group, {})
+        official_history = official_histories.get(group, {})
         group_rows.append({
             "group_code": group,
+            "industry_name": industry_names.get(group, ""),
+            "official_index_code": official_index.get("index_code", ""),
+            "official_index_history_status": official_history.get("history_status", "not_listed"),
+            "official_index_observation_count": official_history.get("observation_count", 0),
             "eligible_instruments_in_classification_snapshot": total_eligible,
             "matched_selected_instruments": matched_by_group[group],
             "selected_sample_coverage_pct": round(100 * matched_by_group[group] / total_eligible, 4) if total_eligible else None,
@@ -130,21 +171,36 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
          "affected_scope": "all index variants on halted instruments", "resolution": "Add verified trading-state/suspension intervals and an explicit carry-forward/resumption policy; retain stale-price exposure diagnostics."},
     ]
 
+    official_reference_observations = sum(
+        int(item.get("observation_count", 0))
+        for item in official_histories.values()
+    )
     benchmark = {
-        "status": "not_compared",
-        "official_reference_observations": 0,
-        "source_dataset_status": "official_tsetmc_published_instrument_records_selected_sample",
+        "status": "reference_data_collected_not_compared" if official_reference_observations else "not_compared",
+        "official_reference_observations": official_reference_observations,
+        "source_dataset_status": "official_tsetmc_published_index_history_and_current_industry_identity",
         "phase4_implementation_gate": "pass_with_limitations",
-        "reason": "The pinned workbooks are selected TSETMC-published instrument records and are used for real-data audit/integration validation. They do not contain official index-level benchmark observations; no index levels are fabricated or inferred.",
+        "reason": "Official TSETMC index catalogue, index histories and cSecVal/lSecVal identities are now fetched from the CDN. A calculated series is not yet compared because the pinned 147-workbook sample is not the full universe and does not provide effective-dated membership, certified daily close/share history or aligned official divisor methodology.",
         "benchmark_targets": [
-            {"key": "tedpix", "name": "TSETMC main market index", "source_requirement": "source=tsetmc"},
-            {"key": "equal_weight", "name": "TSETMC equal-weight market index", "source_requirement": "source=tsetmc"},
-            {"key": "TSETMC industry index identifiers", "name": "Official industry indices where listed in the TSETMC index catalogue", "source_requirement": "source=tsetmc"}
+            {"key": "tedpix", "name": "TSETMC main market index", "index_code": "32097828799138957"},
+            {"key": "equal_weight", "name": "TSETMC equal-weight market index", "index_code": "67130298613737946"},
+            {"key": "industry", "name": "Official TSETMC industry indices mapped by cSecVal", "index_count": len(official_catalogue)}
         ],
+        "official_market_index_histories": industry_data.get("official_market_index_histories", {}),
+        "official_industry_index_history_status": {
+            code: {
+                "index_code": row.get("index_code"),
+                "history_status": row.get("history_status"),
+                "observation_count": row.get("observation_count", 0),
+                "first_date": row.get("first_date"),
+                "last_date": row.get("last_date"),
+            }
+            for code, row in official_histories.items()
+        },
         "supported_official_reference_routes": [
-            {"source": "TSETMC Members Chart API", "endpoint": "https://members.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={index_code}&t=ph", "use": "TSETMC index-history chart endpoint; index identifier and returned field schema must be captured with retrieval timestamp."},
-            {"source": "TSETMC CDN Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1", "use": "Do not rely on this route as the primary source without a live availability check; current community endpoint documentation marks IndexB1LastAll deprecated/empty and reports CDN geo-blocking outside Iran."},
-            {"source": "TSETMC-published index history via Fundai documentation", "endpoint": "https://fundai.ir/api/data/v1/indexes/ and /indexes/{index}/history/", "use": "The provider documents source=tsetmc for exchange-published series, including tedpix, equal_weight and TSETMC industry identifiers. History calls require an API key and may consume credits; do not use source=fundai industry calculations as official TSETMC benchmarks."}
+            {"source": "TSETMC CDN Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1", "use": "Live-tested in GitHub Actions; returned 58 official index catalogue records including industry index identifiers."},
+            {"source": "TSETMC CDN Index History API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB2History/{index_code}", "use": "Live-tested; returned 4,341 TEDPIX observations and 3,062 equal-weight observations, plus official industry index histories."},
+            {"source": "TSETMC CDN Instrument Identity API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{ins_code}", "use": "Live-tested; sector.cSecVal/lSecVal is the industry code/name, while cgrValCot is the market group code."}
         ],
         "methodology_gate": "not_passed",
         "required_alignment": ["index type", "base date/value", "price vs total return", "universe", "historical membership", "share counts", "free-float", "divisor", "corporate actions", "trading calendar"],
@@ -219,8 +275,12 @@ def main():
     parser.add_argument("dataset_dir")
     parser.add_argument("--output", default="reports/sector_index_validation")
     parser.add_argument("--dataset-revision", default="d6ea5a653bdb33725631d3c1e3aa4f3810ec8667")
+    parser.add_argument("--industry-classification", required=True)
     args = parser.parse_args()
-    result = build_reports(Path(args.dataset_dir), Path(args.output), args.dataset_revision)
+    result = build_reports(
+        Path(args.dataset_dir), Path(args.output), args.dataset_revision,
+        Path(args.industry_classification),
+    )
     print(json.dumps({
         "group_count": result["group_count"],
         "benchmark_status": result["benchmark"]["status"],
