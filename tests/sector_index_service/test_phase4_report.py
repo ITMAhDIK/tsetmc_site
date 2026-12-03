@@ -47,14 +47,18 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     industry_data = {
         "status": "pass",
         "instruments": {
-            "I1": {"sector_code": "01", "sector_name": "کشاورزی"},
-            "I2": {"sector_code": "01", "sector_name": "کشاورزی"},
-            "I3": {"sector_code": "27", "sector_name": "فلزات اساسی"},
+            "I1": {"sector_code": "01", "sector_name": "کشاورزی",
+                   "official_index_sector_code": "01", "official_index_member": True},
+            "I2": {"sector_code": "01", "sector_name": "کشاورزی",
+                   "official_index_sector_code": "01", "official_index_member": True},
+            "I3": {"sector_code": "27", "sector_name": "فلزات اساسی",
+                   "official_index_sector_code": "27", "official_index_member": True},
         },
         "official_index_catalogue": [
-            {"sector_code": "01", "index_code": "IDX-01"},
-            {"sector_code": "27", "index_code": "IDX-27"},
+            {"sector_code": "01", "index_code": "IDX-01", "sector_name_official": "کشاورزی"},
+            {"sector_code": "27", "index_code": "IDX-27", "sector_name_official": "فلزات اساسی"},
         ],
+        "official_index_membership_counts": {"01": 2, "27": 1},
         "official_industry_index_histories": {
             "01": {"history_status": "ok", "observation_count": 100,
                    "first_date": "2020-01-01", "last_date": "2026-01-01"},
@@ -83,10 +87,10 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
         rows = {row["group_code"]: row for row in csv.DictReader(handle)}
 
     assert set(rows) == {"01", "27"}
-    assert rows["01"]["eligible_instruments_in_classification_snapshot"] == "2"
+    assert rows["01"]["official_index_member_count"] == "2"
     assert rows["01"]["matched_selected_instruments"] == "1"
     assert rows["01"]["selected_sample_coverage_pct"] == "50.0"
-    assert rows["27"]["eligible_instruments_in_classification_snapshot"] == "1"
+    assert rows["27"]["official_index_member_count"] == "1"
     assert rows["27"]["matched_selected_instruments"] == "1"
     assert rows["27"]["selected_sample_coverage_pct"] == "100.0"
 
