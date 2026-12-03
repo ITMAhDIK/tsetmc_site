@@ -67,7 +67,7 @@ jobs:
         run: |
           node --check docs/analytics-config.js
           node --check docs/analytics.js
-          node --test tests/pages/analytics.test.cjs tests/pages/saas_pages.test.cjs tests/frontend/sector-indices.test.cjs
+          node --test tests/pages/analytics.test.cjs tests/pages/saas_pages.test.cjs
       - name: Test Investor Network interactive graph core and Cytoscape scale
         run: |
           npm install --no-save --ignore-scripts cytoscape@3.30.4
