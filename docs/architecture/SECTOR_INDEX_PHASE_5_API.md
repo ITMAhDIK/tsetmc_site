@@ -1,5 +1,14 @@
 # Sector Index API — Phase 5
 
+## Upstream validation gate
+
+The current Phase 4 implementation gate is
+`BLOCKED_PENDING_OFFICIAL_COMPARISON`. Phase 5 API/runtime implementation and
+isolated tests can be evaluated independently, but they do not certify the
+calculated sector series or clear the Phase 4 publication gate. Phase 6 must
+remain deferred until an official calculated-series comparison and the
+remaining critical Phase 4 validation requirements pass.
+
 ## Service boundary
 
 The Sector Index API is a standalone, authenticated, read-only FastAPI service.
