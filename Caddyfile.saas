@@ -62,6 +62,10 @@
     # Sector Index is an independent read-only analytics service.
     @sector_indices path /api/v1/sector-indices /api/v1/sector-indices/*
     handle @sector_indices {
+        # Gateway-owned rate limiting with a shared Redis-backed decision.
+        forward_auth sector-index-api:8000 {
+            uri /internal/rate-limit/check
+        }
         reverse_proxy sector-index-api:8000
     }
 

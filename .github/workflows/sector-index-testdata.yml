@@ -282,6 +282,8 @@ jobs:
             -p 127.0.0.1:8000:8000 \
             -e APP_ENV=production \
             -e SECTOR_INDEX_REDIS_URL=redis://sector-index-redis:6379/0 \
+            -e SECTOR_INDEX_RATE_LIMIT=2 \
+            -e SECTOR_INDEX_RATE_WINDOW=60 \
             -e SECTOR_INDEX_DB_PATH=/var/lib/tloomberg/sector-index/sector_index.sqlite \
             -v "$PWD/output/sector_index_real_data.sqlite:/var/lib/tloomberg/sector-index/sector_index.sqlite:ro" \
             sector-index-api:ci
@@ -301,7 +303,12 @@ jobs:
           cat > "$RUNNER_TEMP/sector-index-gateway.Caddyfile" <<'EOF'
           :8080 {
             @sector_index path /api/v1/sector-indices*
-            reverse_proxy @sector_index sector-index-api:8000
+            handle @sector_index {
+              forward_auth sector-index-api:8000 {
+                uri /internal/rate-limit/check
+              }
+              reverse_proxy sector-index-api:8000
+            }
             @readiness path /readyz
             reverse_proxy @readiness sector-index-api:8000
           }
@@ -315,6 +322,10 @@ jobs:
             sleep 1
           done
           curl --fail http://127.0.0.1:8080/readyz
+          first=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
+          second=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
+          third=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
+          test "$third" = "429"
       - name: Upload real-data benchmark report
         if: always()
         uses: actions/upload-artifact@v4

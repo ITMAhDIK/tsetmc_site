@@ -26,7 +26,7 @@ HTTP labels use FastAPI route templates rather than raw paths, and no user IDs o
 
 ## Shared rate limiting
 
-Protected Sector Index GET/HEAD routes use a Redis Lua script with atomic INCR+EXPIRE on a shared fixed-window counter. All API processes and replicas therefore consult the same Redis state. Production fails closed with HTTP 503 if Redis is unavailable; development logs the dependency failure and allows the request. Configure:
+Caddy enforces the limit at the Gateway using `forward_auth` before proxying Sector Index traffic. The internal `/internal/rate-limit/check` hook uses a Redis Lua script with atomic INCR+EXPIRE on a shared fixed-window counter, keyed by the forwarded client IP and a digest of the authentication credential. All Gateway instances consult the same Redis state. Production fails closed with HTTP 503 if Redis is unavailable. The API does not apply a second limit, so a request is counted once. Configure:
 - `SECTOR_INDEX_RATE_LIMIT` (default 120);
 - `SECTOR_INDEX_RATE_WINDOW` (default 60 seconds);
 - `SECTOR_INDEX_REDIS_URL`.

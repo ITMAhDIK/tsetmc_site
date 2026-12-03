@@ -49,7 +49,7 @@ def test_phase5_all_read_endpoints_and_persisted_data_only(tmp_path, monkeypatch
     _seed(path)
     client = _client(path, monkeypatch)
     try:
-        listed = client.get("/api/v1/sector-indices")
+        listed = client.get("/internal/rate-limit/check")
         assert listed.status_code == 200
         assert len(listed.json()["data"]) == 2
         assert listed.json()["data"][0]["latest_value"] in {1020.0, 1030.0}

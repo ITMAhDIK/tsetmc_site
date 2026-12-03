@@ -31,7 +31,8 @@ def redis_client():
 
 
 def rate_limit_key(request):
-    peer = request.client.host if request.client else "unknown"
+    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+    peer = forwarded or (request.client.host if request.client else "unknown")
     credential = request.headers.get("authorization", "") + "|" + request.headers.get("cookie", "")
     digest = hashlib.sha256(credential.encode()).hexdigest()[:20]
     return f"sector-index:rate:{peer}:{digest}"

@@ -1,7 +1,6 @@
 """Independent, authenticated, read-only Sector Index HTTP API."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import re
@@ -67,34 +66,7 @@ async def request_context(request: Request, call_next):
     route = request.url.path
     HTTP_INFLIGHT.inc()
     try:
-        if route.startswith("/api/v1/sector-indices") and request.method in {"GET", "HEAD"} and os.getenv("APP_ENV") != "test":
-            try:
-                allowed = await asyncio.to_thread(
-                    consume_rate_limit, rate_limit_key(request),
-                    int(os.getenv("SECTOR_INDEX_RATE_LIMIT", "120")),
-                    int(os.getenv("SECTOR_INDEX_RATE_WINDOW", "60")),
-                )
-            except Exception:
-                logger.exception("sector_index_rate_limiter_unavailable")
-                if os.getenv("APP_ENV") == "production":
-                    response = JSONResponse(status_code=503, content={"error": {
-                        "code": "dependency_unavailable", "message": "Rate limiting dependency unavailable",
-                        "request_id": request_id, "details": {},
-                    }})
-                    allowed = None
-                else:
-                    allowed = True
-            if allowed is False:
-                RATE_LIMITED.inc()
-                response = JSONResponse(status_code=429, content={"error": {
-                    "code": "rate_limited", "message": "Request rate limit exceeded",
-                    "request_id": request_id, "details": {},
-                }})
-                response.headers["Retry-After"] = os.getenv("SECTOR_INDEX_RATE_WINDOW", "60")
-            elif allowed is True:
-                response = await call_next(request)
-        else:
-            response = await call_next(request)
+        response = await call_next(request)
     except sqlite3.Error:
         logger.exception("sector_index_storage_failed request_id=%s", request_id)
         response = JSONResponse(status_code=503, content={"error": {
@@ -176,6 +148,28 @@ def _definitions_for(repo, sector_code, index_type=None):
 @app.get("/metrics", include_in_schema=False)
 def prometheus_metrics():
     return Response(content=metrics_payload(), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+@app.get("/internal/rate-limit/check", include_in_schema=False)
+def gateway_rate_limit_check(request: Request):
+    """Caddy forward_auth hook; the Gateway owns the allow/deny decision."""
+    if os.getenv("APP_ENV") != "production":
+        return Response(status_code=204)
+    try:
+        allowed = consume_rate_limit(
+            rate_limit_key(request),
+            int(os.getenv("SECTOR_INDEX_RATE_LIMIT", "120")),
+            int(os.getenv("SECTOR_INDEX_RATE_WINDOW", "60")),
+        )
+    except Exception:
+        logger.exception("sector_index_gateway_rate_limiter_unavailable")
+        return JSONResponse(status_code=503, content={"error": "rate_limiter_unavailable"})
+    if not allowed:
+        RATE_LIMITED.inc()
+        response = JSONResponse(status_code=429, content={"error": "rate_limited"})
+        response.headers["Retry-After"] = os.getenv("SECTOR_INDEX_RATE_WINDOW", "60")
+        return response
+    return Response(status_code=204)
 
 
 @app.get("/healthz")
