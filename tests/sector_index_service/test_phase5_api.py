@@ -273,3 +273,59 @@ def test_phase5_metric_labels_use_route_templates_not_sector_codes():
     assert _metric_route_label("/api/v1/sector-indices/G1") == "/api/v1/sector-indices/{sector_code}"
     assert _metric_route_label("/api/v1/sector-indices/G1/history") == "/api/v1/sector-indices/{sector_code}/history"
     assert _metric_route_label("/api/v1/sector-indices/G1/constituents") == "/api/v1/sector-indices/{sector_code}/constituents"
+
+
+def test_phase5_versioned_redis_cache_and_publication_invalidation(tmp_path, monkeypatch):
+    import sqlite3
+    from sector_index_service import read_cache
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+
+    class FakeRedis:
+        def __init__(self):
+            self.values = {}
+        def get(self, key):
+            return self.values.get(key)
+        def setex(self, key, ttl, value):
+            self.values[key] = value
+        def scan_iter(self, match, count):
+            return iter([key for key in self.values if key.startswith("sector-index:read:")])
+        def delete(self, key):
+            self.values.pop(key, None)
+
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    fake = FakeRedis()
+    monkeypatch.setattr(read_cache, "redis_client", lambda: fake)
+    repository = SectorIndexReadRepository(path)
+    first = repository.definitions()
+    second = repository.definitions()
+    assert first == second
+    assert len(fake.values) == 1
+    old_key = next(iter(fake.values))
+
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("UPDATE index_publication_state SET generation=1 WHERE singleton_id=1")
+        connection.commit()
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        connection.close()
+    repository.definitions()
+    assert len(fake.values) == 2
+    assert old_key not in fake.values
+    read_cache.invalidate_after_publication(fake, 1)
+    assert fake.values == {}
+
+
+def test_phase5_rate_limit_rejects_before_protected_endpoint(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr(api, "consume_rate_limit", lambda *args: False)
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get("/api/v1/sector-indices")
+        assert response.status_code == 429
+        assert response.headers["Retry-After"] == "60"
+    finally:
+        api.app.dependency_overrides.clear()
