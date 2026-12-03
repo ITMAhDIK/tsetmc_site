@@ -9,7 +9,6 @@ from investor_network_service import api
 from investor_network_service.dataset_benchmark import load_dataset_benchmark
 from investor_network_service.graph_builder import NetworkBuildError,build_network_snapshot
 from investor_network_service.repository import readonly_connection
-from investor_network_service.runtime import Settings
 
 
 def _phase4(path, *, fingerprint="123:456",feature_run="feature-run-1"):
