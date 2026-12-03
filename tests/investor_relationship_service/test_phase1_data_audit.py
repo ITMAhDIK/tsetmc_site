@@ -78,10 +78,16 @@ def test_audit_profiles_both_stores_identity_prices_actions_and_aliases(tmp_path
     assert report["missing_required_tables"] == {"sidecar": [], "source": []}
     assert report["history"]["rows"] == 1
     assert report["latest"]["rows"] == 1
+    assert report["source_holdings"]["rows"] == 1
+    assert report["source_holdings"]["id_scheme_counts"]["share_id"] == 1
     assert report["identity"]["status_counts"]["verified_same_source_row"] == 1
     assert report["prices"]["rows"] == 1
     assert report["corporate_actions"]["status"] == "found"
-    assert report["data_gaps_and_reconciliation"]["tables"][0]["name"] == "data_gaps"
+    action = report["corporate_actions"]["tables"][0]
+    assert action["samples"][0]["action_type"] == "capital_increase"
+    gap = report["data_gaps_and_reconciliation"]["tables"][0]
+    assert gap["name"] == "data_gaps"
+    assert gap["date_coverage"]["distinct_dates"] == 1
     assert report["instrument_aliases_by_cisin"]["multi_instrument_cisin_groups"] == 1
     sample = report["reviewable_same_date_samples"][0]
     assert sample["recalculated_ownership_pct"] == 25.0
