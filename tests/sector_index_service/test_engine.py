@@ -46,3 +46,8 @@ def test_generic_share_change_adjusts_divisor_but_does_not_masquerade_as_split()
  assert result["G1:sector_cap_price"][-1].value==pytest.approx(900)
  assert result["G1:sector_equal_price"][-1].value==pytest.approx(900)
  assert result["G1:sector_cap_total_return"][-1].value==pytest.approx(900)
+
+
+def test_unknown_corporate_action_taxonomy_is_rejected():
+ with pytest.raises(ValueError,match="unsupported corporate action type"):
+  CorporateAction("X1","A","2026-01-02","unclassified_share_change",share_ratio_new_over_old=1.2)
