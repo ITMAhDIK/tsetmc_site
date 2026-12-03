@@ -15,7 +15,7 @@
   const configuredIsSafe = !configuredUrl || configuredUrl.origin === location.origin ||
     configuredUrl.protocol === "https:" || configuredIsLocal;
   const API_BASE = configuredIsSafe ? (configured || localFallback) : "";
-  const state = { graph: null, cy: null, visible: null, selected: null, loadMs: 0, searchTimer: null, filterTimer: null };
+  const state = { graph: null, cy: null, visible: null, selected: null, loadMs: 0, searchTimer: null, filterTimer: null, instrumentRegistry: null };
 
   async function api(path) {
     if (!API_BASE) {
@@ -38,44 +38,46 @@
     host.querySelector(".dot").className = "dot" + (kind ? " " + kind : "");
   }
 
-  function populateFilters(graph) {
-    const tiers = [...new Set(graph.nodes.map((node) => node.capital_tier_code).filter(Boolean))].sort();
-    const sectors = new Set();
-    const companies = new Map();
-    for (const edge of graph.edges) {
-      for (const item of (edge.evidence || [])) {
-        for (const sector of (item.sector_codes || [])) sectors.add(String(sector));
-        if (item.company_key) companies.set(String(item.company_key), "شرکت · " + item.company_key);
-        for (const instrument of (item.instrument_codes || [])) {
-          companies.set(String(instrument), "نماد · " + instrument);
-        }
-      }
+  async function loadInstrumentRegistry() {
+    if (state.instrumentRegistry) return state.instrumentRegistry;
+    const response = await fetch("./data/instrument_sectors.json", { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("فهرست نمادها و گروه‌ها بارگذاری نشد (" + response.status + ")");
+    const payload = await response.json();
+    if (!payload || !payload.instruments || typeof payload.instruments !== "object") {
+      throw new Error("ساختار فهرست نمادها و گروه‌ها معتبر نیست.");
     }
+    state.instrumentRegistry = payload.instruments;
+    return state.instrumentRegistry;
+  }
+
+  function populateFilters(graph) {
+    const options = Core.buildFilterOptions(state.instrumentRegistry || {});
     const fill = (id, entries, firstLabel) => {
       const select = $(id);
+      const previous = select.value;
       select.replaceChildren();
       const first = document.createElement("option");
       first.value = ""; first.textContent = firstLabel; select.appendChild(first);
       entries.forEach((entry) => {
         const option = document.createElement("option");
-        if (Array.isArray(entry)) { option.value = entry[0]; option.textContent = entry[1]; }
-        else { option.value = entry; option.textContent = entry; }
+        option.value = entry.value;
+        option.textContent = entry.label;
         select.appendChild(option);
       });
+      if ([...select.options].some(option => option.value === previous)) select.value = previous;
     };
-    fill("tier-filter", tiers, "همه طبقات");
-    fill("sector-filter", [...sectors].sort(), "همه صنایع");
-    fill("company-filter", [...companies.entries()].sort((a, b) => a[0].localeCompare(b[0])), "همه شرکت‌ها / نمادها");
+    fill("tier-filter", options.tiers, "همه طبقات");
+    fill("sector-filter", options.groups, "همه گروه‌ها");
+    fill("company-filter", options.companies, "همه شرکت‌ها / نمادها");
     const unavailable = graph.graph_type === "event_affinity";
     $("sector-filter").disabled = unavailable;
     $("company-filter").disabled = unavailable;
-    $("tier-filter").disabled = unavailable;
-    $("large-only").disabled = unavailable;
+    // Capital tier is a node attribute and remains available for both graph types.
+    $("tier-filter").disabled = false;
+    $("large-only").disabled = false;
     if (unavailable) {
       $("sector-filter").value = "";
       $("company-filter").value = "";
-      $("tier-filter").value = "";
-      $("large-only").checked = false;
     }
   }
 
@@ -311,6 +313,12 @@
     showError("");
     setStatus("در حال اتصال به API", "");
     $("graph-meta").textContent = "در حال دریافت نسخه فعال گراف…";
+    try {
+      await loadInstrumentRegistry();
+      populateFilters({ graph_type: $("graph-type").value });
+    } catch (registryError) {
+      console.warn("Investor Network instrument registry unavailable:", registryError);
+    }
     try {
       const ready = await api("/readyz");
       const graphType = $("graph-type").value;
