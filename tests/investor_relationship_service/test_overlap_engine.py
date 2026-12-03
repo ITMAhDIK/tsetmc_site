@@ -19,10 +19,14 @@ def position(
     change_status="sidecar_missing_or_duplicate",
 ):
     scheme, raw_id = investor.split(":")
+    try:
+        shareholder_id = int(raw_id)
+    except ValueError:
+        shareholder_id = 0
     return {
         "investor_key": investor,
         "id_scheme": scheme,
-        "shareholder_id": int(raw_id),
+        "shareholder_id": shareholder_id,
         "ins_code": instrument,
         "as_of_date": observed,
         "shares": shares,
@@ -286,6 +290,7 @@ def test_corporate_action_flags_and_effective_dates_are_excluded():
         ("A", "B", "C"),
         corporate_action_dates={"C": {date(2026, 1, 2)}},
         corporate_action_guard_days=0,
+        min_shared_dates=1,
     )
 
     assert len(edges) == 1
