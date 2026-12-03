@@ -415,6 +415,98 @@ services:
     networks:
       - market-backend
 
+  investor-network-worker:
+    profiles: ["investor-network"]
+    image: ${INVESTOR_NETWORK_IMAGE:-tloomberg-investor-network:local}
+    user: "10001:10001"
+    build:
+      context: .
+      dockerfile: Dockerfile.investor-network
+    command:
+      - python
+      - -m
+      - investor_network_service.graph_builder
+      - --phase4-graph
+      - /data/relationships/investor_co_investment.sqlite
+      - --feature-store
+      - /data/features/investor_feature_store.sqlite
+      - --phase5-report
+      - /data/validation/phase5_synthetic_validation.json
+      - --output
+      - /var/lib/tloomberg/investor-network/investor_network.sqlite
+    volumes:
+      - investor_relationship_data:/data/relationships:ro
+      - ${INVESTOR_FEATURE_STORE_PATH:-./data/investor_feature_store.sqlite}:/data/features/investor_feature_store.sqlite:ro
+      - ${INVESTOR_NETWORK_PHASE5_REPORT_PATH:-./output/phase5_synthetic_validation.json}:/data/validation/phase5_synthetic_validation.json:ro
+      - investor_network_data:/var/lib/tloomberg/investor-network
+    restart: "no"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 100
+    networks:
+      - market-backend
+
+  investor-network-api:
+    profiles: ["investor-network"]
+    image: ${INVESTOR_NETWORK_IMAGE:-tloomberg-investor-network:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.investor-network
+    user: "10001:10001"
+    command:
+      - uvicorn
+      - investor_network_service.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "2"
+    environment:
+      INVESTOR_NETWORK_DB_PATH: /var/lib/tloomberg/investor-network/investor_network.sqlite
+      INVESTOR_NETWORK_TRUSTED_HOSTS: ${MARKET_API_DOMAIN:-localhost},localhost,127.0.0.1
+      INVESTOR_NETWORK_ALLOWED_ORIGINS: ${MARKET_ALLOWED_ORIGINS:-https://localhost}
+    volumes:
+      - investor_network_data:/var/lib/tloomberg/investor-network:ro
+    depends_on:
+      investor-network-worker:
+        condition: service_completed_successfully
+    expose:
+      - "8000"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 100
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=4).read()"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    networks:
+      - market-backend
+
   market-edge:
     image: caddy:2-alpine
     environment:

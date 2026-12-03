@@ -19,6 +19,12 @@
         reverse_proxy ownership-api:8000
     }
 
+    # Independent Investor Network API; graph types remain separated by the service.
+    @investorNetwork path /api/v1/network/*
+    handle @investorNetwork {
+        reverse_proxy investor-network-api:8000
+    }
+
     # Investor event-affinity and co-investment overlap are separate read-only graph APIs.
     @investorRelationships path /api/v1/investor-relationships /api/v1/investor-relationships/* /api/v1/investor-overlap/*
     handle @investorRelationships {
