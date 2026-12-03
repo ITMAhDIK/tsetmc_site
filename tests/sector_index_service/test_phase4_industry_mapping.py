@@ -1,3 +1,4 @@
+import pytest
 from tools import fetch_tsetmc_industry_classification as source
 
 
@@ -84,3 +85,34 @@ def test_index_company_payload_captures_official_members_and_member_history(monk
         {"date": "2026-01-02", "close": 1012.5},
     ]
     assert result["member_history_sample"][0]["pClosing"] == 1000
+
+
+
+def test_independent_member_index_supports_equal_and_market_cap_weighting():
+    history = [
+        {"insCode": "A", "dEven": 20260101, "pClosing": 100},
+        {"insCode": "B", "dEven": 20260101, "pClosing": 200},
+        {"insCode": "A", "dEven": 20260102, "pClosing": 110},
+        {"insCode": "B", "dEven": 20260102, "pClosing": 180},
+    ]
+    equal = source.calculate_member_price_index(history, ["A", "B"])
+    cap = source.calculate_member_price_index(
+        history, ["A", "B"], shares_outstanding={"A": 100, "B": 100}
+    )
+    assert equal["weighting_basis"] == "equal_weight"
+    assert equal["series"]["2026-01-02"] == 1000.0
+    assert cap["weighting_basis"] == "static_shares_market_value"
+    assert cap["series"]["2026-01-02"] == pytest.approx(966.6666666667)
+
+
+def test_independent_member_index_forward_fills_missing_daily_close():
+    history = [
+        {"insCode": "A", "dEven": 20260101, "pClosing": 100},
+        {"insCode": "B", "dEven": 20260101, "pClosing": 200},
+        {"insCode": "A", "dEven": 20260102, "pClosing": 110},
+        {"insCode": "A", "dEven": 20260103, "pClosing": 121},
+        {"insCode": "B", "dEven": 20260103, "pClosing": 200},
+    ]
+    result = source.calculate_member_price_index(history, ["A", "B"])
+    assert result["series"]["2026-01-02"] == pytest.approx(1050.0)
+    assert result["stale_member_day_count"] == 1
