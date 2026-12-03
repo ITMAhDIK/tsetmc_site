@@ -377,6 +377,7 @@ services:
       - "2"
     environment:
       INVESTOR_RELATIONSHIP_DB_PATH: /var/lib/tloomberg/relationships/investor_relationships.sqlite
+      INVESTOR_OVERLAP_DB_PATH: /var/lib/tloomberg/relationships/investor_co_investment.sqlite
       INVESTOR_RELATIONSHIP_TRUSTED_HOSTS: ${MARKET_API_DOMAIN:?Set the market API domain},localhost,127.0.0.1
       INVESTOR_RELATIONSHIP_ALLOWED_ORIGINS: ${MARKET_ALLOWED_ORIGINS:?Set explicit HTTPS frontend origins}
     volumes:
