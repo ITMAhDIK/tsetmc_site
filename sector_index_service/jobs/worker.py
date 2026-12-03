@@ -80,7 +80,10 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
             writer.submit("save_stage_batch_and_checkpoint", run_id, pending, final_date,
                           row_count, checksum, _now())
         definitions = _definitions(group, series, base_value, base_date, frequency)
-        count = writer.submit("promote_run", run_id, definitions, _now(),\n                              instrument_metadata=job.get("instrument_metadata", ()),\n                              weight_history=job.get("weight_history", ()),\n                              data_quality=job.get("data_quality", ()))
+        count = writer.submit("promote_run", run_id, definitions, _now(),
+                              instrument_metadata=job.get("instrument_metadata", ()),
+                              weight_history=job.get("weight_history", ()),
+                              data_quality=job.get("data_quality", ()))
         return {"group_code": group, "run_id": run_id, "status": "success",
                 "dates": len(days), "rows": count, "fingerprint": fingerprint, "series": series}
     except Exception as exc:
