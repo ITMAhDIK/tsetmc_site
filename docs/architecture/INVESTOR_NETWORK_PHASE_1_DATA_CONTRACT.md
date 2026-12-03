@@ -69,12 +69,12 @@ A shared CISIN does not automatically make two listed lines economically interch
 
 The audit reports:
 - table inventory and columns, including required-table gaps;
-- history/latest row counts, distinct dates/instruments/IDs and categorical status counts;
+- source holdings and history/latest row counts, distinct dates/instruments/IDs and categorical status counts;
 - identity xref status/scheme counts, duplicate keys and ambiguous multi-target keys;
 - price history coverage, missing close/volume counts and instrument coverage;
 - issued-share denominator coverage and missing/non-positive values;
 - corporate-action candidate tables and date ranges;
-- data-gap/reconciliation/error tables;
+- data-gap/reconciliation/error tables, their available date coverage and category/severity distributions;\n- exact company-title aliases as weaker review candidates than CISIN groups;
 - multi-instrument CISIN groups;
 - same-date sample calculations: shares / issued shares × 100 and historical close.
 
