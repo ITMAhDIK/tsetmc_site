@@ -124,6 +124,8 @@ jobs:
             tests/saas/test_crm_phase10.py \
             tests/saas/test_crm_phase10_postgres.py \
             tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
+      - name: Verify Investor Feature Store and Phase 2 feature contracts
+        run: python -m pytest -q tests/investor_feature_store
       - name: Verify Investor Relationship engine, repository, API and 1000-instrument scale
         run: python -m pytest -q tests/investor_relationship_service
       - name: Run complete test suite (including PostgreSQL integration tests)
