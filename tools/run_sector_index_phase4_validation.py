@@ -167,9 +167,10 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
         "methodology_version": "1.2",
         "input_dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
         "input_dataset_revision": dataset_revision,
+        "input_dataset_tree_sha": "f158113e0324ff587152972042927a776ca151a2",
         "input_audit_version": audit["audit_version"],
-        "input_snapshot_fingerprint": None,
-        "note": "Input snapshot fingerprint is not populated by the Phase 0 audit; a content-addressed manifest is required before historical rebuild equivalence can be certified.",
+        "input_snapshot_fingerprint": "git-tree-sha1:f158113e0324ff587152972042927a776ca151a2",
+        "note": "The immutable Git tree identifies the exact selected workbook repository snapshot. It is a repository-level content identifier, not a row-level hash of parsed or normalized records; production historical rebuild equivalence remains unverified.",
         "production_database_touched": False,
         "isolated_read_only_audit": True,
     }, ensure_ascii=False, indent=2), encoding="utf-8")

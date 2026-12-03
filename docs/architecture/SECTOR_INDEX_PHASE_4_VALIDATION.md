@@ -36,7 +36,7 @@ The Phase 0 audit inventory describes 147 instrument workbooks plus one
 classification workbook (148 XLSX files total). This is a selected research
 sample, not the exchange-wide universe.
 
-The Phase 4 job regenerates machine-readable reports from the selected sample:
+The Phase 4 job regenerates machine-readable reports from the selected sample. The immutable dataset Git tree is `f158113e0324ff587152972042927a776ca151a2`, pinned by commit `d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`:
 `group_coverage.csv`, `universe_reconciliation.csv`, `data_quality.csv`,
 `corporate_action_validation.csv`, `historical_continuity.csv`,
 `benchmark_comparison.csv`, `anomaly_register.csv`,
@@ -86,21 +86,22 @@ share counts, free-float, divisor, corporate actions and trading calendar must
 be aligned. The metrics are descriptive only until this gate passes.
 
 Reference documentation: https://fundai.ir/developers (index catalogue and
-history sections); official TSETMC CDN index endpoints are recorded above.
+history sections); the TSETMC Members Chart API route is recorded above.
+Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47185985882.
 
 ## Status and blockers
 
 | Evidence category | Status |
 |---|---|
-| Independent mathematical reference tests | implemented; CI result pending |
-| Phase 1–3 regression | prerequisite workflow passed |
+| Independent mathematical reference tests | passed; 8 tests in dedicated CI run 47185985882 |
+| Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47185985882 |
 | Selected-sample inventory / data quality | reported; Phase 0 gate passed |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
 | Official market and equal-weight benchmark | not compared; official observations and aligned universe are still required |
 | Official industry benchmarks | catalogue discovery and methodology alignment required per index |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
-| Reproducible production backfill | not certified; no content-addressed full input snapshot or isolated production-like rebuild supplied |
+| Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
 | Production database changes | none |
 
 This phase does not make the new indices publishable. Phase 5 is not started.
