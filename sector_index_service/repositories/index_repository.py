@@ -2,6 +2,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..models.index import IndexVariant
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS index_definitions(
  index_id TEXT PRIMARY KEY,group_code TEXT NOT NULL,variant TEXT NOT NULL,
@@ -19,16 +21,34 @@ CREATE TABLE IF NOT EXISTS calculation_runs(
  run_id TEXT PRIMARY KEY,started_at TEXT NOT NULL,completed_at TEXT,
  status TEXT NOT NULL,range_start TEXT,range_end TEXT,input_fingerprint TEXT,error_summary TEXT
 );
+CREATE TABLE IF NOT EXISTS index_daily_values_staging(
+ run_id TEXT NOT NULL,index_id TEXT NOT NULL,date TEXT NOT NULL,value REAL NOT NULL,
+ daily_return REAL,divisor REAL,aggregate_market_value REAL,constituent_count INTEGER NOT NULL,
+ quality_status TEXT NOT NULL,cumulative_return REAL,input_fingerprint TEXT NOT NULL,
+ algorithm_version TEXT NOT NULL,PRIMARY KEY(run_id,index_id,date)
+);
+CREATE TABLE IF NOT EXISTS calculation_checkpoints(
+ run_id TEXT PRIMARY KEY,last_completed_date TEXT NOT NULL,rows_written INTEGER NOT NULL,
+ checksum TEXT NOT NULL,updated_at TEXT NOT NULL,
+ FOREIGN KEY(run_id) REFERENCES calculation_runs(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_index_stage_run_date
+ ON index_daily_values_staging(run_id,date);
 """
 
 
 class IndexRepository:
+    """Service-owned SQLite persistence. Production source DBs must never be passed here."""
+
     def __init__(self, path, *, initialize=True, readonly=False):
         self.path = str(path)
         self.readonly = readonly
         if initialize:
+            if readonly:
+                raise ValueError("readonly repository cannot initialize schema")
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
             with self.connect() as connection:
+                connection.execute("PRAGMA journal_mode=WAL")
                 connection.executescript(SCHEMA)
                 existing = {
                     row[1] for row in connection.execute("PRAGMA table_info(index_daily_values)")
@@ -51,10 +71,12 @@ class IndexRepository:
             connection = sqlite3.connect(uri, uri=True, timeout=10)
             connection.execute("PRAGMA query_only=ON")
         else:
-            connection = sqlite3.connect(self.path, timeout=10)
+            connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=10000")
+        connection.execute("PRAGMA busy_timeout=30000")
+        if not self.readonly:
+            connection.execute("PRAGMA synchronous=NORMAL")
         try:
             yield connection
             if not self.readonly:
@@ -66,38 +88,46 @@ class IndexRepository:
         finally:
             connection.close()
 
-    def save_definition(self, definition):
+    def _writable(self):
         if self.readonly:
             raise PermissionError("index repository is read-only")
-        with self.connect() as connection:
-            connection.execute(
+
+    @staticmethod
+    def _definition_rows(definitions):
+        return [
+            (x.index_id, x.group_code, x.variant.value, x.base_value, x.base_date,
+             x.rebalance_frequency, x.methodology_version)
+            for x in definitions
+        ]
+
+    @staticmethod
+    def _value_rows(values):
+        return [
+            (x.index_id, x.date, x.value, x.daily_return, x.divisor,
+             x.aggregate_market_value, x.constituent_count, x.quality_status,
+             x.cumulative_return, x.input_fingerprint, x.algorithm_version)
+            for x in values
+        ]
+
+    def save_definition(self, definition):
+        self._writable()
+        with self.connect() as c:
+            c.execute(
                 """INSERT INTO index_definitions VALUES(?,?,?,?,?,?,?,1)
                 ON CONFLICT(index_id) DO UPDATE SET group_code=excluded.group_code,
                 variant=excluded.variant,base_value=excluded.base_value,
                 base_date=excluded.base_date,rebalance_frequency=excluded.rebalance_frequency,
                 methodology_version=excluded.methodology_version,active=1""",
-                (
-                    definition.index_id, definition.group_code, definition.variant.value,
-                    definition.base_value, definition.base_date,
-                    definition.rebalance_frequency, definition.methodology_version,
-                ),
+                self._definition_rows([definition])[0],
             )
 
     def save_values(self, values):
-        if self.readonly:
-            raise PermissionError("index repository is read-only")
-        rows = [
-            (
-                item.index_id, item.date, item.value, item.daily_return, item.divisor,
-                item.aggregate_market_value, item.constituent_count, item.quality_status,
-                item.cumulative_return, item.input_fingerprint, item.algorithm_version,
-            )
-            for item in values
-        ]
+        self._writable()
+        rows = self._value_rows(values)
         if not rows:
             return 0
-        with self.connect() as connection:
-            connection.executemany(
+        with self.connect() as c:
+            c.executemany(
                 """INSERT INTO index_daily_values
                 (index_id,date,value,daily_return,divisor,aggregate_market_value,
                  constituent_count,quality_status,cumulative_return,input_fingerprint,
@@ -106,10 +136,8 @@ class IndexRepository:
                 daily_return=excluded.daily_return,divisor=excluded.divisor,
                 aggregate_market_value=excluded.aggregate_market_value,
                 constituent_count=excluded.constituent_count,quality_status=excluded.quality_status,
-                cumulative_return=excluded.cumulative_return,
-                input_fingerprint=excluded.input_fingerprint,
-                algorithm_version=excluded.algorithm_version""",
-                rows,
+                cumulative_return=excluded.cumulative_return,input_fingerprint=excluded.input_fingerprint,
+                algorithm_version=excluded.algorithm_version""", rows,
             )
         return len(rows)
 
@@ -121,92 +149,180 @@ class IndexRepository:
         if end_date:
             clauses.append("date<=?")
             args.append(end_date)
-        with self.connect() as connection:
-            return [
-                dict(row) for row in connection.execute(
-                    "SELECT * FROM index_daily_values WHERE "
-                    + " AND ".join(clauses) + " ORDER BY date", args
-                )
-            ]
+        with self.connect() as c:
+            return [dict(row) for row in c.execute(
+                "SELECT * FROM index_daily_values WHERE " + " AND ".join(clauses) +
+                " ORDER BY date", args
+            )]
 
     def definitions(self, group_code=None):
         sql, args = "SELECT * FROM index_definitions WHERE active=1", []
         if group_code:
             sql += " AND group_code=?"
             args.append(group_code)
-        with self.connect() as connection:
-            return [
-                dict(row) for row in connection.execute(
-                    sql + " ORDER BY group_code,variant", args
-                )
-            ]
-
+        with self.connect() as c:
+            return [dict(row) for row in c.execute(
+                sql + " ORDER BY group_code,variant", args
+            )]
 
     def save_calculation_batch(self, definitions, values):
-        """Persist the four definitions and all daily rows in one SQLite transaction."""
-        if self.readonly:
-            raise PermissionError("index repository is read-only")
-        definition_rows = [
-            (
-                item.index_id, item.group_code, item.variant.value, item.base_value,
-                item.base_date, item.rebalance_frequency, item.methodology_version,
+        self._writable()
+        definition_rows, value_rows = self._definition_rows(definitions), self._value_rows(values)
+        with self.connect() as c:
+            self._upsert_definitions(c, definition_rows)
+            self._upsert_values(c, value_rows)
+        return len(value_rows)
+
+    @staticmethod
+    def _upsert_definitions(c, rows):
+        c.executemany(
+            """INSERT INTO index_definitions
+            (index_id,group_code,variant,base_value,base_date,rebalance_frequency,methodology_version,active)
+            VALUES(?,?,?,?,?,?,?,1)
+            ON CONFLICT(index_id) DO UPDATE SET group_code=excluded.group_code,
+            variant=excluded.variant,base_value=excluded.base_value,base_date=excluded.base_date,
+            rebalance_frequency=excluded.rebalance_frequency,
+            methodology_version=excluded.methodology_version,active=1""", rows,
+        )
+
+    @staticmethod
+    def _upsert_values(c, rows):
+        c.executemany(
+            """INSERT INTO index_daily_values
+            (index_id,date,value,daily_return,divisor,aggregate_market_value,
+             constituent_count,quality_status,cumulative_return,input_fingerprint,
+             algorithm_version) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(index_id,date) DO UPDATE SET value=excluded.value,
+            daily_return=excluded.daily_return,divisor=excluded.divisor,
+            aggregate_market_value=excluded.aggregate_market_value,
+            constituent_count=excluded.constituent_count,quality_status=excluded.quality_status,
+            cumulative_return=excluded.cumulative_return,input_fingerprint=excluded.input_fingerprint,
+            algorithm_version=excluded.algorithm_version""", rows,
+        )
+
+    def prepare_run(self, run_id, started_at, start, end, fingerprint):
+        self._writable()
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT status,input_fingerprint FROM calculation_runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+            if row and row["input_fingerprint"] != fingerprint:
+                raise ValueError("run id is already associated with a different input fingerprint")
+            if row and row["status"] == "success":
+                return {"already_complete": True, "checkpoint": None}
+            c.execute(
+                """INSERT INTO calculation_runs
+                (run_id,started_at,status,range_start,range_end,input_fingerprint,error_summary)
+                VALUES(?,?,'running',?,?,?,NULL)
+                ON CONFLICT(run_id) DO UPDATE SET status='running',completed_at=NULL,error_summary=NULL""",
+                (run_id, started_at, start, end, fingerprint),
             )
-            for item in definitions
+            cp = c.execute(
+                "SELECT last_completed_date,rows_written,checksum FROM calculation_checkpoints WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+            if cp:
+                staged = c.execute(
+                    "SELECT COUNT(*) AS n,MAX(date) AS last_date FROM index_daily_values_staging WHERE run_id=?",
+                    (run_id,),
+                ).fetchone()
+                if staged["n"] != cp["rows_written"] or staged["last_date"] != cp["last_completed_date"]:
+                    raise ValueError("checkpoint does not match staged rows; refusing unsafe resume")
+            return {
+                "already_complete": False,
+                "checkpoint": dict(cp) if cp else None,
+            }
+
+    def save_stage_batch_and_checkpoint(self, run_id, values, last_date, rows_written, checksum, updated_at):
+        self._writable()
+        rows = [
+            (run_id, *row) for row in self._value_rows(values)
         ]
-        value_rows = [
-            (
-                item.index_id, item.date, item.value, item.daily_return, item.divisor,
-                item.aggregate_market_value, item.constituent_count, item.quality_status,
-                item.cumulative_return, item.input_fingerprint, item.algorithm_version,
-            )
-            for item in values
-        ]
-        with self.connect() as connection:
-            connection.executemany(
-                """INSERT INTO index_definitions
-                (index_id,group_code,variant,base_value,base_date,rebalance_frequency,methodology_version,active)
-                VALUES(?,?,?,?,?,?,?,1)
-                ON CONFLICT(index_id) DO UPDATE SET group_code=excluded.group_code,
-                variant=excluded.variant,base_value=excluded.base_value,base_date=excluded.base_date,
-                rebalance_frequency=excluded.rebalance_frequency,
-                methodology_version=excluded.methodology_version,active=1""",
-                definition_rows,
-            )
-            connection.executemany(
-                """INSERT INTO index_daily_values
-                (index_id,date,value,daily_return,divisor,aggregate_market_value,
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.executemany(
+                """INSERT INTO index_daily_values_staging
+                (run_id,index_id,date,value,daily_return,divisor,aggregate_market_value,
                  constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(index_id,date) DO UPDATE SET value=excluded.value,
-                daily_return=excluded.daily_return,divisor=excluded.divisor,
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(run_id,index_id,date) DO UPDATE SET
+                value=excluded.value,daily_return=excluded.daily_return,divisor=excluded.divisor,
                 aggregate_market_value=excluded.aggregate_market_value,
                 constituent_count=excluded.constituent_count,quality_status=excluded.quality_status,
                 cumulative_return=excluded.cumulative_return,input_fingerprint=excluded.input_fingerprint,
-                algorithm_version=excluded.algorithm_version""",
-                value_rows,
+                algorithm_version=excluded.algorithm_version""", rows,
             )
-        return len(value_rows)
+            c.execute(
+                """INSERT INTO calculation_checkpoints
+                (run_id,last_completed_date,rows_written,checksum,updated_at) VALUES(?,?,?,?,?)
+                ON CONFLICT(run_id) DO UPDATE SET last_completed_date=excluded.last_completed_date,
+                rows_written=excluded.rows_written,checksum=excluded.checksum,updated_at=excluded.updated_at""",
+                (run_id, last_date, rows_written, checksum, updated_at),
+            )
+        return len(rows)
+
+    def promote_run(self, run_id, definitions, completed_at):
+        """Atomically publish a complete staged generation, preserving old output until commit."""
+        self._writable()
+        definition_rows = self._definition_rows(definitions)
+        if not definition_rows:
+            raise ValueError("cannot promote a run without definitions")
+        group_code = definitions[0].group_code
+        all_index_ids = [f"{group_code}:{variant.value}" for variant in IndexVariant]
+        placeholders = ",".join("?" for _ in all_index_ids)
+        index_ids = [row[0] for row in definition_rows]
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            staged = c.execute(
+                "SELECT COUNT(*) AS n FROM index_daily_values_staging WHERE run_id=?", (run_id,)
+            ).fetchone()["n"]
+            if staged == 0:
+                raise ValueError("cannot promote an empty calculation run")
+            c.execute("UPDATE index_definitions SET active=0 WHERE group_code=?", (group_code,))
+            c.execute(f"DELETE FROM index_daily_values WHERE index_id IN ({placeholders})", all_index_ids)
+            self._upsert_definitions(c, definition_rows)
+            c.execute(
+                f"""INSERT INTO index_daily_values
+                (index_id,date,value,daily_return,divisor,aggregate_market_value,
+                 constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version)
+                SELECT index_id,date,value,daily_return,divisor,aggregate_market_value,
+                 constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version
+                FROM index_daily_values_staging WHERE run_id=? AND index_id IN ({placeholders})""",
+                [run_id, *index_ids],
+            )
+            c.execute("DELETE FROM index_daily_values_staging WHERE run_id=?", (run_id,))
+            c.execute("DELETE FROM calculation_checkpoints WHERE run_id=?", (run_id,))
+            c.execute(
+                "UPDATE calculation_runs SET status='success',completed_at=?,error_summary=NULL WHERE run_id=?",
+                (completed_at, run_id),
+            )
+            exists = c.execute("SELECT 1 FROM calculation_runs WHERE run_id=?", (run_id,)).fetchone()
+            if exists is None:
+                raise KeyError(f"calculation run not found: {run_id}")
+        return staged
+
+    def fail_run(self, run_id, completed_at, error):
+        self._writable()
+        with self.connect() as c:
+            cur = c.execute(
+                "UPDATE calculation_runs SET status='failed',completed_at=?,error_summary=? WHERE run_id=?",
+                (completed_at, error[:1000], run_id),
+            )
+            if cur.rowcount != 1:
+                raise KeyError(f"calculation run not found: {run_id}")
 
     def start_run(self, run_id, started_at, start=None, end=None, fingerprint=None):
-        if self.readonly:
-            raise PermissionError("index repository is read-only")
-        with self.connect() as connection:
-            connection.execute(
-                """INSERT INTO calculation_runs
-                (run_id,started_at,status,range_start,range_end,input_fingerprint)
-                VALUES(?,?,'running',?,?,?)""",
-                (run_id, started_at, start, end, fingerprint),
-            )
+        return self.prepare_run(run_id, started_at, start, end, fingerprint)
 
     def finish_run(self, run_id, completed_at, status, error=None):
-        if self.readonly:
-            raise PermissionError("index repository is read-only")
-        if status not in {"success", "failed"}:
+        if status == "failed":
+            return self.fail_run(run_id, completed_at, error or "calculation failed")
+        if status != "success":
             raise ValueError("invalid run status")
-        with self.connect() as connection:
-            cursor = connection.execute(
-                "UPDATE calculation_runs SET completed_at=?,status=?,error_summary=? WHERE run_id=?",
-                (completed_at, status, error, run_id),
+        with self.connect() as c:
+            cur = c.execute(
+                "UPDATE calculation_runs SET completed_at=?,status='success',error_summary=NULL WHERE run_id=?",
+                (completed_at, run_id),
             )
-            if cursor.rowcount != 1:
+            if cur.rowcount != 1:
                 raise KeyError(f"calculation run not found: {run_id}")
