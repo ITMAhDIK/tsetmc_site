@@ -62,7 +62,7 @@ Run the graph core unit tests:
 node --test tests/frontend/investor-network.test.cjs
 \`\`\`
 
-The test suite checks tier color mapping, capital-size scaling, score/tier/sector/company/date filtering, selected-node retention, cluster/edge element construction, and the large-graph layout switch.
+The test suite checks tier color mapping, capital-size scaling, score/tier/sector/company/date filtering, selected-node retention, cluster/edge element construction, and the large-graph layout switch. A headless Cytoscape benchmark also runs force layout at 100 nodes and concentric layout at 1,000 and 5,000 nodes (with approximately twice as many edges), recording layout duration in CI. This validates the graph model/layout engine, not browser canvas paint or end-to-end network latency.
 
 ## Release gate
 
