@@ -2,6 +2,7 @@
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from hashlib import sha256
+from itertools import chain
 import json
 
 from ..engine.index_calculator import calculate_price_indices, calculate_sector_indices
@@ -37,12 +38,36 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
             group, observations, constituents, actions, coverage=coverage, **common
         )
     fingerprint = next(iter(series.values()))[0].input_fingerprint
+    auxiliary_inputs = {
+        "instrument_metadata": job.get("instrument_metadata", ()),
+        "weight_history": job.get("weight_history", ()),
+        "data_quality": job.get("data_quality", ()),
+    }
+    if any(auxiliary_inputs.values()):
+        fingerprint = sha256((
+            fingerprint + json.dumps(auxiliary_inputs, sort_keys=True, default=str,
+                                     separators=(",", ":"))
+        ).encode()).hexdigest()
     days = sorted({row.date for rows in series.values() for row in rows})
     if not days:
         raise ValueError(f"{group}: calculation produced no trading dates")
     run_id = sha256(f"{group}:{fingerprint}".encode()).hexdigest()[:32]
     if force_rebuild:
         run_id = sha256(f"{group}:{fingerprint}:rebuild".encode()).hexdigest()[:32]
+    def calculated_weight_history():
+        for index_id, rows in series.items():
+            for position, row in enumerate(rows):
+                if not row.weights:
+                    continue
+                next_date = rows[position + 1].date if position + 1 < len(rows) else None
+                for ins_code, weight in row.weights.items():
+                    yield {
+                        "index_id": index_id, "ins_code": ins_code,
+                        "valid_from": row.date, "valid_to": next_date,
+                        "weight": weight, "weight_kind": "closing_portfolio_weight",
+                        "source": f"sector-index-calculator/{row.algorithm_version}/{row.input_fingerprint}",
+                    }
+    weight_history = chain(job.get("weight_history", ()), calculated_weight_history())
     prepared = writer.submit("prepare_run", run_id, _now(), days[0], days[-1], fingerprint)
     if prepared["already_complete"]:
         return {"group_code": group, "run_id": run_id, "status": "already_complete",
@@ -82,7 +107,7 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
         definitions = _definitions(group, series, base_value, base_date, frequency)
         count = writer.submit("promote_run", run_id, definitions, _now(),
                               instrument_metadata=job.get("instrument_metadata", ()),
-                              weight_history=job.get("weight_history", ()),
+                              weight_history=weight_history,
                               data_quality=job.get("data_quality", ()))
         return {"group_code": group, "run_id": run_id, "status": "success",
                 "dates": len(days), "rows": count, "fingerprint": fingerprint, "series": series}

@@ -91,6 +91,7 @@ def _index_id(group, variant):
 def _fingerprint(group, observations, constituents, actions, base_date, base_value, coverage, rebalance_frequency):
     payload = {
         "algorithm_version": ALGORITHM_VERSION,
+        "persisted_output_schema_version": "1.3",
         "group": group,
         "base_date": base_date,
         "base_value": str(base_value),
@@ -212,12 +213,22 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
                 cap_total_weights = normalize_weights({
                     code: _decimal(instrument_market_cap(current[code])) for code in members
                 })
+                base_cap_weights = normalize_weights({
+                    code: instrument_market_cap(current[code]) for code in members
+                })
+                base_weights_by_variant = {
+                    IndexVariant.SECTOR_CAP_PRICE: base_cap_weights,
+                    IndexVariant.SECTOR_EQUAL_PRICE: equal_price_weights,
+                    IndexVariant.SECTOR_CAP_TOTAL_RETURN: cap_total_weights,
+                    IndexVariant.SECTOR_EQUAL_TOTAL_RETURN: equal_total_weights,
+                }
                 for variant in variants:
                     output[_index_id(group_code, variant)].append(IndexValue(
                         _index_id(group_code, variant), day, float(base), None,
                         float(divisor) if variant == IndexVariant.SECTOR_CAP_PRICE else None,
                         float(aggregate), len(members), cumulative_return=0.0,
                         input_fingerprint=fingerprint, algorithm_version=ALGORITHM_VERSION,
+                        weights={code: float(weight) for code, weight in base_weights_by_variant[variant].items()},
                     ))
                 previous, previous_members, previous_date, started = current, members, day, True
                 continue
@@ -283,6 +294,16 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
                     equal_total_weights = drift_weights(equal_total_weights, total_returns)
                     cap_total_weights = drift_weights(cap_total_weights, total_returns)
 
+            closing_cap_weights = normalize_weights({
+                code: instrument_market_cap(current[code]) for code in members
+            })
+            closing_weights_by_variant = {
+                IndexVariant.SECTOR_CAP_PRICE: closing_cap_weights,
+                IndexVariant.SECTOR_EQUAL_PRICE: equal_price_weights,
+                IndexVariant.SECTOR_CAP_TOTAL_RETURN: cap_total_weights,
+                IndexVariant.SECTOR_EQUAL_TOTAL_RETURN: equal_total_weights,
+            }
+
             for variant in variants:
                 if variant == IndexVariant.SECTOR_CAP_PRICE:
                     level = levels[variant]
@@ -300,6 +321,7 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
                     float(aggregate), len(members),
                     cumulative_return=float(level / base - Decimal("1")),
                     input_fingerprint=fingerprint, algorithm_version=ALGORITHM_VERSION,
+                    weights={code: float(weight) for code, weight in closing_weights_by_variant[variant].items()},
                 ))
             previous, previous_members, previous_date = current, members, day
 

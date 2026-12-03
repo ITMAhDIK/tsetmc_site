@@ -51,6 +51,7 @@ class IndexValue:
     cumulative_return: float | None = None
     input_fingerprint: str = ""
     algorithm_version: str = "1.2"
+    weights: dict[str, float] | None = None
 
     def __post_init__(self):
         try:
@@ -72,3 +73,9 @@ class IndexValue:
             raise ValueError("divisor must be positive")
         if self.quality_status != "valid":
             raise ValueError("only validated rows may be represented as IndexValue")
+        if self.weights is not None:
+            values = [float(weight) for weight in self.weights.values()]
+            if any(not __import__("math").isfinite(weight) or weight < 0 or weight > 1 for weight in values):
+                raise ValueError("historical constituent weights must be finite and in [0,1]")
+            if values and abs(sum(values) - 1.0) > 1e-8:
+                raise ValueError("historical constituent weights must sum to one")

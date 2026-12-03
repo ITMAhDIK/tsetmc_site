@@ -268,6 +268,14 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
                 "observations": observations,
                 "constituents": [Constituent(code, test_group, aligned[0])],
                 "base_date": aligned[0],
+                "instrument_metadata": [{
+                    "ins_code": code,
+                    "symbol": _text(metadata.get("symbol")) or None,
+                    "instrument_name": _text(metadata.get("instrument_name")) or None,
+                    "market": _text(metadata.get("market")) or None,
+                    "source": f"selected-testdata://{path.name}#metadata",
+                    "source_as_of": None,
+                }],
             }
         finally:
             workbook.close()
@@ -321,6 +329,22 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         with sqlite3.connect(tmp_path / "sector-index-integration.sqlite") as connection:
             connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         shutil.copy2(tmp_path / "sector-index-integration.sqlite", destination)
+
+    with repository.connect() as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM constituent_weight_history"
+        ).fetchone()[0] > 0
+        assert connection.execute(
+            "SELECT COUNT(*) FROM instrument_metadata"
+        ).fetchone()[0] == 114
+        invalid_weight_sets = connection.execute(
+            """SELECT COUNT(*) FROM (
+            SELECT index_id,valid_from,SUM(weight) AS total_weight
+            FROM constituent_weight_history GROUP BY index_id,valid_from
+            HAVING ABS(total_weight-1.0)>0.00000001
+            )"""
+        ).fetchone()[0]
+        assert invalid_weight_sets == 0
 
     quality = membership_service.quality_report()["membership"]
     assert quality["membership_records"] == 114 * len(variants)

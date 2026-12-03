@@ -324,6 +324,10 @@ class IndexRepository:
                 f"DELETE FROM index_data_quality WHERE index_id IN ({selected_placeholders})",
                 index_ids,
             )
+            c.execute(
+                f"DELETE FROM constituent_weight_history WHERE index_id IN ({selected_placeholders})",
+                index_ids,
+            )
             if instrument_metadata:
                 c.executemany(
                     """INSERT INTO instrument_metadata

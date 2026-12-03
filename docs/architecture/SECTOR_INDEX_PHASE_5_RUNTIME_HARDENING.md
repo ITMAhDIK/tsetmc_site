@@ -45,7 +45,7 @@ The writer-owned schema now includes:
 - `index_data_quality`: expected/observed constituents, coverage ratio, missing observations, quality status and calculation timestamp;
 - `index_publication_state`: monotonic publication generation and successful publication time.
 
-The worker accepts optional `instrument_metadata`, `weight_history` and `data_quality` records in each group job and persists them in the same promotion transaction. Unknown values remain NULL; the API does not infer or fabricate completeness, historical weights or symbol metadata. The calculation output's observed constituent count is recorded, but coverage remains unknown unless the worker receives a defensible denominator.
+The calculator now attaches normalized closing portfolio weights to every daily `IndexValue` for each index variant. The worker streams these weights into `constituent_weight_history` with the next trading date as the exclusive end of the effective interval and records calculator version/fingerprint provenance. The writer also accepts optional `instrument_metadata`, externally supplied `weight_history` and `data_quality` records in each group job and persists them in the same promotion transaction. Unknown values remain NULL; the API does not infer or fabricate completeness or symbol metadata. The calculation fingerprint includes a persisted-output schema version so previously completed runs are recalculated once to backfill the new weight history and quality records. The calculation output's observed constituent count is recorded, but coverage remains unknown unless the worker receives a defensible denominator.
 
 ## Docker integration
 
