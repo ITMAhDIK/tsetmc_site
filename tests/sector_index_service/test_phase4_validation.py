@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from sector_index_service.engine.index_calculator import PriceObservation, calculate_price_indices
+from sector_index_service.models.constituent import Constituent
 from sector_index_service.validation.independent import (
     ValidationInputError,
     audit_index_rows,
@@ -83,3 +85,32 @@ def test_benchmark_comparison_reports_unmatched_dates():
 def test_benchmark_comparison_rejects_nonpositive_levels():
     with pytest.raises(ValidationInputError, match="invalid value"):
         compare_index_series({"2026-01-01": 0, "2026-01-02": 1}, {"2026-01-01": 1, "2026-01-02": 2})
+
+
+def test_suspended_member_carry_forward_close_preserves_prior_weights():
+    # The A row represents the last official close carried forward while the
+    # instrument is halted. PriceObservation currently has no explicit trading
+    # state, so this validates the numeric carry-forward policy, not halt-state
+    # provenance or stale-price detection.
+    observations = [
+        PriceObservation("2026-01-01", "A", 100, 9, "G1"),
+        PriceObservation("2026-01-01", "B", 100, 1, "G1"),
+        PriceObservation("2026-01-02", "A", 100, 9, "G1"),
+        PriceObservation("2026-01-02", "B", 110, 1, "G1"),
+    ]
+    constituents = [
+        Constituent("A", "G1", "2026-01-01"),
+        Constituent("B", "G1", "2026-01-01"),
+    ]
+    actual = calculate_price_indices(
+        "G1", observations, constituents, base_date="2026-01-01"
+    )
+    returns = {"A": 0.0, "B": 0.10}
+    expected_cap = independent_weighted_return(
+        returns, {"A": 900.0, "B": 100.0}
+    )
+    expected_equal = independent_equal_weight_return(returns)
+    assert actual["G1:sector_cap_price"][-1].daily_return == pytest.approx(expected_cap)
+    assert actual["G1:sector_equal_price"][-1].daily_return == pytest.approx(expected_equal)
+    assert expected_cap == pytest.approx(0.01)
+    assert expected_equal == pytest.approx(0.05)

@@ -23,6 +23,11 @@ The independent examples verify:
 - Equal weighting of the same returns => +5%.
 - Equal-weighted response to a small constituent move is larger than the
   market-cap-weighted response when the large constituent is unchanged.
+- A halted constituent represented by its last official close carried forward
+  contributes zero return while retaining its prior weight; the engine's
+  current `PriceObservation` contract does not include an explicit
+  `trading_state` flag, so halt-state provenance and stale-price detection
+  remain a blocker.
 - Identical constituent returns produce identical cap/equal weighted returns.
 - Benchmark comparisons rebase at the first common date and report unmatched
   sessions, daily return MAE/RMSE, correlation, maximum return difference,
@@ -53,6 +58,9 @@ Important limitations are retained:
 - The sample does not establish complete dividend-per-share coverage.
 - No complete expected trading calendar is supplied, so calendar-session
   completeness is not inferred from date gaps.
+- The production `PriceObservation` contract has no explicit trading-state
+  field. A carried-forward close scenario is numerically tested, but halt
+  provenance and stale-price exposure are not certifiable.
 
 Consequently, all sample group price series are marked `incomplete` and total
 return series `not_supported`; automated math tests do not upgrade these
@@ -93,7 +101,7 @@ Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/
 
 | Evidence category | Status |
 |---|---|
-| Independent mathematical reference tests | passed; 8 tests in dedicated CI run 47185985882 |
+| Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47185985882 (the suspension carry-forward test is included in the next run) |
 | Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47185985882 |
 | Selected-sample inventory / data quality | reported; Phase 0 gate passed |
 | Historical price index for all groups | incomplete |

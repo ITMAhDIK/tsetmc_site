@@ -80,6 +80,7 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
             "share_history_semantics": "dated_observations_not_complete_daily_ledger",
             "membership_history": "not_present",
             "dividend_coverage": "not_validated",
+            "trading_state_support": "not_present_in_PriceObservation_contract",
             "severity": "blocking_for_official_index_validation",
         })
     quality_rows.extend([
@@ -87,6 +88,7 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
          "corporate_action_rows": audit["corporate_actions"]["rows_in_matched_workbooks"],
          "price_semantics": "source_workbook_prices", "share_history_semantics": "source_workbook_observations",
          "membership_history": "effective_dated_history_not_proven", "dividend_coverage": "cash_dividend_ledger_not_confirmed",
+         "trading_state_support": "not_present_in_PriceObservation_contract",
          "severity": "blocking_for_total_return_and_official_comparison"},
     ])
 
@@ -123,6 +125,9 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
          "evidence": "Dated shares observations do not prove a complete daily issued-share ledger.", "affected_scope": "cap-weighted variants", "resolution": "Obtain effective-dated issued-share history."},
         {"anomaly_id": "DATASET-006", "classification": "methodology_difference", "severity": "high",
          "evidence": "Official benchmark methodology, divisor/free-float treatment and benchmark constituent history have not been aligned.", "affected_scope": "official benchmark comparison", "resolution": "Record benchmark methodology and align universe, divisor, base and corporate actions before comparing."},
+        {"anomaly_id": "DATASET-007", "classification": "incomplete_evidence", "severity": "high",
+         "evidence": "PriceObservation has no explicit trading_state or suspension interval; an unchanged valuation price cannot be distinguished from a genuine zero-return session or stale price.",
+         "affected_scope": "all index variants on halted instruments", "resolution": "Add verified trading-state/suspension intervals and an explicit carry-forward/resumption policy; retain stale-price exposure diagnostics."},
     ]
 
     benchmark = {
@@ -146,7 +151,7 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
     output_dir.mkdir(parents=True, exist_ok=True)
     write_csv(output_dir / "group_coverage.csv", group_rows, list(group_rows[0]) if group_rows else ["group_code"])
     write_csv(output_dir / "universe_reconciliation.csv", reconciliation_rows, ["category", "count", "interpretation"])
-    write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "severity"])
+    write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "trading_state_support", "severity"])
     write_csv(output_dir / "historical_continuity.csv", continuity_rows, ["group_code", "ins_code", "symbol", "aligned_observation_count", "first_aligned_date", "last_aligned_date", "expected_trading_sessions", "missing_trading_sessions", "completeness_pct", "status", "note"])
     write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "dataset_global_verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
     write_csv(output_dir / "benchmark_comparison.csv", [{
