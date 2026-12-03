@@ -70,13 +70,14 @@ def _create_overlap_db(path):
                 """
                 INSERT INTO co_investment_evidence(
                     investor_a,investor_b,company_key,family_id,instrument_codes_json,
-                    sector_codes_json,shared_dates_json,shared_date_count,
+                    sector_codes_json,shared_dates_json,shared_observations_json,shared_date_count,
                     first_shared_date,last_shared_date,company_investor_prevalence,rarity_weight
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     "share_id:1","share_id:2","instrument:A",None,
                     '["A"]','["S1"]','["2026-01-01","2026-02-01"]',
+                    '[{"date":"2026-01-01","investor_a":{"identity_status":"stable_source_share_id","identity_confidence":1.0,"source_observations":[{"ins_code":"A","source_row_id":"row-a","source_id_scheme":"share_id","source_shareholder_id":1}]},"investor_b":{"identity_status":"inferred_exact_match","identity_confidence":0.85,"source_observations":[{"ins_code":"A","source_row_id":"row-b","source_id_scheme":"holder_id","source_shareholder_id":99}]}}]',
                     2,"2026-01-01","2026-02-01",12,0.6,
                 ),
             )
@@ -110,6 +111,9 @@ def test_overlap_summary_and_details_return_edge_evidence_and_capital_tier(tmp_p
     assert payload["neighbors"][0]["evidence"][0]["shared_dates"] == [
         "2026-01-01", "2026-02-01"
     ]
+    assert payload["neighbors"][0]["evidence"][0]["shared_observations"][0][
+        "investor_b"
+    ]["source_observations"][0]["source_row_id"] == "row-b"
 
 
 def test_overlap_api_rejects_noncanonical_identity_schemes(tmp_path, monkeypatch):
