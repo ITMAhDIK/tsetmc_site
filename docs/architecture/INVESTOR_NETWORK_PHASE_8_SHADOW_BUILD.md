@@ -58,11 +58,13 @@ python tools/phase8_shadow_build.py \
 The runner:
 1. Requires all declared inputs to exist and records SHA-256 fingerprints before each build.
 2. Uses the existing Phase 6 read-only source adapters and writes only separate shadow output databases.
-3. Checks every input fingerprint again after the build; any difference aborts the run.
-4. Captures build duration, output size, node/edge counts, peak process RSS where supported, and output SHA-256.
-5. Probes readiness, graph, tiers, communities, investor detail and investor connections through FastAPI TestClient, reporting p50/p95/max latency.
-6. Compares node/edge deltas and output digests between the supplied input/model versions.
-7. Blocks the release gate when node count is below the requested threshold or any candidate has `data_quality_status != ok`.
+3. Fingerprints SQLite `-wal`, `-shm` and `-journal` companions as well as each database file; companion creation, deletion or mutation is detected.
+4. Refuses incomplete manifests and refuses to delete or overwrite an existing shadow database or report. Output paths must be separate from every protected input.
+5. Checks every input fingerprint again after the build; any difference aborts the run.
+6. Captures build duration, output size, node/edge counts, peak process RSS where supported, and output SHA-256.
+7. Probes readiness, graph, tiers, communities, investor detail and investor connections through FastAPI TestClient, reporting p50/p95/max latency (nearest-rank percentile).
+8. Compares node/edge deltas and output digests between the supplied input/model versions.
+9. Blocks the release gate when node count is below the requested threshold or any candidate has `data_quality_status != ok`.
 
 The report is written to `phase8-shadow-report.json` unless another report path is supplied. Exit code 2 means the release gate is blocked. A blocked report is an expected and safe outcome when the inputs still carry unresolved data-quality warnings.
 
