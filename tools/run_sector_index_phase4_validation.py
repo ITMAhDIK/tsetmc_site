@@ -179,7 +179,7 @@ def build_reports(
         "status": "reference_data_collected_not_compared" if official_reference_observations else "not_compared",
         "official_reference_observations": official_reference_observations,
         "source_dataset_status": "official_tsetmc_published_index_history_and_current_industry_identity",
-        "phase4_implementation_gate": "pass_with_limitations",
+        "phase4_implementation_gate": "blocked_pending_official_comparison",
         "reason": "Official TSETMC index catalogue, index histories and cSecVal/lSecVal identities are now fetched from the CDN. A calculated series is not yet compared because the pinned 147-workbook sample is not the full universe and does not provide effective-dated membership, certified daily close/share history or aligned official divisor methodology.",
         "benchmark_targets": [
             {"key": "tedpix", "name": "TSETMC main market index", "index_code": "32097828799138957"},
@@ -214,8 +214,8 @@ def build_reports(
     write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "dataset_global_verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
     write_csv(output_dir / "benchmark_comparison.csv", [{
         "benchmark_name": "TSETMC official market/equal-weight/industry references",
-        "comparison_status": "not_compared",
-        "official_reference_observations": 0,
+        "comparison_status": benchmark["status"],
+        "official_reference_observations": benchmark["official_reference_observations"],
         "matching_sessions": "",
         "daily_return_mae": "",
         "daily_return_rmse": "",
@@ -242,9 +242,10 @@ def build_reports(
         f"- Generated at (UTC): {datetime.now(timezone.utc).isoformat()}",
         f"- Dataset revision: `{dataset_revision}`",
         "- Production database modified: **No**",
-        "- Phase 4 implementation gate: **PASS WITH LIMITATIONS** (independent math checks and pinned official TSETMC selected-workbook audit; see separate blockers below)",
+        "- Phase 4 implementation gate: **BLOCKED** pending independent comparison against official TSETMC index levels",
+        "- Industry classification: **official cSecVal/lSecVal** fetched from TSETMC; cgrValCot retained separately as market-group metadata",
         "- Source data: **official TSETMC-published instrument records**, selected sample (not the full exchange universe)",
-        "- Official index-level benchmark status: **not compared** (the workbooks do not contain official market/industry index-level series)",
+        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['official_reference_observations']} official industry-index observations collected; calculated-series comparison is still pending)",
         "- Price-series status: **incomplete** for all groups (selected workbook sample is not the full universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
         "- Suspension-state status: **incomplete** (PriceObservation has no explicit trading_state/suspension field)",
@@ -257,7 +258,7 @@ def build_reports(
         f"- Selected workbooks outside eligible classification: {len(reconciliation['selected_workbooks_not_in_eligible_classification'])}",
         "",
         "## Interpretation", "",
-        "The selected source workbooks are official TSETMC-published instrument records; their provenance is not the blocker. This run validates the selected sample and independent calculation harness. It does not certify exchange-wide index levels: the sample is not the complete universe and contains no official index-level benchmark series. No official benchmark observations are fabricated; no missing price, share, membership or dividend records are imputed.",
+        "The selected source workbooks are official TSETMC-published instrument records. Industry codes are resolved from the official cSecVal/lSecVal identity endpoint, and official industry index histories are collected from the TSETMC CDN. This run still does not certify exchange-wide calculated index levels: the selected sample is not the complete universe, and historical membership, official-close/share alignment and divisor methodology remain unresolved. No missing observations are fabricated or imputed.",
         "",
         "## Required next inputs", "",
         "1. Official TSETMC daily index CSVs (index identifier, retrieval timestamp, date, close value).",
@@ -284,9 +285,13 @@ def main():
     print(json.dumps({
         "group_count": result["group_count"],
         "benchmark_status": result["benchmark"]["status"],
+        "phase4_implementation_gate": result["benchmark"]["phase4_implementation_gate"],
+        "official_reference_observations": result["benchmark"]["official_reference_observations"],
         "report_dir": result["report_dir"],
         "production_database_touched": False,
     }, ensure_ascii=False, indent=2))
+    if result["benchmark"]["status"] != "compared":
+        raise SystemExit("Phase 4 remains blocked: official index histories are collected but calculated series have not passed comparison")
 
 
 if __name__ == "__main__":
