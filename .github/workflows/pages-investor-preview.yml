@@ -111,12 +111,6 @@ jobs:
           node --check docs/investor-network.js
           node --test tests/frontend/investor-network.test.cjs
 
-      - name: Validate Sector Intelligence frontend
-        run: |
-          node --check docs/sector-indices-core.js
-          node --check docs/sector-indices.js
-          node --test tests/frontend/sector-indices.test.cjs tests/pages/analytics.test.cjs
-
       - name: Validate dashboard JSX syntax
         run: |
           npm install --prefix /tmp/tloomberg-js-check --no-save @babel/parser
@@ -218,7 +212,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['market', 'sector-indices', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-relationships', 'investor-network', 'account']
+          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-relationships', 'investor-network', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
