@@ -99,6 +99,191 @@ def _correlation(left: list[float], right: list[float]):
     return covariance / math.sqrt(left_var * right_var)
 
 
+def _normalise_day(value) -> str:
+    raw = str(value).strip()
+    if len(raw) == 8 and raw.isdigit():
+        return f"{raw[:4]}-{raw[4:6]}-{raw[6:]}"
+    return raw[:10]
+
+
+def calculate_member_price_index(
+    member_history,
+    member_codes,
+    *,
+    shares_outstanding: Mapping[str, float] | None = None,
+    share_history=None,
+    weights: Mapping[str, float] | None = None,
+    base_value: float = 1000.0,
+) -> dict:
+    """Independently chain-link a price index from official constituent closes.
+
+    Missing daily closes are carried forward after each member's first valid
+    close, matching the treatment of a suspended constituent with an unchanged
+    exchange-published close. Membership is fixed to the supplied official
+    indexCompany snapshot for this calculation window.
+    """
+    codes = sorted({str(code).strip() for code in member_codes if str(code).strip()})
+    if not codes:
+        raise ValidationInputError("official member list cannot be empty")
+    if shares_outstanding is not None and share_history is not None:
+        raise ValidationInputError("provide static shares or dated share history, not both")
+    if weights is not None and (shares_outstanding is not None or share_history is not None):
+        raise ValidationInputError("provide one weighting source only")
+
+    prices: dict[str, dict[str, float]] = {code: {} for code in codes}
+    for row in member_history:
+        code = str(row.get("insCode") or row.get("ins_code") or row.get("instrumentCode") or "").strip()
+        if code not in prices:
+            continue
+        day = _normalise_day(row.get("dEven") or row.get("date") or row.get("Date"))
+        raw_price = row.get("pClosing")
+        if raw_price is None:
+            raw_price = row.get("close", row.get("price"))
+        if not day:
+            continue
+        try:
+            price = float(raw_price)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(price) and price > 0:
+            prices[code][day] = price
+
+    missing_price_members = [code for code in codes if not prices[code]]
+    if missing_price_members:
+        raise ValidationInputError(
+            f"member price history missing for {len(missing_price_members)} official members"
+        )
+
+    share_rows = share_history
+    if share_rows is None and shares_outstanding is None:
+        if any(row.get("zTitad") is not None or row.get("shares_outstanding") is not None for row in member_history):
+            share_rows = member_history
+
+    shares_by_day: dict[str, dict[str, float]] = {code: {} for code in codes}
+    if share_rows is not None:
+        for row in share_rows:
+            code = str(row.get("insCode") or row.get("ins_code") or row.get("instrumentCode") or "").strip()
+            if code not in shares_by_day:
+                continue
+            day = _normalise_day(row.get("dEven") or row.get("date") or row.get("Date"))
+            raw_shares = row.get("zTitad")
+            if raw_shares is None:
+                raw_shares = row.get("shares_outstanding")
+            try:
+                value = float(raw_shares)
+            except (TypeError, ValueError):
+                continue
+            if day and math.isfinite(value) and value > 0:
+                shares_by_day[code][day] = value
+
+    static_shares = None
+    if shares_outstanding is not None:
+        static_shares = {
+            code: _finite_decimal(shares_outstanding.get(code), f"shares_outstanding[{code}]")
+            for code in codes
+        }
+        if any(value <= 0 for value in static_shares.values()):
+            raise ValidationInputError("shares outstanding must be positive for every official member")
+
+    static_weights = None
+    if weights is not None:
+        static_weights = {
+            code: _finite_decimal(weights.get(code), f"weight[{code}]")
+            for code in codes
+        }
+        if any(value <= 0 for value in static_weights.values()):
+            raise ValidationInputError("weights must be positive for every official member")
+
+    first_dates = {code: min(prices[code]) for code in codes}
+    start_date = max(first_dates.values())
+    dates = sorted({day for code in codes for day in prices[code] if day >= start_date})
+    if len(dates) < 2:
+        raise ValidationInputError("at least two member-price dates are required")
+
+    def latest_at_or_before(series: dict[str, float], day: str):
+        candidates = [candidate for candidate in series if candidate <= day]
+        if not candidates:
+            return None
+        return series[max(candidates)]
+
+    last_prices = {
+        code: latest_at_or_before(prices[code], start_date)
+        for code in codes
+    }
+    if any(value is None for value in last_prices.values()):
+        raise ValidationInputError("not all official members have a base-date close")
+
+    last_shares = {}
+    if share_rows is not None:
+        for code in codes:
+            last_shares[code] = latest_at_or_before(shares_by_day[code], start_date)
+        if any(value is None for value in last_shares.values()):
+            raise ValidationInputError("dated share history is incomplete for official members")
+    elif static_shares is not None:
+        last_shares = {code: float(value) for code, value in static_shares.items()}
+
+    level = _finite_decimal(base_value, "base_value")
+    if level <= 0:
+        raise ValidationInputError("base value must be positive")
+    result = {start_date: float(level)}
+    stale_observations = 0
+    member_observations = 0
+
+    for day in dates[1:]:
+        returns = {}
+        prior_market_values = {}
+        for code in codes:
+            previous_price = last_prices[code]
+            current_price = prices[code].get(day, previous_price)
+            if day not in prices[code]:
+                stale_observations += 1
+            else:
+                member_observations += 1
+            returns[code] = current_price / previous_price - 1.0
+
+            if last_shares:
+                prior_market_values[code] = previous_price * last_shares[code]
+            elif static_weights:
+                prior_market_values[code] = float(static_weights[code])
+            last_prices[code] = current_price
+
+            if share_rows is not None:
+                current_shares = shares_by_day[code].get(day)
+                if current_shares is not None:
+                    last_shares[code] = current_shares
+
+        if prior_market_values:
+            daily_return = independent_weighted_return(returns, prior_market_values)
+        elif static_weights:
+            daily_return = independent_weighted_return(returns, prior_market_values)
+        else:
+            daily_return = independent_equal_weight_return(returns)
+        level *= _finite_decimal(1.0 + daily_return, f"daily_return[{day}]")
+        result[day] = float(level)
+
+    weighting = (
+        "dated_shares_market_value"
+        if share_rows is not None
+        else "static_shares_market_value"
+        if static_shares is not None
+        else "static_weights"
+        if static_weights is not None
+        else "equal_weight"
+    )
+    return {
+        "series": result,
+        "weighting_basis": weighting,
+        "member_count": len(codes),
+        "observation_count": len(result),
+        "first_date": dates[0],
+        "last_date": dates[-1],
+        "stale_member_day_count": stale_observations,
+        "observed_member_day_count": member_observations,
+        "fixed_membership_snapshot": True,
+        "base_value": float(base_value),
+    }
+
+
 def compare_index_series(calculated: Mapping[str, float], reference: Mapping[str, float]) -> dict:
     """Compare two index-level maps after rebasing to the first common date.
 
