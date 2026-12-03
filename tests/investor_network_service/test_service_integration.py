@@ -339,3 +339,61 @@ def test_phase6_readiness_exposes_operational_and_data_quality_states(prepared):
     assert payload["status"] == "ready"
     assert payload["data_quality_status"] == "warning"
     assert any("families" in warning for warning in payload["data_quality_warnings"])
+
+
+
+def test_phase8_shadow_build_compares_models_and_preserves_every_source(prepared, tmp_path):
+    from tools.phase8_shadow_build import run_shadow_build
+
+    graph, feature, report, _, _, graph_before, feature_before = prepared
+    report_before = report.read_bytes()
+    manifest = tmp_path / "shadow-manifest.json"
+    manifest.write_text(json.dumps({
+        "models": [
+            {
+                "model_id": "baseline-v1",
+                "phase4_graph_path": str(graph),
+                "feature_store_path": str(feature),
+                "phase5_report_path": str(report),
+            },
+            {
+                "model_id": "candidate-v2",
+                "phase4_graph_path": str(graph),
+                "feature_store_path": str(feature),
+                "phase5_report_path": str(report),
+            },
+        ]
+    }), encoding="utf-8")
+
+    result = run_shadow_build(
+        manifest, tmp_path / "shadow-output", min_nodes=2, repeats=2
+    )
+
+    assert result["mode"] == "shadow_build"
+    assert result["production_activation"] is False
+    assert result["merge_or_deployment_performed"] is False
+    assert result["release_gate"] == "blocked"  # fixture deliberately has unresolved data-quality warnings
+    assert len(result["models"]) == 2
+    for model in result["models"]:
+        assert model["build_status"] == "completed"
+        assert model["protected_inputs_unchanged"] is True
+        assert model["snapshot"]["nodes"] == 2
+        assert model["snapshot"]["edges"] == 1
+        assert model["api"]["http_status"]["readyz"] == 200
+        assert model["api"]["http_status"]["graph"] == 200
+        assert model["api"]["http_status"]["investor_detail"] == 200
+        assert model["api"]["latency_ms"]["graph"]["p95"] >= 0
+    assert result["models"][1]["comparison_to_first_model"]["node_delta"] == 0
+    assert result["models"][1]["comparison_to_first_model"]["edge_delta"] == 0
+    assert graph.read_bytes() == graph_before
+    assert feature.read_bytes() == feature_before
+    assert report.read_bytes() == report_before
+
+
+def test_phase8_shadow_manifest_rejects_unsafe_model_paths(tmp_path):
+    from tools.phase8_shadow_build import ShadowBuildError, run_shadow_build
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"models": [{"model_id": "../overwrite"}]}), encoding="utf-8")
+    with pytest.raises(ShadowBuildError, match="safe model_id"):
+        run_shadow_build(manifest, tmp_path / "out", min_nodes=1, repeats=1)
