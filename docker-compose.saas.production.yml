@@ -1,4 +1,26 @@
 services:
+  sector-index-redis:
+    image: redis:7-alpine
+    user: "999:999"
+    command: ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\" --save \"\" --appendonly no"]
+    environment:
+      REDIS_PASSWORD: ${SECTOR_INDEX_REDIS_PASSWORD:?Set a dedicated Sector Index Redis password}
+    expose: ["6379"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - saas-backend
+
   identity-migrate:
     image: ${IDENTITY_API_IMAGE:?Set an immutable Identity API image reference}
     command:
@@ -750,15 +772,18 @@ services:
 
   sector-index-api:
     image: ${SECTOR_INDEX_API_IMAGE:?Set an immutable Sector Index API image reference}
-    command: ["uvicorn","sector_index_service.api:app","--host","0.0.0.0","--port","8000","--workers","${SECTOR_INDEX_WEB_WORKERS:-2}"]
+    command: ["uvicorn","sector_index_service.api:app","--host","0.0.0.0","--port","8000","--workers","${SECTOR_INDEX_WEB_WORKERS:-1}"]
     environment:
       APP_ENV: production
+      SECTOR_INDEX_REDIS_URL: redis://:${SECTOR_INDEX_REDIS_PASSWORD:?Set Sector Index Redis password}@sector-index-redis:6379/0
       SECTOR_INDEX_DB_PATH: /var/lib/tloomberg/sector-index/sector_index.sqlite
       SECTOR_INDEX_TRUSTED_HOSTS: ${SAAS_TRUSTED_HOSTS:?Set explicit public hostnames}
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set private Identity service token}
     depends_on:
       identity-api:
+        condition: service_healthy
+      sector-index-redis:
         condition: service_healthy
     expose:
       - "8000"

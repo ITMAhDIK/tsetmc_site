@@ -55,8 +55,10 @@ jobs:
         run: python -m pip install -r requirements-saas.txt
       - name: Install Investor Relationship API and test dependencies
         run: python -m pip install -r requirements-investor-relationships.txt
-      - name: Install Sector Index Phase 0 audit dependency
-        run: python -m pip install openpyxl
+      - name: Install Sector Index runtime and audit dependencies
+        run: |
+          python -m pip install -r requirements-sector-index.txt
+          python -m pip install openpyxl
       - name: Lint (blocking - undefined names, dead imports)
         run: |
           python -m pip install "ruff==0.17.6"

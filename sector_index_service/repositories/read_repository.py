@@ -5,6 +5,9 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..observability import DB_QUERIES
+from ..read_cache import cached_read
+
 
 class SectorIndexReadRepository:
     """Read adapter for the service-owned index database; never initializes or writes."""
@@ -21,6 +24,7 @@ class SectorIndexReadRepository:
         connection = sqlite3.connect(uri, uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only=ON")
+        connection.set_trace_callback(lambda _sql: DB_QUERIES.inc())
         connection.execute("PRAGMA busy_timeout=5000")
         try:
             yield connection
@@ -170,27 +174,58 @@ class SectorIndexReadRepository:
                 )
             ]
 
+    def latest_quality_rows(self, index_ids):
+        ids = list(dict.fromkeys(index_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        sql = (
+            "SELECT q.* FROM index_data_quality q JOIN ("
+            "SELECT index_id,MAX(date) AS latest_date FROM index_data_quality "
+            f"WHERE index_id IN ({marks}) GROUP BY index_id) x "
+            "ON x.index_id=q.index_id AND x.latest_date=q.date"
+        )
+        with self.connect() as conn:
+            return {row["index_id"]: dict(row) for row in conn.execute(sql, ids)}
+
+    def publication_state(self):
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT generation,published_at FROM index_publication_state WHERE singleton_id=1"
+            ).fetchone()
+            return dict(row) if row else {"generation": 0, "published_at": None}
+
     def constituents(
         self, index_id, day, *, include_unverified=False, limit=500, offset=0
     ):
         clauses = [
-            "index_id=?",
-            "valid_from<=?",
-            "(valid_to IS NULL OR valid_to>?)",
+            "c.index_id=?",
+            "c.valid_from<=?",
+            "(c.valid_to IS NULL OR c.valid_to>?)",
         ]
-        args = [index_id, day, day]
+        args = [day, day, day, index_id, day, day]
         if not include_unverified:
             clauses.append(
                 "membership_confidence IN ('verified','source_confirmed')"
             )
         args.extend([limit + 1, offset])
         sql = (
-            "SELECT index_id,sector_code,ins_code,valid_from,valid_to,initial_weight,"
-            "adjustment_factor,membership_source,membership_confidence "
-            "FROM sector_index_constituents WHERE "
+            "SELECT c.index_id,c.sector_code,c.ins_code,c.valid_from,c.valid_to,c.initial_weight,"
+            "c.adjustment_factor,c.membership_source,c.membership_confidence,"
+            "m.symbol,m.instrument_name,m.market,w.weight AS weight,"
+            "q.coverage_ratio,q.quality_status AS index_quality_status "
+            "FROM sector_index_constituents c "
+            "LEFT JOIN instrument_metadata m ON m.ins_code=c.ins_code "
+            "LEFT JOIN constituent_weight_history w ON w.index_id=c.index_id AND w.ins_code=c.ins_code "
+            "AND w.valid_from<=? AND (w.valid_to IS NULL OR w.valid_to>?) "
+            "LEFT JOIN index_data_quality q ON q.index_id=c.index_id AND q.date=? WHERE "
             + " AND ".join(clauses)
-            + " ORDER BY ins_code LIMIT ? OFFSET ?"
+            + " ORDER BY c.ins_code LIMIT ? OFFSET ?"
         )
         with self.connect() as conn:
             rows = [dict(row) for row in conn.execute(sql, args)]
         return rows[:limit], len(rows) > limit
+
+
+for _method_name in ("definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state"):
+    setattr(SectorIndexReadRepository, _method_name, cached_read(getattr(SectorIndexReadRepository, _method_name)))

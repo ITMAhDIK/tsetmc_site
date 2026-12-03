@@ -1,4 +1,15 @@
 services:
+  sector-index-redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    expose: ["6379"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   saas-postgres:
     image: postgres:16-alpine
     container_name: tloomberg-saas-postgres
@@ -365,12 +376,15 @@ services:
       dockerfile: Dockerfile.sector-index
     environment:
       APP_ENV: development
+      SECTOR_INDEX_REDIS_URL: redis://sector-index-redis:6379/0
       SECTOR_INDEX_DB_PATH: /var/lib/tloomberg/sector-index/sector_index.sqlite
       SECTOR_INDEX_TRUSTED_HOSTS: ${SAAS_DOMAIN:?Set SAAS_DOMAIN},sector-index-api,localhost,127.0.0.1
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the private Identity service token}
     depends_on:
       identity-api:
+        condition: service_healthy
+      sector-index-redis:
         condition: service_healthy
     expose:
       - "8000"

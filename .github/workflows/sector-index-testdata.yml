@@ -1,4 +1,4 @@
-name: Sector Index Phases 0, 1, 2, 3 and 4 Tests
+name: Sector Index Phases 0-5 Validation
 
 on:
   push:
@@ -7,9 +7,15 @@ on:
       - 'tools/audit_sector_index_testdata.py'
       - 'tools/benchmark_sector_index_engine.py'
       - 'tools/benchmark_sector_index_phase2.py'
+      - 'sector_index_service/**'
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
       - 'sector_index_service/**'
+      - 'tools/benchmark_sector_index_api.py'
+      - 'requirements-sector-index.txt'
+      - 'Dockerfile.sector-index'
+      - 'docker-compose.saas.yml'
+      - 'docker-compose.saas.production.yml'
       - 'docs/architecture/SECTOR_INDEX_PHASE_3_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_4_VALIDATION.md'
       - 'sector_index_service/validation/**'
@@ -25,9 +31,15 @@ on:
       - 'tools/audit_sector_index_testdata.py'
       - 'tools/benchmark_sector_index_engine.py'
       - 'tools/benchmark_sector_index_phase2.py'
+      - 'sector_index_service/**'
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
       - 'sector_index_service/**'
+      - 'tools/benchmark_sector_index_api.py'
+      - 'requirements-sector-index.txt'
+      - 'Dockerfile.sector-index'
+      - 'docker-compose.saas.yml'
+      - 'docker-compose.saas.production.yml'
       - 'docs/architecture/SECTOR_INDEX_PHASE_3_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_4_VALIDATION.md'
       - 'sector_index_service/validation/**'
@@ -213,3 +225,82 @@ jobs:
           name: sector-index-phase2-benchmark
           path: output/sector_index_phase2_benchmark.json
           if-no-files-found: warn
+
+  phase5-api-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout the pinned real-world TSETMC workbook dataset
+        uses: actions/checkout@v4
+        with:
+          repository: ITMAhDIK/tsetmc-affinity-test-data
+          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          path: .test-data/tsetmc-affinity-test-data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Sector Index API, benchmark and test dependencies
+        run: python -m pip install -r requirements-sector-index.txt pytest openpyxl
+      - name: Compile API, repository, cache and benchmark modules
+        run: python -m compileall -q sector_index_service tools/benchmark_sector_index_api.py
+      - name: Run Phase 5 API, metrics, schema, cache and limiter regression tests
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+        run: python -m pytest -q tests/sector_index_service/test_phase5_api.py tests/sector_index_service/test_repositories_api.py
+      - name: Build a disposable SQLite database from all eligible real workbooks
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
+          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_real_data.sqlite
+        run: >-
+          python -m pytest -q
+          tests/sector_index_service/test_real_testdata.py
+          -k all_eligible_selected_workbooks_through_phase1_phase2_phase3
+      - name: Benchmark p50 p95 p99 SQL count RSS and throughput on real-data API
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+        run: >-
+          python tools/benchmark_sector_index_api.py
+          --database output/sector_index_real_data.sqlite
+          --requests 400
+          --concurrency 16
+          --output output/sector_index_api_benchmark.json
+      - name: Build the real Sector Index Docker image
+        run: docker build -f Dockerfile.sector-index -t sector-index-api:ci .
+      - name: Start isolated Redis and Sector Index containers with read-only database mount
+        run: |
+          docker network create sector-index-ci
+          docker run -d --name sector-index-redis --network sector-index-ci redis:7-alpine
+          docker run -d --name sector-index-api --network sector-index-ci \
+            -p 127.0.0.1:8000:8000 \
+            -e APP_ENV=production \
+            -e SECTOR_INDEX_REDIS_URL=redis://sector-index-redis:6379/0 \
+            -e SECTOR_INDEX_DB_PATH=/var/lib/tloomberg/sector-index/sector_index.sqlite \
+            -v "$PWD/output/sector_index_real_data.sqlite:/var/lib/tloomberg/sector-index/sector_index.sqlite:ro" \
+            sector-index-api:ci
+      - name: Verify container readiness, Prometheus endpoint, Redis and read-only database
+        run: |
+          for attempt in $(seq 1 40); do
+            if curl --fail http://127.0.0.1:8000/readyz >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail http://127.0.0.1:8000/readyz
+          curl --fail http://127.0.0.1:8000/metrics | grep -q sector_index_http_requests_total
+          docker exec sector-index-api python -c "from sector_index_service.observability import consume_rate_limit; assert consume_rate_limit('ci-shared', 2, 60); assert consume_rate_limit('ci-shared', 2, 60); assert not consume_rate_limit('ci-shared', 2, 60)"
+          docker exec sector-index-api python -c "import sqlite3; p='/var/lib/tloomberg/sector-index/sector_index.sqlite'; c=sqlite3.connect('file:'+p+'?mode=ro', uri=True); c.execute('PRAGMA query_only=ON'); assert c.execute('PRAGMA query_only').fetchone()[0] == 1"
+          if docker exec sector-index-api python -c "import sqlite3; c=sqlite3.connect('file:/var/lib/tloomberg/sector-index/sector_index.sqlite?mode=ro', uri=True); c.execute('CREATE TABLE must_fail(x)')"; then echo 'unexpected writable DB'; exit 1; else echo 'read-only database mount verified'; fi
+      - name: Upload real-data benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-index-phase5-real-api-benchmark
+          path: output/sector_index_api_benchmark.json
+          if-no-files-found: warn
+      - name: Stop isolated containers
+        if: always()
+        run: |
+          docker rm -f sector-index-api sector-index-redis || true
+          docker network rm sector-index-ci || true

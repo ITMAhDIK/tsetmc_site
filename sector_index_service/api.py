@@ -1,6 +1,7 @@
 """Independent, authenticated, read-only Sector Index HTTP API."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -12,11 +13,12 @@ from uuid import uuid4
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from analytics_service.identity import current_user
 from .repositories.read_repository import SectorIndexReadRepository
 from .services.query_service import VARIANTS, aggregate_history, compare_series, performance_summary
+from .observability import HTTP_DURATION, HTTP_ERRORS, HTTP_INFLIGHT, HTTP_REQUESTS, RATE_LIMITED, consume_rate_limit, metrics_payload, rate_limit_key
 
 DB_PATH = os.getenv("SECTOR_INDEX_DB_PATH", "/var/lib/tloomberg/sector-index/sector_index.sqlite")
 logger = logging.getLogger("tloomberg.sector_index.api")
@@ -43,8 +45,37 @@ async def request_context(request: Request, call_next):
     request_id = supplied if re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", supplied) else str(uuid4())
     request.state.request_id = request_id
     started = time.perf_counter()
+    route = request.url.path
+    HTTP_INFLIGHT.inc()
     try:
-        response = await call_next(request)
+        if route.startswith("/api/v1/sector-indices") and request.method in {"GET", "HEAD"} and os.getenv("APP_ENV") != "test":
+            try:
+                allowed = await asyncio.to_thread(
+                    consume_rate_limit, rate_limit_key(request),
+                    int(os.getenv("SECTOR_INDEX_RATE_LIMIT", "120")),
+                    int(os.getenv("SECTOR_INDEX_RATE_WINDOW", "60")),
+                )
+            except Exception:
+                logger.exception("sector_index_rate_limiter_unavailable")
+                if os.getenv("APP_ENV") == "production":
+                    response = JSONResponse(status_code=503, content={"error": {
+                        "code": "dependency_unavailable", "message": "Rate limiting dependency unavailable",
+                        "request_id": request_id, "details": {},
+                    }})
+                    allowed = None
+                else:
+                    allowed = True
+            if allowed is False:
+                RATE_LIMITED.inc()
+                response = JSONResponse(status_code=429, content={"error": {
+                    "code": "rate_limited", "message": "Request rate limit exceeded",
+                    "request_id": request_id, "details": {},
+                }})
+                response.headers["Retry-After"] = os.getenv("SECTOR_INDEX_RATE_WINDOW", "60")
+            elif allowed is True:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
     except sqlite3.Error:
         logger.exception("sector_index_storage_failed request_id=%s", request_id)
         response = JSONResponse(status_code=503, content={"error": {
@@ -57,12 +88,19 @@ async def request_context(request: Request, call_next):
             "code": "internal_error", "message": "The request could not be completed",
             "request_id": request_id, "details": {},
         }})
+    finally:
+        HTTP_INFLIGHT.dec()
+    route_obj = request.scope.get("route")
+    route_label = getattr(route_obj, "path", request.url.path)
+    elapsed = time.perf_counter() - started
+    HTTP_REQUESTS.labels(request.method, route_label, str(response.status_code)).inc()
+    if response.status_code >= 400:
+        HTTP_ERRORS.labels(route_label, str(response.status_code)).inc()
+    HTTP_DURATION.labels(request.method, route_label).observe(elapsed)
     response.headers["X-Request-ID"] = request_id
     logger.info("sector_index_request method=%s path=%s status=%s duration_ms=%.2f request_id=%s",
-                request.method, request.url.path, response.status_code,
-                (time.perf_counter() - started) * 1000, request_id)
+                request.method, request.url.path, response.status_code, elapsed * 1000, request_id)
     return response
-
 
 
 @app.exception_handler(RequestValidationError)
@@ -114,6 +152,11 @@ def _definitions_for(repo, sector_code, index_type=None):
     if not rows:
         raise HTTPException(404, "sector index series not found")
     return rows
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics():
+    return Response(content=metrics_payload(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @app.get("/healthz")
@@ -214,6 +257,7 @@ def rankings(
     definitions = repo.definitions(variant=index_type, limit=500)
     latest_map = repo.latest_rows([x["index_id"] for x in definitions])
     performance_map = repo.performance_rows([x["index_id"] for x in definitions])
+    quality_map = repo.latest_quality_rows([x["index_id"] for x in definitions])
     candidates = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
@@ -229,7 +273,7 @@ def rankings(
             "sector_code": definition["group_code"], "index_id": definition["index_id"],
             "index_type": index_type, "period": period, "period_return": value,
             "relative_strength": None, "volatility": None,
-            "constituent_count": latest["constituent_count"], "data_completeness": None,
+            "constituent_count": latest["constituent_count"], "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
             "validation_status": latest["quality_status"], "trading_date": latest["date"],
         })
     candidates.sort(key=lambda x: (x["period_return"] if sort_order == "asc" else -x["period_return"],
@@ -262,6 +306,7 @@ def list_indices(
                        ("price_return" if return_type == "price" else "total_return")]
     latest_map = repo.latest_rows([d["index_id"] for d in definitions])
     performance_map = repo.performance_rows([d["index_id"] for d in definitions])
+    quality_map = repo.latest_quality_rows([d["index_id"] for d in definitions])
     rows = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
@@ -275,7 +320,9 @@ def list_indices(
             "performance": performance_summary(performance_map.get(definition["index_id"], []), latest),
             "constituent_count": latest["constituent_count"] if latest else None,
             "validation_status": latest["quality_status"] if latest else "not_calculated",
-            "trading_date": latest["date"] if latest else None, "data_completeness": None,
+            "trading_date": latest["date"] if latest else None,
+            "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
+            "last_calculated_at": quality_map.get(definition["index_id"], {}).get("calculated_at"),
             "base_date": definition["base_date"], "base_value": definition["base_value"],
             "methodology_version": definition["methodology_version"],
         })
@@ -362,14 +409,14 @@ def sector_constituents(
     except sqlite3.OperationalError:
         raise HTTPException(503, "Constituent history is unavailable") from None
     for row in rows:
-        row["initial_weight"] = row.pop("initial_weight")
-        row["weight"] = None
-        row["weight_status"] = "not_persisted_as_of_date" if include_weights else "not_requested"
-        row["symbol"] = None
-        row["instrument_name"] = None
+        row["weight_status"] = (
+            "persisted_historical_weight" if row.get("weight") is not None
+            else ("not_persisted_as_of_date" if include_weights else "not_requested")
+        )
         row["market_cap"] = None
         row["price_date"] = None
-        row["data_quality_status"] = row["membership_confidence"]
+        row["data_quality_status"] = row.get("index_quality_status") or row["membership_confidence"]
+        row.pop("index_quality_status", None)
     return {"data": rows, "meta": {
         "sector_code": sector_code, "as_of": day.isoformat(), "limit": limit,
         "offset": offset, "has_more": has_more,
@@ -386,6 +433,7 @@ def sector_detail(sector_code: str, _principal=Depends(current_user)):
         raise HTTPException(404, "sector index not found")
     latest_map = repo.latest_rows([d["index_id"] for d in definitions])
     performance_map = repo.performance_rows([d["index_id"] for d in definitions])
+    quality_map = repo.latest_quality_rows([d["index_id"] for d in definitions])
     indices = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
@@ -399,6 +447,7 @@ def sector_detail(sector_code: str, _principal=Depends(current_user)):
             "validation_status": latest["quality_status"] if latest else "not_calculated",
             "methodology_version": definition["methodology_version"],
             "base_date": definition["base_date"], "base_value": definition["base_value"],
-            "data_completeness": None, "last_calculated_at": None,
+            "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
+            "last_calculated_at": quality_map.get(definition["index_id"], {}).get("calculated_at"),
         })
     return {"data": {"sector_code": sector_code, "sector_name": None, "indices": indices}}

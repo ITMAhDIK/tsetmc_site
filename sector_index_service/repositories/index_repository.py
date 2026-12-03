@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ..models.index import IndexVariant
+from ..observability import redis_client
+from ..read_cache import invalidate_after_publication
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS index_definitions(
@@ -34,6 +36,27 @@ CREATE TABLE IF NOT EXISTS calculation_checkpoints(
 );
 CREATE INDEX IF NOT EXISTS idx_index_stage_run_date
  ON index_daily_values_staging(run_id,date);
+CREATE TABLE IF NOT EXISTS index_publication_state(
+ singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
+ generation INTEGER NOT NULL DEFAULT 0, published_at TEXT
+);
+INSERT OR IGNORE INTO index_publication_state(singleton_id,generation) VALUES(1,0);
+CREATE TABLE IF NOT EXISTS instrument_metadata(
+ ins_code TEXT PRIMARY KEY, symbol TEXT, instrument_name TEXT, market TEXT,
+ source TEXT, source_as_of TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS constituent_weight_history(
+ index_id TEXT NOT NULL, ins_code TEXT NOT NULL, valid_from TEXT NOT NULL,
+ valid_to TEXT, weight REAL NOT NULL CHECK(weight>=0 AND weight<=1),
+ weight_kind TEXT NOT NULL, source TEXT NOT NULL,
+ PRIMARY KEY(index_id,ins_code,valid_from)
+);
+CREATE TABLE IF NOT EXISTS index_data_quality(
+ index_id TEXT NOT NULL, date TEXT NOT NULL, expected_constituents INTEGER,
+ observed_constituents INTEGER NOT NULL, coverage_ratio REAL,
+ missing_observations INTEGER NOT NULL DEFAULT 0, quality_status TEXT NOT NULL,
+ calculated_at TEXT, PRIMARY KEY(index_id,date)
+);
 """
 
 
@@ -261,7 +284,7 @@ class IndexRepository:
             )
         return len(rows)
 
-    def promote_run(self, run_id, definitions, completed_at):
+    def promote_run(self, run_id, definitions, completed_at, *, instrument_metadata=(), weight_history=(), data_quality=()):
         """Atomically publish a complete staged generation, preserving old output until commit."""
         self._writable()
         definition_rows = self._definition_rows(definitions)
@@ -294,12 +317,82 @@ class IndexRepository:
             c.execute("DELETE FROM index_daily_values_staging WHERE run_id=?", (run_id,))
             c.execute("DELETE FROM calculation_checkpoints WHERE run_id=?", (run_id,))
             c.execute(
+                "UPDATE index_publication_state SET generation=generation+1,published_at=? WHERE singleton_id=1",
+                (completed_at,),
+            )
+            c.execute(
+                f"DELETE FROM index_data_quality WHERE index_id IN ({selected_placeholders})",
+                index_ids,
+            )
+            if instrument_metadata:
+                c.executemany(
+                    """INSERT INTO instrument_metadata
+                    (ins_code,symbol,instrument_name,market,source,source_as_of,updated_at)
+                    VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(ins_code) DO UPDATE SET symbol=excluded.symbol,
+                    instrument_name=excluded.instrument_name,market=excluded.market,
+                    source=excluded.source,source_as_of=excluded.source_as_of,
+                    updated_at=excluded.updated_at""",
+                    [(x["ins_code"],x.get("symbol"),x.get("instrument_name"),x.get("market"),
+                      x["source"],x.get("source_as_of"),x.get("updated_at",completed_at))
+                     for x in instrument_metadata],
+                )
+            if weight_history:
+                c.executemany(
+                    """INSERT INTO constituent_weight_history
+                    (index_id,ins_code,valid_from,valid_to,weight,weight_kind,source)
+                    VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(index_id,ins_code,valid_from) DO UPDATE SET
+                    valid_to=excluded.valid_to,weight=excluded.weight,
+                    weight_kind=excluded.weight_kind,source=excluded.source""",
+                    [(x["index_id"],x["ins_code"],x["valid_from"],x.get("valid_to"),
+                      float(x["weight"]),x["weight_kind"],x["source"])
+                     for x in weight_history],
+                )
+            if data_quality:
+                c.executemany(
+                    """INSERT INTO index_data_quality
+                    (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+                     missing_observations,quality_status,calculated_at)
+                    VALUES(?,?,?,?,?,?,?,?)
+                    ON CONFLICT(index_id,date) DO UPDATE SET
+                    expected_constituents=excluded.expected_constituents,
+                    observed_constituents=excluded.observed_constituents,
+                    coverage_ratio=excluded.coverage_ratio,
+                    missing_observations=excluded.missing_observations,
+                    quality_status=excluded.quality_status,calculated_at=excluded.calculated_at""",
+                    [(x["index_id"],x["date"],x.get("expected_constituents"),
+                      int(x["observed_constituents"]),x.get("coverage_ratio"),
+                      x.get("missing_observations"),x["quality_status"],
+                      x.get("calculated_at",completed_at)) for x in data_quality],
+                )
+            if not data_quality:
+                c.execute(
+                    f"""INSERT INTO index_data_quality
+                    (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+                     missing_observations,quality_status,calculated_at)
+                    SELECT index_id,date,NULL,constituent_count,NULL,NULL,quality_status,?
+                    FROM index_daily_values WHERE index_id IN ({selected_placeholders})""",
+                    [completed_at, *index_ids],
+                )
+            c.execute(
                 "UPDATE calculation_runs SET status='success',completed_at=?,error_summary=NULL WHERE run_id=?",
                 (completed_at, run_id),
             )
             exists = c.execute("SELECT 1 FROM calculation_runs WHERE run_id=?", (run_id,)).fetchone()
             if exists is None:
                 raise KeyError(f"calculation run not found: {run_id}")
+        try:
+            client = redis_client()
+            if client is not None:
+                with self.connect() as c:
+                    generation = c.execute(
+                        "SELECT generation FROM index_publication_state WHERE singleton_id=1"
+                    ).fetchone()[0]
+                invalidate_after_publication(client, int(generation))
+        except Exception:
+            # Publication is durable; versioned keys prevent stale reads if Redis is down.
+            pass
         return staged
 
     def fail_run(self, run_id, completed_at, error):

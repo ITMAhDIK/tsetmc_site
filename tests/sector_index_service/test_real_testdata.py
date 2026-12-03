@@ -4,6 +4,7 @@ The selected fixture has no validated dividend ledger. It is suitable for a
 price-index path smoke test only; total-return output must remain unsupported.
 """
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -311,6 +312,15 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         assert connection.execute(
             "SELECT COUNT(*) FROM calculation_checkpoints"
         ).fetchone()[0] == 0
+
+    benchmark_db = os.getenv("SECTOR_INDEX_BENCHMARK_DB_PATH")
+    if benchmark_db:
+        destination = Path(benchmark_db)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        import sqlite3
+        with sqlite3.connect(tmp_path / "sector-index-integration.sqlite") as connection:
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        shutil.copy2(tmp_path / "sector-index-integration.sqlite", destination)
 
     quality = membership_service.quality_report()["membership"]
     assert quality["membership_records"] == 114 * len(variants)

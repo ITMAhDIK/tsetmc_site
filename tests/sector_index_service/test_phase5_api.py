@@ -154,3 +154,109 @@ def test_phase5_parameterized_queries_reject_injection_and_unavailable_filters(t
         assert invalid_type.status_code == 422
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_prometheus_metrics_and_extended_schema(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get("/metrics")
+        assert response.status_code == 200
+        assert "sector_index_http_requests_total" in response.text
+        assert "sector_index_http_request_duration_seconds" in response.text
+        assert "sector_index_sql_queries_total" in response.text
+    finally:
+        api.app.dependency_overrides.clear()
+
+    import sqlite3
+    with sqlite3.connect(path) as connection:
+        tables = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert {
+        "index_publication_state", "instrument_metadata",
+        "constituent_weight_history", "index_data_quality",
+    }.issubset(tables)
+
+
+def test_phase5_read_repository_is_query_only(tmp_path):
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    repository = SectorIndexReadRepository(path)
+    with repository.connect() as connection:
+        assert connection.execute("PRAGMA query_only").fetchone()[0] == 1
+        import sqlite3
+        with pytest.raises(sqlite3.OperationalError):
+            connection.execute("CREATE TABLE forbidden_write(id INTEGER)")
+
+
+def test_phase5_shared_rate_limiter_uses_atomic_redis_counter(monkeypatch):
+    from sector_index_service import observability
+
+    class FakeRedis:
+        def __init__(self):
+            self.count = 0
+            self.key = None
+        def eval(self, script, key_count, key, ttl):
+            assert key_count == 1
+            assert "INCR" in script and "EXPIRE" in script
+            self.key = key
+            self.count += 1
+            return self.count
+
+    fake = FakeRedis()
+    monkeypatch.setattr(observability, "redis_client", lambda: fake)
+    assert observability.consume_rate_limit("shared-key", 2, 60) is True
+    assert observability.consume_rate_limit("shared-key", 2, 60) is True
+    assert observability.consume_rate_limit("shared-key", 2, 60) is False
+    assert fake.key.startswith("shared-key:")
+
+
+def test_phase5_api_exposes_only_persisted_metadata_weights_and_quality(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    import sqlite3
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO instrument_metadata
+            (ins_code,symbol,instrument_name,market,source,source_as_of,updated_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            ("G1-A", "AAA", "Alpha Co", "TSE", "fixture", "2026-01-03", "2026-01-03T16:00:00Z"),
+        )
+        connection.execute(
+            """INSERT INTO constituent_weight_history
+            (index_id,ins_code,valid_from,valid_to,weight,weight_kind,source)
+            VALUES(?,?,?,?,?,?,?)""",
+            ("G1:sector_cap_price", "G1-A", "2026-01-01", None, 0.375, "market_cap", "fixture"),
+        )
+        connection.execute(
+            """INSERT INTO index_data_quality
+            (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+             missing_observations,quality_status,calculated_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            ("G1:sector_cap_price", "2026-01-03", 4, 3, 0.75, 1, "valid", "2026-01-03T16:00:00Z"),
+        )
+    client = _client(path, monkeypatch)
+    try:
+        detail = client.get("/api/v1/sector-indices/G1")
+        assert detail.status_code == 200
+        cap = next(x for x in detail.json()["data"]["indices"] if x["index_type"] == "sector_cap_price")
+        assert cap["data_completeness"] == 0.75
+        assert cap["last_calculated_at"] == "2026-01-03T16:00:00Z"
+
+        constituents = client.get(
+            "/api/v1/sector-indices/G1/constituents",
+            params={"date": "2026-01-03", "include_weights": "true"},
+        )
+        assert constituents.status_code == 200
+        row = constituents.json()["data"][0]
+        assert row["symbol"] == "AAA"
+        assert row["instrument_name"] == "Alpha Co"
+        assert row["weight"] == 0.375
+        assert row["weight_status"] == "persisted_historical_weight"
+    finally:
+        api.app.dependency_overrides.clear()
