@@ -444,3 +444,25 @@ def test_phase5_constituents_hide_weights_when_not_requested(tmp_path, monkeypat
         assert response.json()["data"][0]["weight_status"] == "not_requested"
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_production_readiness_requires_redis_rate_limiter(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("SECTOR_INDEX_REDIS_URL", raising=False)
+    try:
+        unavailable = client.get("/readyz")
+        assert unavailable.status_code == 503
+
+        class ReadyRedis:
+            def ping(self):
+                return True
+
+        monkeypatch.setattr(api, "redis_client", lambda: ReadyRedis())
+        ready = client.get("/readyz")
+        assert ready.status_code == 200
+        assert ready.json()["dependencies"]["rate_limiter"] == "ready"
+    finally:
+        api.app.dependency_overrides.clear()
