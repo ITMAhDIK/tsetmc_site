@@ -163,8 +163,8 @@ jobs:
       - name: Verify Investor Network Phase 8 shadow-build and read-only integration gates
         run: |
           python -m py_compile tools/phase8_shadow_build.py
-          python -m pytest -q \\
-            tests/investor_network_service/test_service_integration.py \\
+          python -m pytest -q \
+            tests/investor_network_service/test_service_integration.py \
             tests/investor_network_service/test_phase8_hardening.py -k phase8
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
