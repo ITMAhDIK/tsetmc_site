@@ -37,17 +37,17 @@ def build_reports(
     industry_instruments = industry_data.get("instruments", {})
     industry_names = {}
     sector_counts = Counter()
-    for code, record in audit["classification"].get("instruments", {}).items():
-        record["market_group_code"] = record.get("market_group_code") or record.get("group_code", "")
-        official = industry_instruments.get(code, {})
+    # Phase 0 intentionally omits the full instrument map from its compact
+    # report. Build industry counts from the official cSecVal identity payload,
+    # never from the cgrValCot market-group counts retained by Phase 0.
+    for official in industry_instruments.values():
         sector_code = str(official.get("sector_code") or "").strip()
-        record["group_code"] = sector_code
-        record["sector_name"] = str(official.get("sector_name") or "").strip()
+        sector_name = str(official.get("sector_name") or "").strip()
         if sector_code:
             sector_counts[sector_code] += 1
-            industry_names.setdefault(sector_code, record["sector_name"])
-    audit["classification"]["group_member_counts"] = dict(sorted(sector_counts.items()))
-    audit["classification"]["group_count"] = len(sector_counts)
+            industry_names.setdefault(sector_code, sector_name)
+    audit["classification"]["industry_group_member_counts"] = dict(sorted(sector_counts.items()))
+    audit["classification"]["industry_group_count"] = len(sector_counts)
     for aligned in audit["price_and_shares"]["price_share_alignment"]:
         official = industry_instruments.get(aligned["ins_code"], {})
         aligned["market_group_code"] = aligned.get("market_group_code") or aligned.get("group_code", "")
@@ -60,7 +60,7 @@ def build_reports(
         for item in industry_data.get("official_index_catalogue", [])
     }
     official_histories = industry_data.get("official_industry_index_histories", {})
-    eligible = audit["classification"].get("group_member_counts", {})
+    eligible = sector_counts
     matched_by_group = Counter()
     aligned_by_group = defaultdict(list)
     workbook_by_code = {row["ins_code"]: row for row in audit["instrument_workbooks"] if row.get("ins_code")}
