@@ -272,7 +272,7 @@
   }
 
   async function loadHistory(row) {
-    const query = new URLSearchParams({ index_type: row.index_type, limit: "2000" });
+    const query = new URLSearchParams({ index_type: row.index_type, limit: "5000" });
     if ($("history-start").value) query.set("start_date", $("history-start").value);
     if ($("history-end").value) query.set("end_date", $("history-end").value);
     $("history-loading").hidden = false;
