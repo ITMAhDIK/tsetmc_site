@@ -108,10 +108,15 @@ def active_run(conn: sqlite3.Connection) -> sqlite3.Row:
     required={"service_metadata","network_runs","network_nodes","network_edges","network_communities"}
     if not required.issubset(tables):
         raise NetworkRepositoryError("Investor Network database schema is incomplete")
+    schema=conn.execute("SELECT value FROM service_metadata WHERE key='schema_version'").fetchone()
+    if schema is None or str(schema["value"]) != "1":
+        raise NetworkRepositoryError("unsupported Investor Network database schema version")
     meta=conn.execute("SELECT value FROM service_metadata WHERE key='active_run_id'").fetchone()
     if meta is None:
         raise NetworkRepositoryError("Investor Network has no published run")
     run=conn.execute("SELECT * FROM network_runs WHERE run_id=? AND status='completed'",(meta["value"],)).fetchone()
     if run is None:
         raise NetworkRepositoryError("active Investor Network run is missing or incomplete")
+    if int(run["schema_version"]) != 1 or str(run["service_version"]) != "1.0.0":
+        raise NetworkRepositoryError("active Investor Network run uses an unsupported schema or service version")
     return run

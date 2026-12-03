@@ -549,6 +549,7 @@ services:
 volumes:
   market_sidecar:
   investor_relationship_data:
+  investor_network_data:
   market_caddy_data:
   market_caddy_config:
 

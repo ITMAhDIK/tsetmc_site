@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from investor_network_service import api
 from investor_network_service.dataset_benchmark import load_dataset_benchmark
 from investor_network_service.graph_builder import NetworkBuildError,build_network_snapshot
-from investor_network_service.repository import readonly_connection
+from investor_network_service.repository import NetworkRepositoryError, active_run, readonly_connection
 
 
 def _phase4(path, *, fingerprint="123:456",feature_run="feature-run-1"):
@@ -242,7 +242,12 @@ def test_phase6_phase3_adapter_requires_exact_phase2_lineage(prepared,tmp_path):
     try:
         row=conn.execute("""SELECT capital_tier_code FROM network_nodes
             WHERE run_id='network-run-phase3' AND investor_key='share_id:101'""").fetchone()
+        baseline_score=conn.execute("""SELECT score FROM network_edges
+            WHERE run_id='network-run-1' AND graph_type='co_investment_overlap'""").fetchone()[0]
+        classified_score=conn.execute("""SELECT score FROM network_edges
+            WHERE run_id='network-run-phase3' AND graph_type='co_investment_overlap'""").fetchone()[0]
         assert row["capital_tier_code"]=="tier_1_large"
+        assert classified_score==baseline_score
     finally:
         conn.close()
 
@@ -255,3 +260,54 @@ def test_phase6_phase3_rejects_mismatched_feature_run(prepared,tmp_path):
         build_network_snapshot(phase4_graph_path=str(graph),feature_store_path=str(feature),
             phase5_report_path=str(report),classification_store_path=str(classification),
             output_db_path=str(output))
+
+
+
+def test_phase6_event_affinity_does_not_mislabel_sector_count_as_shared_dates():
+    from investor_network_service.affinity_engine import event_affinity_edge
+
+    edge = event_affinity_edge({
+        "investor_a": "share_id:1", "investor_b": "share_id:2",
+        "normalized_score": 50, "confidence_score": 0.8, "identity_confidence": 0.9,
+        "same_instrument_count": 3, "same_sector_count": 7,
+        "first_evidence_date": "2026-01-01", "last_evidence_date": "2026-02-01",
+    })
+    assert edge["common_company_count"] == 3
+    assert edge["shared_observation_dates"] == 0
+
+
+def test_phase6_active_run_rejects_unsupported_service_schema(tmp_path):
+    path = tmp_path / "unsupported.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE service_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        CREATE TABLE network_runs(
+          run_id TEXT PRIMARY KEY,schema_version INTEGER,service_version TEXT,
+          status TEXT,created_at TEXT,node_count INTEGER,edge_count INTEGER);
+        CREATE TABLE network_nodes(run_id TEXT,graph_type TEXT,investor_key TEXT);
+        CREATE TABLE network_edges(run_id TEXT,graph_type TEXT,investor_a TEXT,investor_b TEXT);
+        CREATE TABLE network_communities(run_id TEXT,graph_type TEXT,community_id TEXT);
+        INSERT INTO service_metadata VALUES('schema_version','2');
+        INSERT INTO service_metadata VALUES('active_run_id','old-run');
+        INSERT INTO network_runs VALUES('old-run',1,'1.0.0','completed','2026-12-03',0,0);
+    """)
+    conn.commit()
+    conn.close()
+    conn = readonly_connection(path)
+    try:
+        with pytest.raises(NetworkRepositoryError, match="schema version"):
+            active_run(conn)
+    finally:
+        conn.close()
+
+
+
+def test_phase6_compose_declares_service_owned_volume_and_proxy_route():
+    root = __import__("pathlib").Path(__file__).resolve().parents[2]
+    compose = (root / "docker-compose.market.production.yml").read_text(encoding="utf-8")
+    caddy = (root / "Caddyfile.market").read_text(encoding="utf-8")
+    volume_section = compose.rsplit("\nvolumes:\n", 1)[-1]
+    assert "\n  investor_network_data:\n" in "\n" + volume_section
+    assert "investor_network_data:/var/lib/tloomberg/investor-network" in compose
+    assert "@investorNetwork path /api/v1/network/*" in caddy
+    assert "reverse_proxy investor-network-api:8000" in caddy

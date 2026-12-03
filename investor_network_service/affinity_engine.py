@@ -20,5 +20,5 @@ def event_affinity_edge(row: Mapping[str, Any]) -> dict[str, Any]:
         "confidence":float(row["confidence_score"]),
         "identity_confidence":float(row["identity_confidence"]),
         "common_company_count":int(row["same_instrument_count"]),
-        "shared_observation_dates":int(row["same_sector_count"]),
+        "shared_observation_dates":0,  # not measured by the legacy event-affinity schema
         "overlap_start_date":row["first_evidence_date"],"overlap_end_date":row["last_evidence_date"]}

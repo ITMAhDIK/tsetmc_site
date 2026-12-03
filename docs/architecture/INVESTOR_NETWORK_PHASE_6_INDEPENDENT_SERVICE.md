@@ -73,9 +73,24 @@ Optional flags:
 
 ## Real 147-workbook test collection
 
-The collection in `ITMAhDIK/tsetmc-affinity-test-data` is instrument-to-instrument co-holding research, not a labeled investor-to-investor Phase 4 graph. Its real-data audit/analyzer is executed in a dedicated CI job pinned to dataset commit `d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`. The resulting JSON is validated by `investor_network_service.dataset_benchmark` and can be recorded in service metadata. Exact-legal-name candidates remain review leads and are never promoted to canonical investor identities or Phase 4 edges.
+The collection in `ITMAhDIK/tsetmc-affinity-test-data` is instrument-to-instrument co-holding research, not a labeled investor-to-investor Phase 4 graph. Its real-data audit/analyzer is executed in a dedicated CI job pinned to dataset commit `d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`. The resulting JSON is validated by `investor_network_service.dataset_benchmark` and recorded in service metadata. Exact-legal-name candidates remain review leads and are never promoted to canonical investor identities or Phase 4 edges.
 
-This is a genuine real-workbook compatibility/negative-control test, but it does not pretend that instrument-pair output is interchangeable with Phase 4 investor-pair input. The API/build path itself is integration-tested with Phase 2/4/5 contract fixtures, plus optional Phase 3 and legacy event-affinity fixtures.
+The CI job also runs `tools/phase6_real_dataset_smoke.py` against all 147 instrument workbooks. It selects positive, observed, numeric `share_id` rows, creates disposable Source-universe and Phase-2-contract SQLite fixtures, invokes the actual Phase 4 `rebuild_co_investment_database` repository builder, generates the Phase 5 synthetic-control report, builds the Phase 6 service-owned snapshot, and calls the real FastAPI endpoints through TestClient. It verifies the input database hashes remain unchanged and that name-only candidates are not promoted.
+
+**Important test boundary:** the workbooks are not a real Phase 2 Source/Sidecar database. The harness uses `shares=1` solely as a positive-position existence sentinel, marks workbook instruments eligible only inside its disposable fixture, and does not fabricate prices, market values, or Phase 3 capital tiers. Therefore this is a real-observation Phase 4/6 compatibility and API smoke test, not a substitute for running the Phase 2 builder on genuine Source + Sidecar data. The separate Phase 3 classifier and lineage contract are exercised by disposable integration fixtures.
+
+## Tests
+
+```powershell
+python -m py_compile investor_network_service/*.py
+python -m pytest -q tests/investor_network_service
+```
+
+For the real workbook integration job, install `affinity-test-data` from its repository and run:
+
+```powershell
+python tools/phase6_real_dataset_smoke.py --dataset-root affinity-test-data --benchmark-report output/phase6_real_dataset_analysis.json --output-dir output/phase6-real-service
+```
 
 ## Tests
 
@@ -85,6 +100,16 @@ python -m pytest -q tests/investor_network_service
 ```
 
 Tests cover all endpoints, identity rejection, read-only inputs, exact lineage, append-only snapshots, event graph separation, community isolation, readiness, dataset benchmark semantics, and failure-safe publication.
+
+## Compose profile
+
+The production Compose file contains an opt-in `investor-network` profile. Before starting it, ensure that the Phase 4 graph exists at `investor_relationship_data/investor_co_investment.sqlite`, that the Phase 2 Feature Store path is supplied through `INVESTOR_FEATURE_STORE_PATH`, and that the Phase 5 report path is supplied through `INVESTOR_NETWORK_PHASE5_REPORT_PATH`.
+
+```powershell
+docker compose -f docker-compose.market.production.yml --profile investor-network up -d --build investor-network-worker investor-network-api
+```
+
+The worker writes only to the dedicated `investor_network_data` volume. The API mounts that volume read-only. The Caddy route `/api/v1/network/*` proxies to `investor-network-api` when the profile is enabled. This profile is intentionally opt-in and does not change the default market stack.
 
 ## Operational notes
 

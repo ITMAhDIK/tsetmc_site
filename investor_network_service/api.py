@@ -28,10 +28,10 @@ def _connection():
         conn=readonly_connection(settings.database_path)
         active_run(conn)
         return conn
-    except (OSError,NetworkRepositoryError) as exc:
+    except (OSError,sqlite3.Error,NetworkRepositoryError):
         if conn is not None:
             conn.close()
-        raise HTTPException(status_code=503,detail=str(exc)) from None
+        raise HTTPException(status_code=503,detail="Investor Network database is unavailable or invalid") from None
 
 def _graph_type(value:str)->str:
     if value not in {"co_investment_overlap","event_affinity"}:
@@ -76,8 +76,8 @@ def healthz():
 def readyz():
     try:
         return readiness_payload(settings.database_path)
-    except (OSError,NetworkRepositoryError) as exc:
-        raise HTTPException(status_code=503,detail=str(exc)) from None
+    except (OSError,sqlite3.Error,NetworkRepositoryError):
+        raise HTTPException(status_code=503,detail="Investor Network database is unavailable or invalid") from None
 
 @app.get("/api/v1/network/graph")
 def graph(graph_type:str=Query(default="co_investment_overlap"),

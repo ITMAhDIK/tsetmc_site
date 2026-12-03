@@ -61,24 +61,27 @@ def _load_rows(dataset_root: Path) -> tuple[list[dict], dict[str, str], dict[str
     deduplicated: dict[tuple[str, str, str], dict] = {}
     rejected = {"non_share_id": 0, "non_numeric_id": 0, "untrusted_status": 0}
     for observation in iter_observations(workbooks, allowed_id_schemes={"share_id"}):
-        if observation.id_scheme != "share_id":
+        if observation["id_scheme"] != "share_id":
             rejected["non_share_id"] += 1
             continue
-        raw_status = str(observation.identity_status or "").strip().lower()
-        if raw_status in {"ambiguous_not_linked", "unlinked_record_id", "name_only"}:
+        raw_status = str(observation.get("identity_status") or "").strip().lower()
+        if raw_status == "inferred_exact_match":
+            identity_status, confidence = "inferred_exact_match", 0.85
+        elif raw_status in {"source_id", "stable_source_share_id", "verified_same_source_row"}:
+            identity_status = "stable_source_share_id" if raw_status == "source_id" else raw_status
+            confidence = 1.0 if observation["confidence"] == "high" else 0.85
+        else:
             rejected["untrusted_status"] += 1
             continue
-        shareholder_id = _numeric_id(observation.investor_id)
+        shareholder_id = _numeric_id(observation["investor_id"])
         if shareholder_id is None:
             rejected["non_numeric_id"] += 1
             continue
         investor_key = f"share_id:{shareholder_id}"
-        instrument = str(observation.instrument_id or "").strip()
+        instrument = str(observation["instrument_id"] or "").strip()
         if not instrument:
             continue
-        confidence = 1.0 if observation.confidence == "high" else 0.85
-        identity_status = "stable_source_share_id" if confidence >= 1.0 else "inferred_exact_match"
-        observed_on = observation.observed_on.isoformat()
+        observed_on = observation["observed_on"].isoformat()
         natural_key = (investor_key, instrument, observed_on)
         row = {
             "investor_key": investor_key, "id_scheme": "share_id",
@@ -88,9 +91,9 @@ def _load_rows(dataset_root: Path) -> tuple[list[dict], dict[str, str], dict[str
             "shares": 1.0, "identity_status": identity_status,
             "identity_confidence": confidence,
             "shares_change_status": "test_dataset_change_direction_unavailable",
-            "source_row_id": f"{observation.source}|{instrument}|{investor_key}|{observed_on}",
+            "source_row_id": f"{observation['source']}|{instrument}|{investor_key}|{observed_on}",
             "source_id_scheme": "share_id", "sector_code": None,
-            "sector_name": None, "symbol": Path(observation.source).stem,
+            "sector_name": None, "symbol": Path(observation["source"]).stem,
         }
         previous = deduplicated.get(natural_key)
         if previous is None or confidence > previous["identity_confidence"]:
@@ -192,13 +195,17 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
     )
     phase5_report = run_synthetic_validation(seed=20261203, repetitions=20)
     phase5.write_text(json.dumps(phase5_report, ensure_ascii=False, indent=2), encoding="utf-8")
+    protected = (source, feature, benchmark_report, phase5)
+    input_hashes = {str(path): _digest(path) for path in protected}
     phase4_hash = _digest(phase4)
+    network_hash_before_api = None
     network_result = build_network_snapshot(
         phase4_graph_path=str(phase4), feature_store_path=str(feature),
         phase5_report_path=str(phase5), dataset_benchmark_path=str(benchmark_report),
         output_db_path=str(network), run_id="phase6-real-workbook-dataset",
     )
 
+    network_hash_before_api = _digest(network)
     api.settings = replace(api.settings, database_path=str(network))
     client = TestClient(api.app)
     health, ready = client.get("/healthz"), client.get("/readyz")
@@ -238,7 +245,9 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
     after_hashes = {str(path): _digest(path) for path in protected}
     if input_hashes != after_hashes or phase4_hash != _digest(phase4):
         raise RuntimeError("Phase 6 mutated a protected input or the Phase 4 source graph")
-    network_hash = _digest(network)
+    network_hash_after_api = _digest(network)
+    if network_hash_before_api != network_hash_after_api:
+        raise RuntimeError("read-only Investor Network API changed its service-owned database")
     result = {
         "status": "completed", "source_workbook_count": workbook_count,
         "eligible_observation_count": len(rows),
@@ -257,7 +266,7 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
             "capital_tier_affects_edges": False,
         },
         "protected_inputs_unchanged": True,
-        "service_database_sha256_after_api_reads": network_hash,
+        "service_database_sha256_after_api_reads": network_hash_after_api,
         "limitations": [
             "The 147-workbook collection is not a Phase 2 Source/Sidecar database.",
             "A disposable Phase-2-contract fixture was materialized from observed positive share_id rows.",
