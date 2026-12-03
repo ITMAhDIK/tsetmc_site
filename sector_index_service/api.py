@@ -314,8 +314,21 @@ def list_indices(
         raise HTTPException(422, "unsupported index_type")
     if return_type not in (None, "price", "total_return"):
         raise HTTPException(422, "return_type must be price or total_return")
+    if sort_by not in {"sector_code", "latest_value", "daily_return"}:
+        raise HTTPException(422, "unsupported sort_by")
+    if sort_order not in {"asc", "desc"}:
+        raise HTTPException(422, "sort_order must be asc or desc")
     repo = _repo_or_503()
-    definitions = repo.definitions(variant=index_type, limit=500)
+    paged_in_database = (
+        sort_by == "sector_code" and sort_order == "asc"
+        and status is None and return_type is None
+    )
+    if paged_in_database:
+        definitions = repo.definitions(variant=index_type, limit=limit, offset=offset)
+        total_count = repo.count_definitions(variant=index_type)
+    else:
+        definitions = repo.definitions(variant=index_type, limit=500)
+        total_count = None
     if return_type:
         definitions = [d for d in definitions if VARIANTS[d["variant"]]["return_method"] ==
                        ("price_return" if return_type == "price" else "total_return")]
@@ -341,18 +354,17 @@ def list_indices(
             "base_date": definition["base_date"], "base_value": definition["base_value"],
             "methodology_version": definition["methodology_version"],
         })
-    if sort_by not in {"sector_code", "latest_value", "daily_return"}:
-        raise HTTPException(422, "unsupported sort_by")
-    if sort_order not in {"asc", "desc"}:
-        raise HTTPException(422, "sort_order must be asc or desc")
     keys = {
         "sector_code": lambda x: x["sector_code"],
         "latest_value": lambda x: (x["latest_value"] is not None, x["latest_value"] or 0),
         "daily_return": lambda x: (x["daily_return"] is not None, x["daily_return"] or 0),
     }
-    rows.sort(key=keys[sort_by], reverse=sort_order == "desc")
-    return {"data": rows[offset:offset + limit], "indices": rows[offset:offset + limit],
-            "meta": {"limit": limit, "offset": offset, "total": len(rows)}}
+    if not paged_in_database:
+        rows.sort(key=keys[sort_by], reverse=sort_order == "desc")
+    page_rows = rows if paged_in_database else rows[offset:offset + limit]
+    return {"data": page_rows, "indices": page_rows,
+            "meta": {"limit": limit, "offset": offset,
+                     "total": total_count if total_count is not None else len(rows)}}
 
 
 @app.get("/api/v1/sector-indices/{sector_code}/history")

@@ -387,3 +387,18 @@ def test_phase5_performance_query_returns_bounded_period_observations(tmp_path):
     rows = reader.performance_rows(["G1:sector_cap_price"])
     assert len(rows["G1:sector_cap_price"]) <= 7
     assert {row["quality_status"] for row in rows["G1:sector_cap_price"]} == {"valid"}
+
+
+def test_phase5_sector_code_listing_paginates_in_sql_and_preserves_total(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    try:
+        first = client.get("/api/v1/sector-indices", params={"limit": 1, "offset": 0})
+        second = client.get("/api/v1/sector-indices", params={"limit": 1, "offset": 1})
+        assert first.status_code == second.status_code == 200
+        assert first.json()["meta"]["total"] == second.json()["meta"]["total"] == 2
+        assert len(first.json()["data"]) == len(second.json()["data"]) == 1
+        assert first.json()["data"][0]["sector_code"] != second.json()["data"][0]["sector_code"]
+    finally:
+        api.app.dependency_overrides.clear()

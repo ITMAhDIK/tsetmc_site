@@ -71,6 +71,16 @@ class SectorIndexReadRepository:
         with self.connect() as conn:
             return [dict(row) for row in conn.execute(sql, args)]
 
+    def count_definitions(self, *, variant=None):
+        clauses = ["active=1"]
+        args = []
+        if variant:
+            clauses.append("variant=?")
+            args.append(variant)
+        sql = "SELECT COUNT(*) FROM index_definitions WHERE " + " AND ".join(clauses)
+        with self.connect() as conn:
+            return int(conn.execute(sql, args).fetchone()[0])
+
     def definitions_for_groups(self, group_codes, variant=None):
         codes = list(dict.fromkeys(group_codes))
         if not codes:
@@ -244,5 +254,5 @@ class SectorIndexReadRepository:
         return rows[:limit], len(rows) > limit
 
 
-for _method_name in ("definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state"):
+for _method_name in ("definitions", "count_definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state"):
     setattr(SectorIndexReadRepository, _method_name, cached_read(getattr(SectorIndexReadRepository, _method_name)))
