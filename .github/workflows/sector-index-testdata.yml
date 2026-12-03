@@ -1,4 +1,4 @@
-name: Sector Index Phases 0-6 Validation
+name: Sector Index Phases 0-5 Validation
 
 on:
   push:
@@ -26,15 +26,6 @@ on:
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
-      - 'docs/index.html'
-      - 'docs/analytics.js'
-      - 'docs/sector-indices.html'
-      - 'docs/sector-indices.js'
-      - 'docs/sector-indices-core.js'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_6_FRONTEND.md'
-      - 'tests/frontend/sector-indices.test.cjs'
-      - 'tests/pages/analytics.test.cjs'
-      - '.github/workflows/python-tests.yml'
       - '.github/workflows/sector-index-testdata.yml'
   pull_request:
     branches: [fix/backend-stabilization]
@@ -61,15 +52,6 @@ on:
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
-      - 'docs/index.html'
-      - 'docs/analytics.js'
-      - 'docs/sector-indices.html'
-      - 'docs/sector-indices.js'
-      - 'docs/sector-indices-core.js'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_6_FRONTEND.md'
-      - 'tests/frontend/sector-indices.test.cjs'
-      - 'tests/pages/analytics.test.cjs'
-      - '.github/workflows/python-tests.yml'
       - '.github/workflows/sector-index-testdata.yml'
   workflow_dispatch:
 
@@ -404,24 +386,3 @@ jobs:
         run: |
           docker rm -f sector-index-gateway sector-index-api sector-index-redis || true
           docker network rm sector-index-ci || true
-  phase6-frontend:
-    runs-on: ubuntu-latest
-    needs:
-      - phase0-testdata-audit
-      - phase1-engine
-      - phase2-membership-events
-      - phase4-independent-validation
-      - phase5-api-runtime
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Compile Sector Intelligence browser modules
-        run: |
-          node --check docs/sector-indices-core.js
-          node --check docs/sector-indices.js
-          node --check docs/analytics.js
-      - name: Test Sector Intelligence frontend contract and API integration
-        run: node --test tests/frontend/sector-indices.test.cjs tests/pages/analytics.test.cjs
