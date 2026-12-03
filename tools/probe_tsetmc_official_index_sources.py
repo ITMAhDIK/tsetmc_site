@@ -27,7 +27,7 @@ HEADERS = {
 
 def probe(name: str, url: str) -> dict:
     item = {"name": name, "url": url, "http_status": None, "content_type": None,
-            "bytes": 0, "row_count": 0, "json_keys": [], "sample": "", "error": None}
+            "bytes": 0, "row_count": 0, "json_keys": [], "sample": "", "records": [], "error": None}
     try:
         req = Request(url, headers=HEADERS)
         with urlopen(req, timeout=5) as response:
@@ -45,7 +45,8 @@ def probe(name: str, url: str) -> dict:
                     value = payload.get(key) if isinstance(payload, dict) else None
                     if isinstance(value, list):
                         item["row_count"] = len(value)
-                        item["sample"] = json.dumps(value[:2], ensure_ascii=False)[:500]
+                        item["records"] = value[:500] if name == "cdn_all_index_catalogue" else value[:2]
+                        item["sample"] = json.dumps(value[:2], ensure_ascii=False)[:1200]
                         break
                 else:
                     if isinstance(payload, list):
@@ -88,8 +89,20 @@ def main() -> int:
             f"http://old.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={code}&t=ph",
         ))
 
+    catalogue_records = catalogue.get("records", [])
+    catalogue_index_summary = [
+        {
+            "insCode": row.get("insCode"),
+            "lVal30": row.get("lVal30"),
+            "lVal18": row.get("lVal18"),
+            "lVal18AFC": row.get("lVal18AFC"),
+            "keys": sorted(row.keys()),
+        }
+        for row in catalogue_records
+        if isinstance(row, dict)
+    ]
     report = {
-        "probe_version": 1,
+        "probe_version": 2,
         "source_policy": "TSETMC exchange-published endpoints only; no Fundai API or paid key",
         "index_id_candidates": INDEX_IDS,
         "results": results,
@@ -98,6 +111,12 @@ def main() -> int:
             if row["name"].startswith(("cdn_index_history_", "members_chart_history_", "old_chart_history_"))
         ),
         "catalogue_available": bool(catalogue.get("has_observations")),
+        "catalogue_index_summary": catalogue_index_summary,
+        "official_history_samples": [
+            {"name": row["name"], "row_count": row["row_count"], "sample": row["sample"]}
+            for row in results
+            if row.get("has_observations") and row["name"].startswith("cdn_index_history_")
+        ],
     }
     output = Path(sys.argv[1] if len(sys.argv) > 1 else "output/tsetmc_official_index_probe.json")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +126,9 @@ def main() -> int:
         "catalogue_available": report["catalogue_available"],
         "official_reference_route_available": report["official_reference_route_available"],
         "successful_routes": [x["name"] for x in results if x.get("has_observations")],
+        "catalogue_count": len(catalogue_index_summary),
+        "catalogue_index_summary": catalogue_index_summary,
+        "official_history_samples": report["official_history_samples"],
         "failed_routes": [{"name": x["name"], "status": x["http_status"], "error": x["error"]}
                           for x in results if not x.get("has_observations")],
     }, ensure_ascii=False, indent=2))
