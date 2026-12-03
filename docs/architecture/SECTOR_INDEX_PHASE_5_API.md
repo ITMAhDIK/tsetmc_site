@@ -57,9 +57,9 @@ The current index schema does not persist:
 
 Those fields are returned as null or explicitly described as unavailable.
 The API does not infer completeness, current weights, market names, or
-calculation timestamps. The `market` filter and minimum-completeness ranking
-filter return 422 because the required attributes are not owned by this
-database. Constituents expose instrument codes and membership provenance;
+calculation timestamps. The `market` filter returns 422 because market membership is not owned by
+this database. Minimum-completeness ranking is supported when persisted
+quality coverage exists; rows without a coverage denominator are excluded. Constituents expose instrument codes and membership provenance;
 descriptive fields remain null rather than joining a second database and
 creating a cross-service source-of-truth dependency.
 
@@ -73,10 +73,16 @@ Listing uses bounded limit/offset. History uses a date cursor and a maximum
 5,000 rows per response; non-daily aggregation refuses a truncated page to
 avoid presenting partial weekly/monthly periods. Comparisons are limited to
 20 sectors, five years, and 100,000 rows. History is limited to ten years.
-No API cache is introduced: the current calculation publication path does not
-emit a cache-invalidation event, so caching latest values could serve stale
-validated results. SQLite indexes and batch/window queries are used for
-listing and rankings rather than per-sector N+1 reads.
+Read caching is optional and uses Redis only when SECTOR_INDEX_REDIS_URL is
+configured. Cache keys include the SQLite publication generation and a hash of
+the repository method and arguments. The calculation writer increments that
+generation in the publication transaction, checkpoints WAL, and then
+invalidates old-generation keys; if Redis is unavailable, reads bypass cache.
+Latest observations use a configurable TTL (SECTOR_INDEX_CACHE_TTL, default
+300 seconds). The gateway rate-limit hook uses a shared atomic Redis counter
+and fails closed in production when Redis is unavailable. Listing, latest
+summaries, quality, and performance observations are fetched in bounded batch
+queries rather than per-sector N+1 reads.
 
 ## Gateway and deployment
 
