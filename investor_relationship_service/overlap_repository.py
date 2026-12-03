@@ -732,7 +732,11 @@ def rebuild_co_investment_database(
             "eligible_markets": ["TSE", "IFB", "IFB_BASE"],
             "instrument_kind": "ordinary_equity",
             "instrument_family_registry_status": family_registry_status,
-            "instrument_family_groups": len(family_memberships),
+            "instrument_family_groups": len({
+                family_id
+                for entries in family_memberships.values()
+                for family_id, _, _ in entries
+            }),
             "corporate_action_metadata": corporate_action_metadata,
             "feature_identity_exclusion_metrics": audit_metrics,
             "identity_policy": (
