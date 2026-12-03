@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -31,7 +30,7 @@ def probe(name: str, url: str) -> dict:
             "bytes": 0, "row_count": 0, "json_keys": [], "sample": "", "error": None}
     try:
         req = Request(url, headers=HEADERS)
-        with urlopen(req, timeout=20) as response:
+        with urlopen(req, timeout=5) as response:
             raw = response.read(8 * 1024 * 1024)
             item["http_status"] = response.status
             item["content_type"] = response.headers.get("Content-Type")
@@ -88,7 +87,6 @@ def main() -> int:
             f"old_chart_history_{label}",
             f"http://old.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={code}&t=ph",
         ))
-        time.sleep(0.25)
 
     report = {
         "probe_version": 1,
