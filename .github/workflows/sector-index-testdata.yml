@@ -95,6 +95,8 @@ jobs:
           SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
         run: python -m pytest -q tests/sector_index_service/test_real_testdata.py
       - name: Benchmark 10 to 3000 constituents
+        env:
+          PYTHONPATH: .
         run: python tools/benchmark_sector_index_engine.py --output output/sector_index_phase1_benchmark.json
       - name: Upload Phase 1 benchmark
         if: always()
