@@ -60,7 +60,7 @@ The selected test-data labels \`capital_increase\`, \`issued_shares_increase\`, 
 Run:
 \`\`\`bash
 python -m pytest -q tests/sector_index_service tests/sector_index_phase0
-python tools/benchmark_sector_index_engine.py --output output/sector_index_phase1_benchmark.json
+PYTHONPATH=. python tools/benchmark_sector_index_engine.py --output output/sector_index_phase1_benchmark.json
 \`\`\`
 
 The real-workbook smoke test uses \`SECTOR_INDEX_TEST_DATA_DIR\` and is run in GitHub Actions against the pinned selected dataset commit. Benchmarks cover 10, 100, 500, 1,000 and 3,000 constituents and record elapsed time and peak traced memory. They are measurements, not hard CI timing gates.
