@@ -48,7 +48,7 @@ jobs:
 
       - name: Install test dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-saas.txt openpyxl
-      - name: Require a live Investor Network API and generate runtime config
+      - name: Require a live Investor Network graph API and generate runtime config
         env:
           TLOOMBERG_API_BASE: ${{ vars.TLOOMBERG_API_BASE }}
         run: |
@@ -64,10 +64,10 @@ jobs:
           if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
               raise SystemExit("Set the GitHub Actions repository variable TLOOMBERG_API_BASE to the public HTTPS Investor Network API origin.")
           try:
-              with urlopen(base + "/readyz", timeout=15) as response:
+              with urlopen(base + "/api/v1/network/graph?limit=1", timeout=15) as response:
                   payload = json.loads(response.read().decode("utf-8"))
                   if response.status != 200 or payload.get("status") != "ready":
-                      raise SystemExit("Investor Network API /readyz is not ready; refusing to publish a disconnected graph UI.")
+                      raise SystemExit("Investor Network graph endpoint is not ready; refusing to publish a disconnected graph UI.")
           except Exception as exc:
               raise SystemExit(f"Investor Network API readiness check failed: {exc}") from exc
           Path("docs/api-runtime-config.js").write_text(
