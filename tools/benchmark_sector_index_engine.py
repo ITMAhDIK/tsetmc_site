@@ -42,7 +42,7 @@ def main() -> int:
     parser.add_argument("--output", default="output/sector_index_phase1_benchmark.json")
     args = parser.parse_args()
     report = {
-        "algorithm_version": "1.1",
+        "algorithm_version": "1.2",
         "scope": "pure synthetic calculation; no database or network I/O",
         "benchmarks": [benchmark_size(size) for size in (10, 100, 500, 1000, 3000)],
     }

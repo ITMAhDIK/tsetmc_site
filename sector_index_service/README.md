@@ -13,7 +13,7 @@ Independent, deterministic calculation service for four separate sector-index se
 
 All series use one common group base date and base value (default 1000). The two price series and two total-return series are separately calculated and stored under separate IDs.
 
-## Methodology v1.1
+## Methodology v1.2
 
 - Market-cap price: \(I_t = \sum_i P_{i,t}Q_{i,t}/D_t\). The target level is computed from previous-close market-cap weights and split-adjusted price returns; the new divisor is current aggregate market value divided by that target level. This neutralizes membership and share-count changes without removing market price returns.
 - Equal-weight price: arithmetic weighted return using previous-close weights. Weights drift by constituent returns and reset after the close of the first observed session in a new month. Quarterly reset is configurable. Any effective membership change triggers a post-close rebalance; the current session return still uses the previous membership and weights.
@@ -40,8 +40,9 @@ The selected repository \`ITMAhDIK/tsetmc-affinity-test-data\` does **not** esta
 | Stock split | Supported with verified new/old share ratio |
 | Stock dividend / bonus shares | Supported with verified new/old share ratio |
 | Generic share-count change | Divisor-only; no assumed split or distribution |
-| Rights issue | Unsupported until subscription price, entitlement and rights-value treatment are supplied |
-| Capital increase / retained earnings | Unsupported unless normalized into verified split/bonus or separately priced rights treatment |
+| Rights issue | Supported only with verified net rights value per pre-event share plus subscription/reference prices; no zero-value fallback |
+| Retained-earnings increase | Normalized to stock dividend only with verified old/new total share counts |
+| Cash capital increase | Rights-issue treatment only with complete verified subscription and rights-value fields |
 | Special distribution | Unsupported pending explicit event valuation and entitlement policy |
 | Unknown or unverified action | Calculation rejected |
 
@@ -68,3 +69,14 @@ The real-workbook smoke test uses \`SECTOR_INDEX_TEST_DATA_DIR\` and is run in G
 ## Explicit non-goals
 
 No production backfill, production scheduling, source-data adapter, frontend change, public API integration, production database write, merge, or deployment is included in Phase 1.
+
+
+## Phase 2 — historical membership and corporate actions
+
+Phase 2 adds an auditable management layer under `services/` and repositories for effective-dated membership and source-referenced events. `sector_index_constituents` stores the index series, sector code, official `ins_code`, inclusive `valid_from`, exclusive `valid_to`, optional initial weight, adjustment factor, entry provenance/confidence, and exit provenance/confidence. Historical group changes close the old interval and open the new one atomically across all four series. Unknown historical dates are recorded as unresolved issues and are never inferred from the current `instrument_sectors.json` snapshot.
+
+`sector_index_events` stores normalized event fields, source identity, confidence, lifecycle, revisions, and audit entries. The event normalizer accepts only validated/source-confirmed events with required data. Supported events are cash dividends, retained-earnings increases with verified old/new shares, forward/reverse splits, cash capital increases/rights issues with a verified net rights value per pre-event share, and generic issued-share changes for price-index handling only. Mergers and special distributions remain unsupported. Suspension/resumption events are recorded as calculation gates; missing prices are never forward-filled.
+
+Event corrections and cancellation/supersession after application create versioned rebuild requests and mark affected index rows `stale` from the earliest affected date. Rebuilds are not executed automatically. The event application table is idempotent per event and calculation fingerprint.
+
+The selected source contracts do not contain historical sector intervals, a validated cash-dividend ledger, rights valuations, or explicit suspension feeds. Phase 2 therefore provides strict models, repositories, processing interfaces, synthetic tests and quality reporting, but does not fabricate a production historical feed. See `docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md`.

@@ -18,7 +18,7 @@ class IndexDefinition:
     base_value: float = 1000.0
     base_date: str | None = None
     rebalance_frequency: str = "monthly"
-    methodology_version: str = "1.1"
+    methodology_version: str = "1.2"
 
     def __post_init__(self):
         if not self.index_id.strip() or not self.group_code.strip():
@@ -50,7 +50,7 @@ class IndexValue:
     quality_status: str = "valid"
     cumulative_return: float | None = None
     input_fingerprint: str = ""
-    algorithm_version: str = "1.1"
+    algorithm_version: str = "1.2"
 
     def __post_init__(self):
         try:

@@ -16,7 +16,7 @@ from .market_cap import instrument_market_cap
 from .equal_weight import weighted_return, normalize_weights, drift_weights
 from .total_return import constituent_return
 
-ALGORITHM_VERSION = "1.1"
+ALGORITHM_VERSION = "1.2"
 PRICE_VARIANTS = (IndexVariant.SECTOR_CAP_PRICE, IndexVariant.SECTOR_EQUAL_PRICE)
 ALL_VARIANTS = tuple(IndexVariant)
 
@@ -104,7 +104,7 @@ def _fingerprint(group, observations, constituents, actions, base_date, base_val
         ),
         "actions": sorted(
             [[x.action_id, x.ins_code, x.effective_date, x.action_type.value,
-              str(x.share_ratio_new_over_old), str(x.cash_dividend_per_share), x.verified]
+              str(x.share_ratio_new_over_old), str(x.cash_dividend_per_share), str(x.rights_value_per_share), x.verified]
              for x in actions]
         ),
         "coverage": None if coverage is None else [

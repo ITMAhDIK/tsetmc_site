@@ -1,4 +1,4 @@
-name: Sector Index Phase 0 and Phase 1 Tests
+name: Sector Index Phase 0, 1 and 2 Tests
 
 on:
   push:
@@ -6,22 +6,26 @@ on:
     paths:
       - 'tools/audit_sector_index_testdata.py'
       - 'tools/benchmark_sector_index_engine.py'
+      - 'tools/benchmark_sector_index_phase2.py'
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
       - 'sector_index_service/**'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
+      - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
       - '.github/workflows/sector-index-testdata.yml'
   pull_request:
     branches: [fix/backend-stabilization]
     paths:
       - 'tools/audit_sector_index_testdata.py'
       - 'tools/benchmark_sector_index_engine.py'
+      - 'tools/benchmark_sector_index_phase2.py'
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
       - 'sector_index_service/**'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
+      - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
       - '.github/workflows/sector-index-testdata.yml'
   workflow_dispatch:
 
@@ -78,14 +82,15 @@ jobs:
           python-version: '3.12'
       - name: Install isolated engine test dependencies
         run: python -m pip install pytest fastapi httpx openpyxl ruff
-      - name: Compile Phase 1 modules
+      - name: Compile sector index modules
         run: python -m compileall -q sector_index_service
-      - name: Lint Phase 1 files
+      - name: Lint sector index files
         run: >-
           ruff check sector_index_service/engine sector_index_service/models
-          sector_index_service/repositories sector_index_service/jobs
-          tests/sector_index_service tools/benchmark_sector_index_engine.py
-      - name: Run Phase 1 unit and repository/API tests
+          sector_index_service/repositories sector_index_service/services
+          sector_index_service/jobs tests/sector_index_service
+          tools/benchmark_sector_index_engine.py tools/benchmark_sector_index_phase2.py
+      - name: Run Phase 1 unit and repository/API regression tests
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/sector_index_service/test_sector_index_calculator.py tests/sector_index_service/test_repositories_api.py
@@ -94,7 +99,7 @@ jobs:
           PYTHONPATH: .
           SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
         run: python -m pytest -q tests/sector_index_service/test_real_testdata.py
-      - name: Benchmark 10 to 3000 constituents
+      - name: Benchmark Phase 1 engine
         env:
           PYTHONPATH: .
         run: python tools/benchmark_sector_index_engine.py --output output/sector_index_phase1_benchmark.json
@@ -104,4 +109,48 @@ jobs:
         with:
           name: sector-index-phase1-benchmark
           path: output/sector_index_phase1_benchmark.json
+          if-no-files-found: warn
+
+  phase2-membership-events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned selected dataset for provenance parity
+        uses: actions/checkout@v4
+        with:
+          repository: ITMAhDIK/tsetmc-affinity-test-data
+          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          path: .test-data/tsetmc-affinity-test-data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated Phase 2 test dependencies
+        run: python -m pip install pytest fastapi httpx openpyxl ruff
+      - name: Compile Phase 2 modules
+        run: python -m compileall -q sector_index_service
+      - name: Lint Phase 2 modules and tests
+        run: >-
+          ruff check sector_index_service/engine sector_index_service/models
+          sector_index_service/repositories sector_index_service/services
+          tests/sector_index_service/test_phase2_management.py
+          tools/benchmark_sector_index_phase2.py
+      - name: Run Phase 2 membership and event tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/sector_index_service/test_phase2_management.py
+      - name: Run Phase 1 regression tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/sector_index_service/test_sector_index_calculator.py tests/sector_index_service/test_repositories_api.py
+      - name: Benchmark 1k, 10k, 100k memberships and 10k events
+        env:
+          PYTHONPATH: .
+        run: python tools/benchmark_sector_index_phase2.py --output output/sector_index_phase2_benchmark.json
+      - name: Upload Phase 2 benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-index-phase2-benchmark
+          path: output/sector_index_phase2_benchmark.json
           if-no-files-found: warn

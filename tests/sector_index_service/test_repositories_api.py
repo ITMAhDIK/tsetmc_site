@@ -46,7 +46,7 @@ def test_backfill_persists_all_four_series_with_validated_coverage(tmp_path):
     assert all(len(repo.history(f"G1:{variant.value}")) == 2 for variant in IndexVariant)
     saved = repo.history("G1:sector_cap_price")[-1]
     assert saved["input_fingerprint"]
-    assert saved["algorithm_version"] == "1.1"
+    assert saved["algorithm_version"] == "1.2"
 
 
 def test_api_read_endpoints(tmp_path, monkeypatch):
