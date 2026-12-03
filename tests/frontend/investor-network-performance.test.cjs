@@ -41,7 +41,13 @@ async function runLayout(nodeCount) {
   const source = makeGraph(nodeCount);
   const filtered = Core.filterGraph(source, { minScore: 20 });
   const elements = Core.buildElements(filtered);
-  const cy = cytoscape({ headless: true, styleEnabled: false, elements });
+  const cy = cytoscape({
+    headless: true,
+    styleEnabled: true,
+    style: [{ selector: "node", style: { width: 24, height: 24 } },
+      { selector: "edge", style: { width: 2 } }],
+    elements
+  });
   const layout = cy.layout(Core.layoutForSize(filtered.nodes.length));
   const started = performance.now();
   await new Promise((resolve) => {
