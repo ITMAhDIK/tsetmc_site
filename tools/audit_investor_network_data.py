@@ -149,6 +149,29 @@ def audit_investor_data(source_path: str | Path, sidecar_path: str | Path,
                         f'SELECT COUNT(DISTINCT "{col}") FROM site_holder_latest'
                     ).fetchone()[0])
 
+        source_holdings: dict[str, Any] = {"available": "shareholder_holdings" in source_tables}
+        if "shareholder_holdings" in source_tables:
+            hcols = _columns(conn, "source", "shareholder_holdings")
+            source_holdings["rows"] = _count(conn, "source", "shareholder_holdings")
+            if "date" in hcols:
+                source_holdings["date_coverage"] = _date_coverage(
+                    conn, "source", "shareholder_holdings", "date"
+                )
+            if "ins_code" in hcols:
+                source_holdings["distinct_instruments"] = int(conn.execute(
+                    "SELECT COUNT(DISTINCT ins_code) FROM source.shareholder_holdings"
+                ).fetchone()[0])
+            for col in ("id_scheme", "identity_status", "data_availability_status"):
+                if col in hcols:
+                    source_holdings[f"{col}_counts"] = _value_counts(
+                        conn, "shareholder_holdings", col, schema="source"
+                    )
+            if "shares" in hcols:
+                source_holdings["missing_or_nonpositive_shares"] = int(conn.execute("""
+                    SELECT COUNT(*) FROM source.shareholder_holdings
+                    WHERE shares IS NULL OR shares<=0
+                """).fetchone()[0])
+
         identity: dict[str, Any] = {"available": "shareholder_id_xref" in source_tables}
         if "shareholders" in source_tables:
             identity["shareholder_registry_rows"] = _count(conn, "source", "shareholders")
@@ -240,13 +263,24 @@ def audit_investor_data(source_path: str | Path, sidecar_path: str | Path,
             name for name in source_tables
             if any(token in name.lower() for token in ("data_gap", "gap", "reconciliation", "error"))
         )
-        gaps = {
-            "tables": [
-                {"name": table, "rows": _count(conn, "source", table),
-                 "columns": sorted(_columns(conn, "source", table))}
-                for table in gap_candidates
-            ]
-        }
+        gap_profiles = []
+        for table in gap_candidates:
+            cols = _columns(conn, "source", table)
+            date_col = _first_existing(cols, (
+                "date", "observed_date", "event_date", "from_date", "to_date",
+            ))
+            profile = {
+                "name": table, "rows": _count(conn, "source", table),
+                "columns": sorted(cols), "date_column": date_col,
+                "date_coverage": _date_coverage(conn, "source", table, date_col) if date_col else None,
+            }
+            for col in ("category", "severity", "reason", "status", "gap_type"):
+                if col in cols:
+                    profile[f"{col}_counts"] = _value_counts(
+                        conn, table, col, schema="source"
+                    )
+            gap_profiles.append(profile)
+        gaps = {"tables": gap_profiles}
 
         aliases: dict[str, Any] = {"available": False, "groups": []}
         if "companies" in source_tables:
@@ -270,6 +304,23 @@ def audit_investor_data(source_path: str | Path, sidecar_path: str | Path,
                         GROUP BY cisin HAVING COUNT(DISTINCT ins_code)>1
                     )
                 """).fetchone()[0])
+
+        title_aliases: dict[str, Any] = {"available": False, "groups": []}
+        if "site_watch" in side_tables:
+            wcols = _columns(conn, "main", "site_watch")
+            if {"ins_code", "company_name"}.issubset(wcols):
+                title_aliases["available"] = True
+                title_aliases["groups"] = [
+                    dict(row) for row in conn.execute("""
+                        SELECT company_name, COUNT(DISTINCT ins_code) AS instrument_count,
+                               GROUP_CONCAT(DISTINCT ins_code) AS ins_codes
+                        FROM site_watch
+                        WHERE company_name IS NOT NULL AND TRIM(company_name)<>''
+                        GROUP BY company_name
+                        HAVING COUNT(DISTINCT ins_code)>1
+                        ORDER BY instrument_count DESC, company_name LIMIT ?
+                    """, (sample_limit,))
+                ]
 
         samples: list[dict[str, Any]] = []
         if {"shareholder_holdings", "company_daily"}.issubset(source_tables):
