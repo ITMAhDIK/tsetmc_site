@@ -1,0 +1,287 @@
+"""Run Phase 4 and Phase 6 end-to-end on real workbook observations.
+
+This isolated CI adapter materializes a disposable Phase-2-contract fixture from
+positive observed share_id rows. Shares=1 is an existence sentinel only; this
+is not a Source/Sidecar replacement and is never used in production.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sqlite3
+import sys
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from affinity_lab.ingest import iter_observations  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from investor_network_service import api  # noqa: E402
+from investor_network_service.graph_builder import build_network_snapshot  # noqa: E402
+from investor_network_service.repository import readonly_connection  # noqa: E402
+from investor_relationship_service.overlap_repository import rebuild_co_investment_database  # noqa: E402
+from investor_relationship_service.phase5_validation import run_synthetic_validation  # noqa: E402
+
+
+def _numeric_id(value: object) -> int | None:
+    raw = str(value or "").strip().replace(",", "")
+    if not raw:
+        return None
+    try:
+        number = Decimal(raw)
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or number <= 0 or number != number.to_integral_value():
+        return None
+    return int(number)
+
+
+def _digest(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _load_rows(dataset_root: Path) -> tuple[list[dict], dict[str, str], dict[str, int], int]:
+    workbooks = sorted(
+        path for path in dataset_root.glob("*.xlsx")
+        if path.name != "instrument_classification.xlsx" and not path.name.startswith("~$")
+    )
+    if len(workbooks) < 140:
+        raise RuntimeError(f"expected the 147 instrument workbooks, found {len(workbooks)}")
+
+    deduplicated: dict[tuple[str, str, str], dict] = {}
+    rejected = {"non_share_id": 0, "non_numeric_id": 0, "untrusted_status": 0}
+    for observation in iter_observations(workbooks, allowed_id_schemes={"share_id"}):
+        if observation.id_scheme != "share_id":
+            rejected["non_share_id"] += 1
+            continue
+        raw_status = str(observation.identity_status or "").strip().lower()
+        if raw_status in {"ambiguous_not_linked", "unlinked_record_id", "name_only"}:
+            rejected["untrusted_status"] += 1
+            continue
+        shareholder_id = _numeric_id(observation.investor_id)
+        if shareholder_id is None:
+            rejected["non_numeric_id"] += 1
+            continue
+        investor_key = f"share_id:{shareholder_id}"
+        instrument = str(observation.instrument_id or "").strip()
+        if not instrument:
+            continue
+        confidence = 1.0 if observation.confidence == "high" else 0.85
+        identity_status = "stable_source_share_id" if confidence >= 1.0 else "inferred_exact_match"
+        observed_on = observation.observed_on.isoformat()
+        natural_key = (investor_key, instrument, observed_on)
+        row = {
+            "investor_key": investor_key, "id_scheme": "share_id",
+            "shareholder_id": shareholder_id, "as_of_date": observed_on,
+            "ins_code": instrument,
+            # Positive-share existence sentinel. No quantity/value inference is made.
+            "shares": 1.0, "identity_status": identity_status,
+            "identity_confidence": confidence,
+            "shares_change_status": "test_dataset_change_direction_unavailable",
+            "source_row_id": f"{observation.source}|{instrument}|{investor_key}|{observed_on}",
+            "source_id_scheme": "share_id", "sector_code": None,
+            "sector_name": None, "symbol": Path(observation.source).stem,
+        }
+        previous = deduplicated.get(natural_key)
+        if previous is None or confidence > previous["identity_confidence"]:
+            deduplicated[natural_key] = row
+
+    rows = list(deduplicated.values())
+    if not rows:
+        raise RuntimeError("no eligible numeric share_id observations found in the workbook collection")
+    instruments = {row["ins_code"]: row["symbol"] for row in rows}
+    return rows, instruments, rejected, len(workbooks)
+
+
+def _create_disposable_inputs(
+    source_path: Path, feature_path: Path, rows: list[dict], instruments: dict[str, str]
+) -> str:
+    source_path.unlink(missing_ok=True)
+    feature_path.unlink(missing_ok=True)
+    source = sqlite3.connect(source_path)
+    try:
+        source.executescript("""
+            CREATE TABLE equity_universe(
+                ins_code TEXT PRIMARY KEY, symbol TEXT NOT NULL, market TEXT NOT NULL,
+                kind TEXT NOT NULL, decision TEXT NOT NULL
+            );
+        """)
+        source.executemany(
+            "INSERT INTO equity_universe VALUES(?,?,?,?,?)",
+            [(code, symbol, "TSE", "ordinary_equity", "eligible")
+             for code, symbol in sorted(instruments.items())],
+        )
+        source.commit()
+    finally:
+        source.close()
+
+    stat = source_path.stat()
+    fingerprint = f"{stat.st_size}:{int(stat.st_mtime)}"
+    feature = sqlite3.connect(feature_path)
+    try:
+        feature.executescript("""
+            CREATE TABLE feature_runs(
+                run_id TEXT PRIMARY KEY, feature_set_id TEXT NOT NULL,
+                feature_set_version TEXT NOT NULL, status TEXT NOT NULL,
+                completed_at TEXT NOT NULL, source_fingerprint TEXT NOT NULL
+            );
+            CREATE TABLE position_observations(
+                run_id TEXT NOT NULL, investor_key TEXT NOT NULL, id_scheme TEXT NOT NULL,
+                shareholder_id INTEGER NOT NULL, as_of_date TEXT NOT NULL, ins_code TEXT NOT NULL,
+                shares REAL NOT NULL, identity_status TEXT NOT NULL, identity_confidence REAL NOT NULL,
+                shares_change_status TEXT NOT NULL, source_row_id TEXT,
+                source_id_scheme TEXT NOT NULL, sector_code TEXT, sector_name TEXT
+            );
+        """)
+        feature.execute(
+            "INSERT INTO feature_runs VALUES(?,?,?,?,?,?)",
+            ("phase6-real-workbook-run", "investor_profile", "1.0.0",
+             "completed", "2026-12-03T00:00:00+00:00", fingerprint),
+        )
+        feature.executemany(
+            """INSERT INTO position_observations(
+                run_id,investor_key,id_scheme,shareholder_id,as_of_date,ins_code,shares,
+                identity_status,identity_confidence,shares_change_status,source_row_id,
+                source_id_scheme,sector_code,sector_name
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            [(
+                "phase6-real-workbook-run", row["investor_key"], row["id_scheme"],
+                row["shareholder_id"], row["as_of_date"], row["ins_code"], row["shares"],
+                row["identity_status"], row["identity_confidence"], row["shares_change_status"],
+                row["source_row_id"], row["source_id_scheme"], row["sector_code"], row["sector_name"],
+            ) for row in rows],
+        )
+        feature.commit()
+    finally:
+        feature.close()
+    return fingerprint
+
+
+def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
+    dataset_root = dataset_root.resolve()
+    benchmark_report = benchmark_report.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    rows, instruments, rejected, workbook_count = _load_rows(dataset_root)
+    source = output_dir / "test_source.sqlite"
+    feature = output_dir / "test_feature_store.sqlite"
+    phase4 = output_dir / "test_phase4_graph.sqlite"
+    phase5 = output_dir / "test_phase5_report.json"
+    network = output_dir / "test_investor_network.sqlite"
+    fingerprint = _create_disposable_inputs(source, feature, rows, instruments)
+    protected = (source, feature, benchmark_report)
+    input_hashes = {str(path): _digest(path) for path in protected}
+
+    dates = sorted({row["as_of_date"] for row in rows})
+    window_days = max(1, (date.fromisoformat(dates[-1]) - date.fromisoformat(dates[0])).days + 1)
+    phase4_result = rebuild_co_investment_database(
+        feature_store_path=str(feature), source_db_path=str(source),
+        output_db_path=str(phase4), site_dir=str(ROOT),
+        family_registry_path=str(ROOT / "docs" / "data" / "instrument_families.json"),
+        as_of_date=dates[-1], window_days=window_days,
+        min_common_companies=2, min_shared_dates=2,
+    )
+    phase5_report = run_synthetic_validation(seed=20261203, repetitions=20)
+    phase5.write_text(json.dumps(phase5_report, ensure_ascii=False, indent=2), encoding="utf-8")
+    phase4_hash = _digest(phase4)
+    network_result = build_network_snapshot(
+        phase4_graph_path=str(phase4), feature_store_path=str(feature),
+        phase5_report_path=str(phase5), dataset_benchmark_path=str(benchmark_report),
+        output_db_path=str(network), run_id="phase6-real-workbook-dataset",
+    )
+
+    api.settings = replace(api.settings, database_path=str(network))
+    client = TestClient(api.app)
+    health, ready = client.get("/healthz"), client.get("/readyz")
+    if health.status_code != 200 or ready.status_code != 200:
+        raise RuntimeError(f"Investor Network health/readiness failed: {health.status_code}/{ready.status_code}")
+    graph_response = client.get("/api/v1/network/graph?limit=20000")
+    tiers_response = client.get("/api/v1/network/tiers")
+    communities_response = client.get("/api/v1/network/communities?min_members=1")
+    if any(response.status_code != 200 for response in (graph_response, tiers_response, communities_response)):
+        raise RuntimeError("Investor Network graph, tiers or communities API failed")
+    graph = graph_response.json()
+    if not graph["nodes"]:
+        raise RuntimeError("real workbook dataset produced no stable investor nodes in Phase 6")
+    first_key = graph["nodes"][0]["investor_key"]
+    if client.get(f"/api/v1/network/investors/{first_key}").status_code != 200:
+        raise RuntimeError("real-data investor detail endpoint failed")
+    if client.get(f"/api/v1/network/investors/{first_key}/connections").status_code != 200:
+        raise RuntimeError("real-data investor connections endpoint failed")
+    if graph["graph_type"] != "co_investment_overlap":
+        raise RuntimeError("Phase 6 default graph type is not the Phase 4 co-investment graph")
+
+    conn = readonly_connection(network)
+    try:
+        run_row = conn.execute(
+            "SELECT metadata_json FROM network_runs WHERE run_id=?",
+            ("phase6-real-workbook-dataset",),
+        ).fetchone()
+        metadata = json.loads(run_row["metadata_json"])
+    finally:
+        conn.close()
+    benchmark = metadata["test_dataset_benchmark"]
+    if benchmark["legal_name_candidates_promoted_to_identity"] is not False:
+        raise RuntimeError("real-data legal-name candidates were incorrectly promoted to identity")
+    if metadata["capital_tier_affects_edges"] is not False:
+        raise RuntimeError("capital tiers must remain metadata only")
+
+    after_hashes = {str(path): _digest(path) for path in protected}
+    if input_hashes != after_hashes or phase4_hash != _digest(phase4):
+        raise RuntimeError("Phase 6 mutated a protected input or the Phase 4 source graph")
+    network_hash = _digest(network)
+    result = {
+        "status": "completed", "source_workbook_count": workbook_count,
+        "eligible_observation_count": len(rows),
+        "distinct_share_id_investors": len({row["investor_key"] for row in rows}),
+        "distinct_instruments": len(instruments), "rejected_rows": rejected,
+        "source_fingerprint": fingerprint, "phase4": phase4_result,
+        "phase5": phase5_report["aggregate"],
+        "phase6": {
+            "run_id": network_result["run_id"], "nodes": len(graph["nodes"]),
+            "edges": len(graph["edges"]),
+            "communities": len(communities_response.json()["communities"]),
+            "api_health": health.json(), "api_readiness": ready.json(),
+            "tier_groups": tiers_response.json()["tiers"],
+            "benchmark_semantics": benchmark["source_semantics"],
+            "legal_name_candidates_promoted_to_identity": False,
+            "capital_tier_affects_edges": False,
+        },
+        "protected_inputs_unchanged": True,
+        "service_database_sha256_after_api_reads": network_hash,
+        "limitations": [
+            "The 147-workbook collection is not a Phase 2 Source/Sidecar database.",
+            "A disposable Phase-2-contract fixture was materialized from observed positive share_id rows.",
+            "shares=1 is an existence sentinel only; no price, market value or ownership quantity is inferred.",
+            "Workbook instruments are marked eligible TSE ordinary equities only inside this isolated test fixture.",
+            "This validates Phase 4 repository + Phase 6 service/API compatibility on real workbook observations, not production Phase 2 price/Sidecar construction.",
+            "No real-world edge accuracy or calibrated probability is inferred from this unlabelled dataset.",
+        ],
+    }
+    (output_dir / "phase6_real_dataset_smoke.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Exercise Phase 4/6 on real workbook observations")
+    parser.add_argument("--dataset-root", required=True)
+    parser.add_argument("--benchmark-report", required=True)
+    parser.add_argument("--output-dir", required=True)
+    args = parser.parse_args()
+    result = run(Path(args.dataset_root), Path(args.benchmark_report), Path(args.output_dir))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
