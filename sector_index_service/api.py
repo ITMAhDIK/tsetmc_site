@@ -345,17 +345,9 @@ def list_indices(
             "base_date": definition["base_date"], "base_value": definition["base_value"],
             "methodology_version": definition["methodology_version"],
         })
-    keys = {
-        "sector_code": lambda x: x["sector_code"],
-        "latest_value": lambda x: (x["latest_value"] is not None, x["latest_value"] or 0),
-        "daily_return": lambda x: (x["daily_return"] is not None, x["daily_return"] or 0),
-    }
-    if not paged_in_database:
-        rows.sort(key=keys[sort_by], reverse=sort_order == "desc")
-    page_rows = rows if paged_in_database else rows[offset:offset + limit]
+    page_rows = rows
     return {"data": page_rows, "indices": page_rows,
-            "meta": {"limit": limit, "offset": offset,
-                     "total": total_count if total_count is not None else len(rows)}}
+            "meta": {"limit": limit, "offset": offset, "total": total_count}}
 
 
 @app.get("/api/v1/sector-indices/{sector_code}/history")
@@ -373,7 +365,7 @@ def index_history(
     if start and end and start > end:
         raise HTTPException(400, "start_date must be on or before end_date")
     effective_start = start or (end - timedelta(days=3650) if end else date.today() - timedelta(days=3650))
-    effective_end = end or (start + timedelta(days=3650) if start else date.today())
+    effective_end = end or date.today()
     if (effective_end - effective_start).days > 3650:
         raise HTTPException(422, "history range cannot exceed ten years")
     if interval not in {"daily", "weekly", "monthly"}:
