@@ -247,20 +247,30 @@ def build_co_investment_relationships(
                         ),
                         "source_id_scheme": str(row.get("source_id_scheme") or row.get("id_scheme") or ""),
                         "source_shareholder_id": row.get("source_shareholder_id", row.get("shareholder_id")),
+                        "identity_status": identity_status,
+                        "identity_confidence": identity_confidence,
                     }
                 },
             }
             investor_companies[investor_key].add(company_key)
             investor_dates[investor_key].add(observed_date)
+            confidence_index = len(investor_confidences[investor_key])
             investor_confidences[investor_key].append(identity_confidence)
             investor_status_counts[investor_key][identity_status] += 1
             company_investors[company_key].add(investor_key)
+            company_date_members[company_key][observed_date][investor_key][
+                "confidence_index"
+            ] = confidence_index
         else:
             # Several verified equivalent share lines remain one economic-company
             # witness on a given date; they are not counted as independent companies.
             member["identity_confidence"] = min(
                 member["identity_confidence"], identity_confidence
             )
+            investor_confidences[investor_key][member["confidence_index"]] = (
+                member["identity_confidence"]
+            )
+            investor_status_counts[investor_key][identity_status] += 1
             member["instrument_codes"].add(ins_code)
             member["source_observations"][ins_code] = {
                 "source_row_id": (
@@ -269,6 +279,8 @@ def build_co_investment_relationships(
                 ),
                 "source_id_scheme": str(row.get("source_id_scheme") or row.get("id_scheme") or ""),
                 "source_shareholder_id": row.get("source_shareholder_id", row.get("shareholder_id")),
+                "identity_status": identity_status,
+                "identity_confidence": identity_confidence,
             }
             metrics["collapsed_family_line_observations"] += 1
 
