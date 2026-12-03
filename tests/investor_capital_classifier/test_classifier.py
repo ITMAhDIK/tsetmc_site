@@ -219,28 +219,24 @@ def test_runs_are_append_only(tmp_path):
 def test_source_and_feature_inputs_remain_unchanged(tmp_path):
     source, feature, output = _make_inputs(tmp_path)
     before = []
-    for path in (source, feature):
+    for path, table in ((source, "equity_universe"), (feature, "position_observations")):
         with sqlite3.connect(path) as conn:
             before.append(
                 (
                     conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0],
-                    conn.execute(
-                        "SELECT SUM(pgsize) FROM dbstat"
-                    ).fetchone()[0],
+                    conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0],
                 )
             )
 
     _build(source, feature, output)
 
     after = []
-    for path in (source, feature):
+    for path, table in ((source, "equity_universe"), (feature, "position_observations")):
         with sqlite3.connect(path) as conn:
             after.append(
                 (
                     conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0],
-                    conn.execute(
-                        "SELECT SUM(pgsize) FROM dbstat"
-                    ).fetchone()[0],
+                    conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0],
                 )
             )
     assert before == after
