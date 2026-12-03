@@ -806,11 +806,11 @@ def rebuild_co_investment_database(
                         common_company_count,shared_company_date_count,shared_observation_dates,
                         shared_date_coverage_ratio,overlap_start_date,overlap_end_date,
                         overlap_calendar_span_days,portfolio_company_count_a,portfolio_company_count_b,
-                        weighted_company_jaccard,expected_common_company_count,chance_lift,
-                        chance_adjustment_strength,common_sector_count,common_sector_codes_json,
+                        weighted_company_jaccard,company_rarity_weight,expected_common_company_count,
+                        chance_lift,chance_adjustment_strength,common_sector_count,common_sector_codes_json,
                         sector_jaccard,verified_or_direct_identity_evidence_count,
                         inferred_identity_evidence_count
-                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     [
                         (
