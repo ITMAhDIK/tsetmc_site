@@ -64,6 +64,11 @@ jobs:
           node --check docs/analytics-config.js
           node --check docs/analytics.js
           node --test tests/pages/analytics.test.cjs tests/pages/saas_pages.test.cjs
+      - name: Test Investor Network interactive graph core
+        run: |
+          node --check docs/investor-network-core.js
+          node --check docs/investor-network.js
+          node --test tests/frontend/investor-network.test.cjs
       - name: Apply all SaaS migrations with checksums and lock
         run: python scripts/manage_saas_migrations.py --apply
       - name: Verify migration history is current
