@@ -209,6 +209,22 @@ def build_network_snapshot(*,phase4_graph_path:str,feature_store_path:str,output
     communities,nodes=_community_projection(nodes,edges,min_score=community_min_score)
     now=datetime.now(timezone.utc).isoformat()
     effective_run_id=run_id or str(uuid.uuid4())
+    family_group_count=int(graph_meta.get("instrument_family_groups") or 0)
+    family_registry_status=str(graph_meta.get("instrument_family_registry_status") or "unknown")
+    corporate_action_meta=graph_meta.get("corporate_action_metadata")
+    quality_warnings=[]
+    if family_group_count == 0:
+        quality_warnings.append(
+            "No manually verified equivalent-share-line families are active; symbol variants may remain separate company witnesses."
+        )
+    if not isinstance(corporate_action_meta, dict) or corporate_action_meta.get("status") != "loaded":
+        quality_warnings.append(
+            "Corporate-action coverage is unavailable or unverified; inspect the Phase 4 corporate_action_metadata before interpreting affected edges."
+        )
+    if dataset_meta:
+        quality_warnings.append(
+            "The 147-workbook benchmark is unlabelled instrument-to-instrument research, not ground truth for investor-to-investor edges."
+        )
     metadata={
         "service":"investor-network","service_version":SERVICE_VERSION,
         "graph_types":sorted({n["graph_type"] for n in nodes}),
@@ -218,11 +234,15 @@ def build_network_snapshot(*,phase4_graph_path:str,feature_store_path:str,output
         "phase3_classification":tier_meta or {"status":"embedded_in_phase4_graph",
             "capital_classification_changes_edge_scores":False},
         "phase4_graph":{"graph_type":graph_meta["graph_type"],"graph_version":graph_meta["graph_version"],
-            "built_at":graph_meta["built_at"]},
+            "built_at":graph_meta["built_at"],
+            "instrument_family_registry_status":family_registry_status,
+            "instrument_family_groups":family_group_count,
+            "corporate_action_metadata":corporate_action_meta},
         "phase5_validation":{"validation_id":report["validation_id"],"repetitions":int(report["repetitions"]),
             "aggregate":{key:aggregate[key] for key in sorted(required_metrics)},
             "interpretation":"synthetic-control diagnostics; not calibrated probabilities or real-world accuracy"},
         "test_dataset_benchmark":dataset_meta,
+        "data_quality_warnings":quality_warnings,
         "community_method":"deterministic connected components over edges >= configured threshold; not social groups",
         "score_semantics":{"co_investment_overlap":"co-investment evidence-strength index; not a probability",
             "event_affinity":"event co-movement evidence index; not a probability"},

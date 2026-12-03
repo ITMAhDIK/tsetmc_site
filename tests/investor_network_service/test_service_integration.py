@@ -311,3 +311,20 @@ def test_phase6_compose_declares_service_owned_volume_and_proxy_route():
     assert "investor_network_data:/var/lib/tloomberg/investor-network" in compose
     assert "@investorNetwork path /api/v1/network/*" in caddy
     assert "reverse_proxy investor-network-api:8000" in caddy
+
+
+
+def test_phase6_metadata_surfaces_missing_family_and_corporate_action_coverage(prepared):
+    *_, output, _, _, _ = prepared
+    conn = readonly_connection(output)
+    try:
+        row = conn.execute(
+            "SELECT metadata_json FROM network_runs WHERE run_id='network-run-1'"
+        ).fetchone()
+        metadata = json.loads(row["metadata_json"])
+    finally:
+        conn.close()
+    assert metadata["phase4_graph"]["instrument_family_groups"] == 0
+    warnings = metadata["data_quality_warnings"]
+    assert any("families" in warning for warning in warnings)
+    assert any("Corporate-action" in warning for warning in warnings)

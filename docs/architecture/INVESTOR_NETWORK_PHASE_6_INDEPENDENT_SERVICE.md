@@ -79,27 +79,31 @@ The CI job also runs `tools/phase6_real_dataset_smoke.py` against all 147 instru
 
 **Important test boundary:** the workbooks are not a real Phase 2 Source/Sidecar database. The harness uses `shares=1` solely as a positive-position existence sentinel, marks workbook instruments eligible only inside its disposable fixture, and does not fabricate prices, market values, or Phase 3 capital tiers. Therefore this is a real-observation Phase 4/6 compatibility and API smoke test, not a substitute for running the Phase 2 builder on genuine Source + Sidecar data. The separate Phase 3 classifier and lineage contract are exercised by disposable integration fixtures.
 
+## Real-data family and identity sensitivity
+
+The real-data smoke job also compares three diagnostic views:
+- The normal Phase 4 build with only manually verified families from the configured registry.
+- A **test-only heuristic family collapse** using the same symbol-root / ISIN / exact-title grouping as the independent workbook analyzer.
+- A direct-identity-only sensitivity view that excludes `inferred_exact_match` observations.
+
+The heuristic family view is never written to the approved family registry and is never substituted for the primary graph. It exists to reveal whether candidate edges depend on unverified symbol-family assumptions. The report also counts edges with direct identity evidence versus inferred-only evidence.
+
+Phase 6 copies the Phase 4 family-registry status, approved family-group count, and corporate-action coverage into run metadata. When no verified families are active or corporate-action coverage is unavailable, the graph API exposes explicit `data_quality_warnings`. `/readyz` means the service is operational; it does not certify graph quality.
+
 ## Tests
 
 ```powershell
-python -m py_compile investor_network_service/*.py
+python -m py_compile investor_network_service/*.py tools/phase6_real_dataset_smoke.py
 python -m pytest -q tests/investor_network_service
 ```
 
-For the real workbook integration job, install `affinity-test-data` from its repository and run:
+For the real workbook integration job, install `affinity-test-data` from its pinned repository revision and run:
 
 ```powershell
 python tools/phase6_real_dataset_smoke.py --dataset-root affinity-test-data --benchmark-report output/phase6_real_dataset_analysis.json --output-dir output/phase6-real-service
 ```
 
-## Tests
-
-```powershell
-python -m py_compile investor_network_service/*.py
-python -m pytest -q tests/investor_network_service
-```
-
-Tests cover all endpoints, identity rejection, read-only inputs, exact lineage, append-only snapshots, event graph separation, community isolation, readiness, dataset benchmark semantics, and failure-safe publication.
+Tests cover all endpoints, identity rejection, read-only inputs, exact lineage, append-only snapshots, event graph separation, community isolation, readiness, data-quality warnings, dataset benchmark semantics, and failure-safe publication.
 
 ## Compose profile
 

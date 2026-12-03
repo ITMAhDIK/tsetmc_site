@@ -20,12 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from affinity_lab.ingest import iter_observations  # noqa: E402
+from affinity_lab.analyze import build_family_map, load_classification  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from investor_network_service import api  # noqa: E402
 from investor_network_service.graph_builder import build_network_snapshot  # noqa: E402
 from investor_network_service.repository import readonly_connection  # noqa: E402
 from investor_relationship_service.overlap_repository import rebuild_co_investment_database  # noqa: E402
+from investor_relationship_service.overlap_engine import build_co_investment_relationships  # noqa: E402
 from investor_relationship_service.phase5_validation import run_synthetic_validation  # noqa: E402
 
 
@@ -170,6 +172,90 @@ def _create_disposable_inputs(
     return fingerprint
 
 
+def _real_data_sensitivity(
+    dataset_root: Path, rows: list[dict], instruments: dict[str, str],
+    as_of_date: str, phase4_graph_path: Path,
+) -> dict:
+    classification = load_classification(dataset_root)
+    instrument_codes = set(instruments)
+    symbol_family, family_members = build_family_map(instrument_codes, classification)
+    family_memberships = {}
+    for code in instrument_codes:
+        family_id = symbol_family.get(code, code)
+        members = family_members.get(family_id, [code])
+        if len(members) > 1:
+            family_memberships[code] = [(family_id, None, None)]
+
+    eligible = {
+        code: {"market": "TSE", "kind": "ordinary_equity", "decision": "eligible"}
+        for code in instrument_codes
+    }
+    heuristic_edges, _, heuristic_metrics = build_co_investment_relationships(
+        rows, eligible_instruments=eligible, family_memberships=family_memberships,
+        as_of_date=as_of_date, min_common_companies=2, min_shared_dates=2,
+    )
+    direct_rows = [row for row in rows if row["identity_status"] != "inferred_exact_match"]
+    direct_edges, _, direct_metrics = build_co_investment_relationships(
+        direct_rows, eligible_instruments=eligible, as_of_date=as_of_date,
+        min_common_companies=2, min_shared_dates=2,
+    )
+
+    conn = sqlite3.connect(phase4_graph_path.resolve().as_uri() + "?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        edge_rows = conn.execute("""
+            SELECT score,identity_confidence,verified_or_direct_identity_evidence_count,
+                   inferred_identity_evidence_count
+            FROM co_investment_edges
+        """).fetchall()
+    finally:
+        conn.close()
+    scores = sorted(float(row["score"]) for row in edge_rows)
+    direct_supported = sum(int(row["verified_or_direct_identity_evidence_count"]) > 0
+                           for row in edge_rows)
+    inferred_only = sum(
+        int(row["verified_or_direct_identity_evidence_count"]) == 0
+        and int(row["inferred_identity_evidence_count"]) > 0
+        for row in edge_rows
+    )
+    benchmark_path = dataset_root / "instrument_classification.xlsx"
+    return {
+        "heuristic_family_screen": {
+            "method": "same symbol-root / ISIN / exact-title grouping used by the independent affinity analyzer",
+            "instrument_count": len(instrument_codes),
+            "heuristic_family_count": len(family_members),
+            "instruments_in_multi_symbol_families": sum(
+                len(members) for members in family_members.values() if len(members) > 1
+            ),
+            "classification_symbol_coverage": len(instrument_codes & set(classification)),
+            "family_groups_are_manually_verified": False,
+            "phase4_relationships_after_test_only_heuristic_family_collapse": len(heuristic_edges),
+            "phase4_sensitivity_metrics": heuristic_metrics,
+        },
+        "direct_identity_sensitivity": {
+            "direct_only_observation_count": len(direct_rows),
+            "direct_only_relationship_count_without_family_collapse": len(direct_edges),
+            "direct_only_metrics": direct_metrics,
+        },
+        "baseline_phase4_edge_identity_support": {
+            "edge_count": len(edge_rows),
+            "edges_with_any_direct_identity_evidence": direct_supported,
+            "inferred_only_edges": inferred_only,
+            "mean_identity_confidence": (
+                sum(float(row["identity_confidence"]) for row in edge_rows) / len(edge_rows)
+                if edge_rows else 0.0
+            ),
+            "score_p50": scores[len(scores) // 2] if scores else 0.0,
+            "score_p90": scores[min(len(scores) - 1, int(0.9 * len(scores)))] if scores else 0.0,
+        },
+        "classification_workbook_present": benchmark_path.is_file(),
+        "warning": (
+            "Heuristic family grouping is a sensitivity screen only. It is not approval "
+            "for docs/data/instrument_families.json and must not be used to auto-merge issuers."
+        ),
+    }
+
+
 def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
     dataset_root = dataset_root.resolve()
     benchmark_report = benchmark_report.resolve()
@@ -198,6 +284,19 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
     protected = (source, feature, benchmark_report, phase5)
     input_hashes = {str(path): _digest(path) for path in protected}
     phase4_hash = _digest(phase4)
+    sensitivity = _real_data_sensitivity(dataset_root, rows, instruments, dates[-1], phase4)
+    benchmark_payload = json.loads(benchmark_report.read_text(encoding="utf-8"))
+    sensitivity["heuristic_family_screen"]["benchmark_report_family_count"] = int(
+        benchmark_payload["distinct_instrument_family_count"]
+    )
+    sensitivity["heuristic_family_screen"]["matches_benchmark_family_count"] = (
+        sensitivity["heuristic_family_screen"]["heuristic_family_count"]
+        == sensitivity["heuristic_family_screen"]["benchmark_report_family_count"]
+    )
+    if not sensitivity["heuristic_family_screen"]["matches_benchmark_family_count"]:
+        raise RuntimeError(
+            "test-only heuristic family grouping differs from the independent dataset analyzer"
+        )
     network_hash_before_api = None
     network_result = build_network_snapshot(
         phase4_graph_path=str(phase4), feature_store_path=str(feature),
@@ -254,6 +353,7 @@ def run(dataset_root: Path, benchmark_report: Path, output_dir: Path) -> dict:
         "distinct_share_id_investors": len({row["investor_key"] for row in rows}),
         "distinct_instruments": len(instruments), "rejected_rows": rejected,
         "source_fingerprint": fingerprint, "phase4": phase4_result,
+        "phase4_real_data_sensitivity": sensitivity,
         "phase5": phase5_report["aggregate"],
         "phase6": {
             "run_id": network_result["run_id"], "nodes": len(graph["nodes"]),
