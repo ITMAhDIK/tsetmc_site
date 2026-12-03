@@ -105,7 +105,10 @@ jobs:
           PY
 
       - name: Test investor network filter options
-        run: node --test tests/frontend/investor-network.test.cjs
+        run: |
+          node --check docs/investor-network-core.js
+          node --check docs/investor-network.js
+          node --test tests/frontend/investor-network.test.cjs
 
       - name: Validate dashboard JSX syntax
         run: |
