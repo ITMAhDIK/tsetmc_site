@@ -2,14 +2,24 @@
 
 ## Gate result
 
-Phase 0–3 prerequisite gate: PASS on the dedicated Sector Index workflow for commit
-`aed8db9fa2d22ebb7c2b0d02f99381c87b7b67a5`. The complete Sector Index
-Phase 1–3 test directory passed in the Phase 2/3 CI job. The separate repository
-Python workflow's pytest job also passed; its investor-network real-data job
-was still running when Phase 4 began.
+Phase 0–3 prerequisite gate: the complete Sector Index Phase 1–3 test directory
+has passed in the dedicated CI workflow, and the main Python workflow has also
+passed its service integration suites in prior runs.
 
-Phase 4 is implemented as an isolated, read-only validation harness. It does
-not change the production index calculation algorithm or public data contracts.
+**Current Phase 4 implementation gate: BLOCKED_PENDING_OFFICIAL_COMPARISON.**
+The current runner collects official TSETMC industry identities and index-level
+history observations, but it does not yet compare a calculated sector series
+against a methodologically aligned official series. The runner intentionally
+exits non-zero while that comparison gate remains open.
+
+The pinned 147-workbook sample is not the exchange-wide universe and does not
+provide complete effective-dated membership, certified daily close/share
+history, or an aligned official divisor methodology. Those gaps cannot be
+resolved by relabeling shareholder valuation prices or by treating reference
+history collection as a successful comparison.
+
+Phase 4 remains an isolated, read-only validation harness. It does not change
+the production index calculation algorithm or public data contracts.
 
 ## Independent calculation
 
@@ -72,10 +82,19 @@ statuses.
 ## Official benchmark comparison
 
 The benchmark comparison engine is implemented and accepts two date-to-level
-series, but the CI job does not fabricate reference observations or use the
-engine's own output as a reference. No official benchmark CSV was provided to
-the isolated run, so `benchmark_metrics.json` correctly reports
+series. The current CI fetcher now retrieves TSETMC's official index catalogue,
+industry identities (`cSecVal/lSecVal`), and available official market and
+industry index histories. When these references are retrieved, the report uses
+`reference_data_collected_not_compared`; if retrieval is unavailable, it uses
 `not_compared`.
+
+Neither status means that the calculated sector series passed a benchmark
+comparison. The 147-workbook sample is not the exchange-wide universe and
+does not provide complete effective-dated membership, certified daily close
+and issued-share history, or aligned official divisor/free-float methodology.
+The independent validation runner therefore keeps
+`phase4_implementation_gate=blocked_pending_official_comparison` and exits
+non-zero until a valid comparison is actually performed.
 
 Potential retrieval routes are documented in the report:
 - TSETMC's Members Chart API exposes index history through
@@ -106,14 +125,14 @@ Dedicated Phase 0–4 workflow: https://github.com/ITMAhDIK/tsetmc_site/actions/
 |---|---|
 | Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47186809195 |
 | Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47186809195 |
-| Official TSETMC selected-source inventory / data quality | passed; pinned 147-instrument-workbook sample audited; not the exchange-wide universe |
-| Phase 4 implementation validation gate | **PASS WITH LIMITATIONS**; independent math and selected real-data audit/integration evidence are accepted for proceeding to Phase 5 |
+| Official TSETMC selected-source inventory / data quality | selected 147-instrument-workbook sample audited; not the exchange-wide universe |
+| Phase 4 implementation validation gate | **BLOCKED_PENDING_OFFICIAL_COMPARISON**; reference data collection does not satisfy the calculated-series comparison gate |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
-| Official market and equal-weight benchmark | not compared; official observations and aligned universe are still required |
-| Official industry benchmarks | catalogue discovery and methodology alignment required per index |
+| Official market and equal-weight benchmark | reference histories can be collected; calculated series are not compared |
+| Official industry benchmarks | official catalogue/history discovery implemented; calculated-series comparison and methodology alignment still required |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
 | Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
 | Production database changes | none |
 
-Phase 4 implementation validation is accepted with limitations so Phase 5 API/runtime work can proceed. This does **not** certify the calculated indices for public/production publication. Official index-level benchmark comparison, full-universe historical coverage, effective-dated membership, verified dividend ledger and suspension-state provenance remain separate publication blockers. Phase 5 may proceed without claiming those gates have passed.
+Phase 4 is currently blocked pending a valid official benchmark comparison. The Phase 5 API/runtime implementation and its isolated tests can be assessed independently, but they do not clear this Phase 4 gate. Do not start Phase 6 until the official comparison and the remaining critical Phase 4 validation requirements are resolved. This does **not** certify the calculated indices for public/production publication. Full-universe historical coverage, effective-dated membership, verified dividend ledger and suspension-state provenance remain separate publication blockers.
