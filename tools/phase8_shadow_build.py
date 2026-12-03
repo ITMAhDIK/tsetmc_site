@@ -172,7 +172,7 @@ def _snapshot_stats(database_path: Path) -> dict[str, Any]:
 
 
 def run_shadow_build(manifest_path: Path, output_dir: Path, *, min_nodes: int, repeats: int) -> dict[str, Any]:
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     models = manifest.get("models")
     if not isinstance(models, list) or not models:
         raise ShadowBuildError("manifest must contain a non-empty models array")
