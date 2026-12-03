@@ -163,7 +163,42 @@ class EventRepository:
             return event_or_payload.get("ex_date") if kind=="cash_dividend" else event_or_payload.get("effective_date")
         return event_or_payload.ex_date if event_or_payload.event_type==SectorIndexEventType.CASH_DIVIDEND else event_or_payload.effective_date
 
-    def _invalidate(self,connection,event,revision,reason,*,ins_codes=None,earliest_date=None,latest_date=None):
+    @staticmethod
+    def _ready_for_invalidation(event):
+        if event.confidence not in {DataConfidence.VERIFIED,DataConfidence.SOURCE_CONFIRMED}:
+            return False
+        kind=event.event_type
+        required={
+            SectorIndexEventType.CASH_DIVIDEND:(event.ex_date,event.cash_amount),
+            SectorIndexEventType.RETAINED_EARNINGS_INCREASE:(event.effective_date,event.old_shares,event.new_shares),
+            SectorIndexEventType.STOCK_SPLIT:(event.effective_date,event.adjustment_factor),
+            SectorIndexEventType.REVERSE_SPLIT:(event.effective_date,event.adjustment_factor),
+            SectorIndexEventType.CASH_CAPITAL_INCREASE:(event.effective_date,event.old_shares,event.new_shares,
+                event.subscription_price,event.reference_price,event.rights_value),
+            SectorIndexEventType.RIGHTS_ISSUE:(event.effective_date,event.old_shares,event.new_shares,
+                event.subscription_price,event.reference_price,event.rights_value),
+            SectorIndexEventType.ISSUED_SHARES_CHANGE:(event.effective_date,event.old_shares,event.new_shares),
+            SectorIndexEventType.TRADING_SUSPENSION:(event.effective_date,),
+            SectorIndexEventType.TRADING_RESUMPTION:(event.effective_date,),
+        }
+        fields=required.get(kind)
+        return bool(fields) and all(value not in (None,"") for value in fields)
+
+    @staticmethod
+    def _variants_for_type(event_type):
+        kind=event_type.value if hasattr(event_type,"value") else event_type
+        price=("sector_cap_price","sector_equal_price")
+        total=("sector_cap_total_return","sector_equal_total_return")
+        if kind=="cash_dividend": return total
+        if kind=="issued_shares_change": return price
+        if kind in {
+            "retained_earnings_increase","cash_capital_increase","rights_issue",
+            "stock_split","reverse_split","trading_suspension","trading_resumption",
+        }: return price+total
+        return ()
+
+    def _invalidate(self,connection,event,revision,reason,*,ins_codes=None,earliest_date=None,
+                    latest_date=None,variants=None):
         day=earliest_date or self._impact_date(event)
         if not day: return None
         sectors=self._affected_sectors(connection,ins_codes or [event.ins_code],day,latest_date or day)
@@ -174,8 +209,8 @@ class EventRepository:
             (event.event_id,revision,_canonical(sectors),day,reason,_now()))
         has_values=connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_daily_values'").fetchone()
-        if has_values and sectors:
-            variants=("sector_cap_price","sector_equal_price","sector_cap_total_return","sector_equal_total_return")
+        variants=tuple(variants if variants is not None else self._variants_for_type(event.event_type))
+        if has_values and sectors and variants:
             ids=[f"{sector}:{variant}" for sector in sectors for variant in variants]
             marks=",".join("?" for _ in ids)
             connection.execute(
@@ -210,7 +245,7 @@ class EventRepository:
                      event.cash_amount,event.rights_value,event.old_shares,event.new_shares,event.reference_price,
                      event.subscription_price,event.successor_ins_code,event.status.value,event.confidence.value,
                      encoded,now,now))
-                if event.status in {EventStatus.VALIDATED,EventStatus.SCHEDULED,EventStatus.APPLIED}:
+                if event.status in {EventStatus.VALIDATED,EventStatus.SCHEDULED,EventStatus.APPLIED} and self._ready_for_invalidation(event):
                     self._invalidate(connection,event,1,"new source event may affect historical index values")
                 connection.execute(
                     "INSERT INTO sector_index_event_audit(event_id,action,from_status,to_status,details,created_at) VALUES(?,?,?,?,?,?)",
@@ -241,13 +276,17 @@ class EventRepository:
             dates=[d for d in (self._impact_date(old_payload),self._impact_date(event)) if d]
             earliest=min(dates) if dates else None
             latest=max(dates) if dates else None
-            if old_status in {"validated","scheduled","applied"} or event.status in {
-                EventStatus.VALIDATED,EventStatus.SCHEDULED,EventStatus.APPLIED
-            }:
+            if old_status=="applied" or (
+                event.status in {EventStatus.VALIDATED,EventStatus.SCHEDULED,EventStatus.APPLIED}
+                and self._ready_for_invalidation(event)
+            ):
+                old_variants=self._variants_for_type(old_payload.get("event_type"))
+                new_variants=self._variants_for_type(event.event_type)
+                variants=tuple(dict.fromkeys(old_variants+new_variants))
                 self._invalidate(
                     connection,event,revision,f"corrected event: {change_reason}",
                     ins_codes=[old_payload["ins_code"],event.ins_code],
-                    earliest_date=earliest,latest_date=latest)
+                    earliest_date=earliest,latest_date=latest,variants=variants)
             connection.execute(
                 "INSERT INTO sector_index_event_audit(event_id,action,from_status,to_status,details,created_at) VALUES(?,?,?,?,?,?)",
                 (event.event_id,"corrected",old_status,event.status.value,change_reason,_now()))
