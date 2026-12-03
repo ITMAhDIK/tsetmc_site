@@ -7,7 +7,8 @@
     ? "نامشخص" : new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 }).format(Number(value)) + " ریال";
   const escText = (value) => String(value ?? "");
   const configured = (document.querySelector('meta[name="tloomberg-network-api-base"]')?.content ||
-    window.TLOOMBERG_NETWORK_API_BASE || "").trim().replace(/\/+$/, "");
+    document.querySelector('meta[name="tloomberg-api-base"]')?.content ||
+    window.TLOOMBERG_NETWORK_API_BASE || window.TLOOMBERG_API_BASE || "").trim().replace(/\/+$/, "");
   const localFallback = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://127.0.0.1:8000" : "";
   const configuredUrl = configured ? new URL(configured, location.origin) : null;
   const configuredIsLocal = configuredUrl && ["localhost", "127.0.0.1"].includes(configuredUrl.hostname);
