@@ -27,9 +27,6 @@ ANOMALY_STATUSES = {
     "anomaly",
     "flagged_anomaly",
 }
-DEFAULT_ALLOWED_MARKETS = {"TSE", "IFB", "IFB_BASE"}
-
-
 def _date(value: Any) -> date | None:
     if value is None:
         return None
@@ -338,13 +335,6 @@ def build_co_investment_relationships(
             shared_dates_all.update(shared_dates)
             weight = rarity.get(company_key, 0.0)
             weighted_common_mass += weight
-            pair_confidence_values.extend(
-                [
-                    dates_by_investor[observed][investor_a]["identity_confidence"],
-                    dates_by_investor[observed][investor_b]["identity_confidence"],
-                ]
-                for observed in []
-            )
             pair_confidence_values.extend(
                 [
                     min(
