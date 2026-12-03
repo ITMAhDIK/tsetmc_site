@@ -50,9 +50,17 @@ python -m pytest -q tests/investor_relationship_service/test_phase5_validation.p
 
 ## Real 147-workbook dataset benchmark
 
-The repository `ITMAhDIK/tsetmc-affinity-test-data` contains the 147 instrument-history workbooks and its independent `affinity-audit` / `affinity-analyze` tooling. CI checks out that immutable source repository into a separate directory, installs its own package, runs the audit and its existing real-workbook tests, and stores the analysis JSON as a workflow artifact.
+The repository `ITMAhDIK/tsetmc-affinity-test-data` contains the 147 instrument-history workbooks and its independent `affinity-audit` / `affinity-analyze` tooling. Its own GitHub Actions workflow runs the workbook audit, unit tests, and real-data network analysis; the latest successful run used dataset commit `d6ea5a653bdb33725631d3c1e3aa4f3810ec8667` (workflow run 32). This dataset benchmark is kept in its own repository workflow rather than repeating a second full workbook scan in the main monolithic application test job.
 
-That benchmark exercises the existing event/co-movement affinity research pipeline. It is **not** silently reinterpreted as Phase 4 co-investment labels: its identity, temporal-window, and evidence semantics differ. It provides a real-data stress baseline and helps identify data-quality / high-prevalence / family-name hazards. Phase 4's true real-data quality still requires a Phase 2 Feature Store build plus human review of Phase 4 edges.
+Observed baseline from the successful 2026-12-03 dataset workflow:
+
+- 148 Excel files total, including the classification workbook; 147 instrument-history workbooks.
+- 293,533 `holdings_history` rows in the dataset audit; 223,688 observed and 69,845 explicitly not-disclosed rows.
+- 153,674 eligible positive-share `share_id` observations and 578 distinct composite identities in the verified-ID network input.
+- Zero verified-share-ID candidate pairs at 0, 1, 3, or 5-day windows in that event-affinity analysis.
+- 729 exact-legal-name candidate pairs; 14 strong screening candidates, 20 review candidates, and 695 weak/dependent candidates.
+
+This is a valuable negative finding: the test collection currently does not produce verified-ID cross-instrument affinity edges under its own tested semantics. It must not be "fixed" by promoting `ondate_share_id` or names to verified IDs. The 729 name candidates are review leads only. The benchmark exercises the existing event/co-movement affinity research pipeline. It is **not** silently reinterpreted as Phase 4 co-investment labels: its identity, temporal-window, and evidence semantics differ. It provides a real-data stress baseline and helps identify data-quality / high-prevalence / family-name hazards. Phase 4's true real-data quality still requires a Phase 2 Feature Store build plus human review of Phase 4 edges.
 
 ## Acceptance interpretation
 
