@@ -10,6 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tools.audit_sector_index_testdata import audit_dataset
+from sector_index_service.validation.independent import (
+    ValidationInputError,
+    calculate_member_price_index,
+    compare_index_series,
+)
 
 
 def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
@@ -18,6 +23,133 @@ def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def _member_instrument(row: dict) -> dict:
+    nested = row.get("instrument")
+    return nested if isinstance(nested, dict) else row
+
+
+def _positive_number(value):
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    return numeric if numeric > 0 else None
+
+
+def _compare_official_industry_members(industry_data: dict) -> list[dict]:
+    members_by_group = industry_data.get("official_sector_members", {})
+    history_by_group = industry_data.get("related_company_thirty_day_history", {})
+    official_histories = industry_data.get("official_industry_index_histories", {})
+    comparisons = []
+
+    for group_code, member_rows in sorted(members_by_group.items()):
+        member_codes = []
+        shares = {}
+        for row in member_rows:
+            instrument = _member_instrument(row)
+            code = str(instrument.get("insCode") or row.get("insCode") or "").strip()
+            if not code:
+                continue
+            member_codes.append(code)
+            shares_value = _positive_number(instrument.get("zTitad"))
+            if shares_value is not None:
+                shares[code] = shares_value
+
+        member_history = history_by_group.get(group_code, [])
+        official = official_histories.get(group_code, {})
+        official_series = {
+            row["date"]: row["close"]
+            for row in official.get("series", [])
+            if row.get("date") and row.get("close") is not None
+        }
+        row = {
+            "group_code": group_code,
+            "official_index_code": official.get("index_code", ""),
+            "official_index_members": len(set(member_codes)),
+            "member_history_rows": len(member_history),
+            "official_index_history_rows": len(official_series),
+            "equal_weight_status": "not_calculated",
+            "cap_weight_status": "not_available",
+            "comparison_status": "insufficient_data",
+            "reason": "",
+        }
+        unique_codes = sorted(set(member_codes))
+        if not unique_codes or not member_history or len(official_series) < 2:
+            row["reason"] = "Official member list, member price history or index history is insufficient"
+            comparisons.append(row)
+            continue
+
+        try:
+            equal_result = calculate_member_price_index(
+                member_history,
+                unique_codes,
+                weights={code: 1.0 for code in unique_codes},
+            )
+            equal_metrics = compare_index_series(equal_result["series"], official_series)
+            row.update({
+                "equal_weight_status": "compared",
+                "equal_weight_matching_sessions": equal_metrics["matching_sessions"],
+                "equal_weight_daily_return_correlation": equal_metrics["daily_return_correlation"],
+                "equal_weight_daily_return_mae": equal_metrics["daily_return_mae"],
+                "equal_weight_max_cumulative_divergence": equal_metrics["maximum_absolute_cumulative_return_divergence"],
+                "equal_weight_first_common_date": equal_metrics["first_common_date"],
+                "equal_weight_last_common_date": equal_metrics["last_common_date"],
+            })
+        except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
+            row["equal_weight_status"] = "insufficient_data"
+            row["equal_weight_error"] = f"{type(exc).__name__}: {exc}"
+
+        share_codes = {
+            str(item.get("insCode") or item.get("ins_code") or "").strip()
+            for item in member_history
+            if _positive_number(item.get("zTitad") or item.get("shares_outstanding")) is not None
+        }
+        try:
+            if set(unique_codes).issubset(share_codes):
+                cap_result = calculate_member_price_index(
+                    member_history, unique_codes, share_history=member_history
+                )
+                cap_basis = "dated_shares_from_member_history"
+            elif set(unique_codes).issubset(shares):
+                cap_result = calculate_member_price_index(
+                    member_history, unique_codes, shares_outstanding=shares
+                )
+                cap_basis = "current_shares_from_indexCompany"
+            else:
+                cap_result = None
+                cap_basis = "unavailable"
+            if cap_result is not None:
+                cap_metrics = compare_index_series(cap_result["series"], official_series)
+                row.update({
+                    "cap_weight_status": "compared",
+                    "cap_weighting_basis": cap_basis,
+                    "cap_weight_matching_sessions": cap_metrics["matching_sessions"],
+                    "cap_weight_daily_return_correlation": cap_metrics["daily_return_correlation"],
+                    "cap_weight_daily_return_mae": cap_metrics["daily_return_mae"],
+                    "cap_weight_max_cumulative_divergence": cap_metrics["maximum_absolute_cumulative_return_divergence"],
+                    "cap_weight_first_common_date": cap_metrics["first_common_date"],
+                    "cap_weight_last_common_date": cap_metrics["last_common_date"],
+                })
+        except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
+            row["cap_weight_status"] = "insufficient_data"
+            row["cap_weight_error"] = f"{type(exc).__name__}: {exc}"
+
+        row["comparison_status"] = (
+            "cap_weighted_and_equal_weight_compared"
+            if row["cap_weight_status"] == "compared" and row["equal_weight_status"] == "compared"
+            else "equal_weight_diagnostic_only"
+            if row["equal_weight_status"] == "compared"
+            else "insufficient_data"
+        )
+        if not row["reason"]:
+            row["reason"] = (
+                "Diagnostic comparison uses the current official member snapshot and 30-day member history; "
+                "historical membership and official weighting/divisor methodology still require confirmation"
+            )
+        comparisons.append(row)
+    return comparisons
 
 
 def build_reports(
