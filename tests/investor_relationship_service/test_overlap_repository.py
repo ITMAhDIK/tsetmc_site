@@ -131,9 +131,10 @@ def _make_classification(path, source_path):
             """
             INSERT INTO classification_runs VALUES(
                 'phase3-run-1','observed_equity_value_tier','1.0.0',
-                'completed','2026-01-06T00:02:00Z'
+                'completed','2026-01-06T00:02:00Z','phase2-run-1',?
             )
-            """
+            """,
+            (source_fingerprint,),
         )
         conn.executemany(
             "INSERT INTO investor_capital_tiers VALUES(?,?,?,?,?,?,?)",
