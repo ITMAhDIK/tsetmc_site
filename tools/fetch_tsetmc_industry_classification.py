@@ -309,7 +309,25 @@ def main():
         if selected_codes else 0.0
     )
     successful_history_count = sum(x.get("history_status") == "ok" for x in histories.values())
-    status = "pass" if selected_coverage == 1.0 and overall_coverage >= 0.95 else "blocked"
+    selected_sector_codes = {
+        fetched[code]["sector_code"] for code in selected_codes
+        if code in fetched and fetched[code].get("sector_code")
+    }
+    selected_groups_missing_official_index = sorted(
+        code for code in selected_sector_codes
+        if code not in catalogue_by_sector or histories.get(code, {}).get("history_status") != "ok"
+    )
+    market_history_ok = all(
+        item.get("history_status") == "ok" for item in market_histories.values()
+    )
+    status = (
+        "pass"
+        if selected_coverage == 1.0
+        and overall_coverage >= 0.95
+        and not selected_groups_missing_official_index
+        and market_history_ok
+        else "blocked"
+    )
     report = {
         "schema_version": 1,
         "source": "TSETMC official CDN API",
@@ -326,6 +344,9 @@ def main():
             "industry_group_count": len(sector_counts),
             "official_industry_index_count": len(relevant_catalogue),
             "official_industry_histories_successful": successful_history_count,
+            "official_industry_histories_total": len(histories),
+            "selected_groups_missing_official_index": selected_groups_missing_official_index,
+            "market_index_histories_ok": market_history_ok,
         },
         "classification_semantics": {
             "sector_code_field": "cSecVal",
