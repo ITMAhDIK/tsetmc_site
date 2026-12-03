@@ -59,6 +59,12 @@
         reverse_proxy crm-api:8000
     }
 
+    # Sector Index is an independent read-only analytics service.
+    @sector_indices path /api/v1/sector-indices /api/v1/sector-indices/*
+    handle @sector_indices {
+        reverse_proxy sector-index-api:8000
+    }
+
     # Remaining account, support and admin APIs stay in SaaS.
     handle_path /api/v1/* {
         reverse_proxy saas-api:8000

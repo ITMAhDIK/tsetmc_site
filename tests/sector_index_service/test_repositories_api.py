@@ -56,10 +56,12 @@ def test_api_read_endpoints(tmp_path, monkeypatch):
     definition = IndexDefinition("G1:sector_cap_price", "G1", IndexVariant.SECTOR_CAP_PRICE)
     repo.save_definition(definition)
     repo.save_values([IndexValue(definition.index_id, "2026-01-01", 1000, None, 1, 1000, 1)])
+    api.app.dependency_overrides[api.current_user] = lambda: {"permissions": ["analytics.read"]}
     client = TestClient(api.app)
     assert client.get("/healthz").status_code == 200
     assert client.get("/api/v1/sector-indices").json()["indices"][0]["index_id"] == definition.index_id
     assert client.get(f"/api/v1/sector-indices/{definition.index_id}/history").json()["history"][0]["value"] == 1000
+    api.app.dependency_overrides.clear()
 
 
 def test_readonly_repositories_do_not_initialize_or_write(tmp_path):

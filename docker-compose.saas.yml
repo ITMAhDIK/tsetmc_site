@@ -359,7 +359,32 @@ services:
       identity-api:
         condition: service_healthy
     restart: unless-stopped
+  sector-index-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.sector-index
+    environment:
+      APP_ENV: development
+      SECTOR_INDEX_DB_PATH: /var/lib/tloomberg/sector-index/sector_index.sqlite
+      SECTOR_INDEX_TRUSTED_HOSTS: ${SAAS_DOMAIN:?Set SAAS_DOMAIN},sector-index-api,localhost,127.0.0.1
+      IDENTITY_SERVICE_URL: http://identity-api:8000
+      IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the private Identity service token}
+    depends_on:
+      identity-api:
+        condition: service_healthy
+    expose:
+      - "8000"
+    volumes:
+      - sector_index_data:/var/lib/tloomberg/sector-index:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz',timeout=3).read()"]
+      interval: 20s
+      timeout: 4s
+      retries: 3
+
 volumes:
+  sector_index_data: {}
   tloomberg_saas_pgdata:
   tloomberg_identity_pgdata:
   tloomberg_commerce_pgdata:

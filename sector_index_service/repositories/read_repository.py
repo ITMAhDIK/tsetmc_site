@@ -1,0 +1,196 @@
+"""Bounded read-only queries for the Sector Index API."""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+
+class SectorIndexReadRepository:
+    """Read adapter for the service-owned index database; never initializes or writes."""
+
+    def __init__(self, path: str):
+        self.path = str(path)
+
+    @contextmanager
+    def connect(self):
+        target = Path(self.path)
+        if not target.is_file():
+            raise FileNotFoundError("sector index database is not present")
+        uri = target.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=5)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA busy_timeout=5000")
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    def readiness(self) -> dict:
+        with self.connect() as conn:
+            tables = {
+                row["name"]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            required = {
+                "index_definitions",
+                "index_daily_values",
+                "sector_index_constituents",
+            }
+            if required - tables:
+                raise RuntimeError("required sector-index tables are unavailable")
+            return {"database": "read_only", "schema": "available"}
+
+    def definitions(
+        self, *, group_code=None, variant=None, quality_status=None, limit=500, offset=0
+    ):
+        clauses = ["d.active=1"]
+        args = []
+        if group_code:
+            clauses.append("d.group_code=?")
+            args.append(group_code)
+        if variant:
+            clauses.append("d.variant=?")
+            args.append(variant)
+        if quality_status:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM index_daily_values q "
+                "WHERE q.index_id=d.index_id AND q.quality_status=?)"
+            )
+            args.append(quality_status)
+        args.extend([limit, offset])
+        sql = "SELECT d.* FROM index_definitions d WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY d.group_code,d.variant LIMIT ? OFFSET ?"
+        with self.connect() as conn:
+            return [dict(row) for row in conn.execute(sql, args)]
+
+    def definitions_for_groups(self, group_codes, variant=None):
+        codes = list(dict.fromkeys(group_codes))
+        if not codes:
+            return []
+        marks = ",".join("?" for _ in codes)
+        clauses = [f"group_code IN ({marks})", "active=1"]
+        args = list(codes)
+        if variant:
+            clauses.append("variant=?")
+            args.append(variant)
+        sql = (
+            "SELECT * FROM index_definitions WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY group_code,variant"
+        )
+        with self.connect() as conn:
+            return [dict(row) for row in conn.execute(sql, args)]
+
+    def latest_rows(self, index_ids):
+        ids = list(dict.fromkeys(index_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        sql = (
+            "SELECT * FROM (SELECT v.*, ROW_NUMBER() OVER "
+            "(PARTITION BY index_id ORDER BY date DESC) AS rn "
+            f"FROM index_daily_values v WHERE index_id IN ({marks})) WHERE rn=1"
+        )
+        with self.connect() as conn:
+            return {row["index_id"]: dict(row) for row in conn.execute(sql, ids)}
+
+    def performance_rows(self, index_ids):
+        ids = list(dict.fromkeys(index_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        sql = (
+            "WITH latest AS (SELECT index_id,MAX(date) AS latest_date "
+            f"FROM index_daily_values WHERE index_id IN ({marks}) GROUP BY index_id) "
+            "SELECT v.* FROM index_daily_values v JOIN latest l ON l.index_id=v.index_id "
+            "WHERE v.date>=date(l.latest_date,'-370 day') ORDER BY v.index_id,v.date"
+        )
+        with self.connect() as conn:
+            result = {}
+            for row in conn.execute(sql, ids):
+                result.setdefault(row["index_id"], []).append(dict(row))
+            return result
+
+    def observation_at_or_before(self, index_id, day):
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM index_daily_values WHERE index_id=? AND date<=? "
+                "ORDER BY date DESC LIMIT 1",
+                (index_id, day),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def history(
+        self, index_id, *, start_date=None, end_date=None, cursor=None, limit=5000
+    ):
+        clauses = ["index_id=?"]
+        args = [index_id]
+        if start_date:
+            clauses.append("date>=?")
+            args.append(start_date)
+        if end_date:
+            clauses.append("date<=?")
+            args.append(end_date)
+        if cursor:
+            clauses.append("date>?")
+            args.append(cursor)
+        args.append(limit + 1)
+        sql = (
+            "SELECT index_id,date,value,daily_return,divisor,aggregate_market_value,"
+            "constituent_count,quality_status,cumulative_return,input_fingerprint,algorithm_version "
+            "FROM index_daily_values WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY date LIMIT ?"
+        )
+        with self.connect() as conn:
+            rows = [dict(row) for row in conn.execute(sql, args)]
+        has_more = len(rows) > limit
+        return rows[:limit], has_more
+
+    def values_between(self, index_ids, *, start_date, end_date, max_rows=100000):
+        ids = list(dict.fromkeys(index_ids))
+        if not ids:
+            return []
+        marks = ",".join("?" for _ in ids)
+        sql = (
+            "SELECT index_id,date,value,daily_return,constituent_count,quality_status,"
+            "cumulative_return FROM index_daily_values "
+            f"WHERE index_id IN ({marks}) AND date>=? AND date<=? "
+            "ORDER BY date,index_id LIMIT ?"
+        )
+        with self.connect() as conn:
+            return [
+                dict(row)
+                for row in conn.execute(
+                    sql, [*ids, start_date, end_date, max_rows + 1]
+                )
+            ]
+
+    def constituents(
+        self, index_id, day, *, include_unverified=False, limit=500, offset=0
+    ):
+        clauses = [
+            "index_id=?",
+            "valid_from<=?",
+            "(valid_to IS NULL OR valid_to>?)",
+        ]
+        args = [index_id, day, day]
+        if not include_unverified:
+            clauses.append(
+                "membership_confidence IN ('verified','source_confirmed')"
+            )
+        args.extend([limit + 1, offset])
+        sql = (
+            "SELECT index_id,sector_code,ins_code,valid_from,valid_to,initial_weight,"
+            "adjustment_factor,membership_source,membership_confidence "
+            "FROM sector_index_constituents WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY ins_code LIMIT ? OFFSET ?"
+        )
+        with self.connect() as conn:
+            rows = [dict(row) for row in conn.execute(sql, args)]
+        return rows[:limit], len(rows) > limit

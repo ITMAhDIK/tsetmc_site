@@ -748,7 +748,48 @@ services:
     networks:
       - saas-backend
 
+  sector-index-api:
+    image: ${SECTOR_INDEX_API_IMAGE:?Set an immutable Sector Index API image reference}
+    command: ["uvicorn","sector_index_service.api:app","--host","0.0.0.0","--port","8000","--workers","${SECTOR_INDEX_WEB_WORKERS:-2}"]
+    environment:
+      APP_ENV: production
+      SECTOR_INDEX_DB_PATH: /var/lib/tloomberg/sector-index/sector_index.sqlite
+      SECTOR_INDEX_TRUSTED_HOSTS: ${SAAS_TRUSTED_HOSTS:?Set explicit public hostnames}
+      IDENTITY_SERVICE_URL: http://identity-api:8000
+      IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set private Identity service token}
+    depends_on:
+      identity-api:
+        condition: service_healthy
+    expose:
+      - "8000"
+    volumes:
+      - sector_index_data:/var/lib/tloomberg/sector-index:ro
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz',timeout=3).read()"]
+      interval: 20s
+      timeout: 4s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    networks:
+      - saas-backend
+
 volumes:
+  sector_index_data:
   caddy_data:
   caddy_config:
   prometheus_data:
