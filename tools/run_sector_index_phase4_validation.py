@@ -243,25 +243,50 @@ def build_reports(
         {"category": "selected_workbooks_not_in_eligible_classification", "count": len(reconciliation["selected_workbooks_not_in_eligible_classification"]), "interpretation": "Selected workbooks absent from declared eligible lists."},
     ]
 
+    member_history_by_group = industry_data.get("related_company_thirty_day_history", {})
     quality_rows = []
     for code, workbook in sorted(workbook_by_code.items()):
+        official = industry_instruments.get(code, {})
+        official_group = str(official.get("official_index_sector_code") or "").strip()
+        member_history = member_history_by_group.get(official_group, [])
+        code_history = [
+            row for row in member_history
+            if str(row.get("insCode") or row.get("ins_code") or row.get("instrumentCode") or "").strip() == code
+        ]
+        official_share_observations = sum(
+            1 for row in code_history
+            if _positive_number(row.get("zTitad") or row.get("shares_outstanding")) is not None
+        )
         quality_rows.append({
             "ins_code": code, "symbol": workbook.get("symbol", ""),
             "price_observation_count": len(workbook.get("price_dates", [])),
             "share_observation_count": len(workbook.get("share_dates", [])),
+            "official_member_history_observations": len(code_history),
+            "official_30_day_share_observations": official_share_observations,
             "corporate_action_rows": workbook.get("corporate_action_rows", 0),
             "price_semantics": "valuation_price_not_certified_official_close",
-            "share_history_semantics": "dated_observations_not_complete_daily_ledger",
-            "membership_history": "not_present",
+            "share_history_semantics": (
+                "official_30_day_share_observations_available; full_historical_issued_share_ledger_not_proven"
+                if official_share_observations else
+                "workbook_dated_observations_not_complete_daily_ledger"
+            ),
+            "membership_history": (
+                "official_30_day_member_history_only; full_effective_dated_membership_not_proven"
+                if code_history else
+                "current_official_membership_snapshot_only; member_history_missing"
+            ),
             "dividend_coverage": "not_validated",
             "trading_state_support": "not_present_in_PriceObservation_contract",
             "severity": "blocking_for_official_index_validation",
         })
     quality_rows.extend([
         {"ins_code": "", "symbol": "", "price_observation_count": "", "share_observation_count": "",
+         "official_member_history_observations": "", "official_30_day_share_observations": "",
          "corporate_action_rows": audit["corporate_actions"]["rows_in_matched_workbooks"],
-         "price_semantics": "source_workbook_prices", "share_history_semantics": "source_workbook_observations",
-         "membership_history": "effective_dated_history_not_proven", "dividend_coverage": "cash_dividend_ledger_not_confirmed",
+         "price_semantics": "source_workbook_prices",
+         "share_history_semantics": "official_30_day_share_observations_where_present; complete historical issued-share ledger not established",
+         "membership_history": "official_30_day_member_history_available; full_effective_dated_history_not_proven",
+         "dividend_coverage": "cash_dividend_ledger_not_confirmed",
          "trading_state_support": "not_present_in_PriceObservation_contract",
          "severity": "blocking_for_total_return_and_official_comparison"},
     ])
@@ -292,11 +317,11 @@ def build_reports(
         {"anomaly_id": "DATASET-002", "classification": "incomplete_evidence", "severity": "blocking",
          "evidence": "holdings_history.price is a valuation price, not independently certified exchange close.", "affected_scope": "all price index series", "resolution": "Obtain independently verified official close observations."},
         {"anomaly_id": "DATASET-003", "classification": "incomplete_evidence", "severity": "blocking",
-         "evidence": "Current classification snapshot does not contain effective-dated group membership.", "affected_scope": "historical group series", "resolution": "Obtain effective-dated membership and listing/delisting history."},
+         "evidence": "Official current index membership and 30-day member history are available, but full effective-dated membership across the historical index series is not established.", "affected_scope": "historical group series", "resolution": "Obtain effective-dated membership and listing/delisting history beyond the 30-day API window."},
         {"anomaly_id": "DATASET-004", "classification": "incomplete_evidence", "severity": "blocking",
          "evidence": "No validated complete cash-dividend ledger or reinvestment convention is established.", "affected_scope": "both total-return variants", "resolution": "Obtain verified ex-date, per-share cash amount, entitlement and source provenance."},
         {"anomaly_id": "DATASET-005", "classification": "incomplete_evidence", "severity": "blocking",
-         "evidence": "Dated shares observations do not prove a complete daily issued-share ledger.", "affected_scope": "cap-weighted variants", "resolution": "Obtain effective-dated issued-share history."},
+         "evidence": "Official member history may expose issued-share observations for 30 days, but neither this window nor workbook observations prove a complete historical issued-share ledger.", "affected_scope": "cap-weighted variants", "resolution": "Obtain effective-dated issued-share and free-float history across the full comparison period."},
         {"anomaly_id": "DATASET-006", "classification": "methodology_difference", "severity": "high",
          "evidence": "Official benchmark methodology, divisor/free-float treatment and benchmark constituent history have not been aligned.", "affected_scope": "official benchmark comparison", "resolution": "Record benchmark methodology and align universe, divisor, base and corporate actions before comparing."},
         {"anomaly_id": "DATASET-007", "classification": "incomplete_evidence", "severity": "high",
@@ -364,7 +389,7 @@ def build_reports(
     output_dir.mkdir(parents=True, exist_ok=True)
     write_csv(output_dir / "group_coverage.csv", group_rows, list(group_rows[0]) if group_rows else ["group_code"])
     write_csv(output_dir / "universe_reconciliation.csv", reconciliation_rows, ["category", "count", "interpretation"])
-    write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "trading_state_support", "severity"])
+    write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "official_member_history_observations", "official_30_day_share_observations", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "trading_state_support", "severity"])
     write_csv(output_dir / "historical_continuity.csv", continuity_rows, ["group_code", "ins_code", "symbol", "aligned_observation_count", "first_aligned_date", "last_aligned_date", "expected_trading_sessions", "missing_trading_sessions", "completeness_pct", "status", "note"])
     write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "dataset_global_verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
     benchmark_fields = [
@@ -414,8 +439,8 @@ def build_reports(
         "The selected source workbooks are official TSETMC-published instrument records. Official industry index membership, 30-day constituent price histories and published index levels are collected from TSETMC. Independent equal-weight and available market-cap-weighted diagnostics are calculated against those official levels. The Phase 4 gate remains blocked until historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment are methodologically aligned. No missing observations are fabricated or imputed.",
         "",
         "## Required next inputs", "",
-        "1. Official index weighting/free-float fields and divisor adjustment rules for each industry index.",
-        "2. Effective-dated index membership and historical share counts for the comparison window.",
+        "1. Official index weighting/free-float fields and divisor adjustment rules for each industry index."
+        "2. Effective-dated index membership beyond the 30-day member-history window, plus historical share counts and free-float factors for the full comparison window.",
         "3. Verified corporate-action adjustment factors and cash-dividend ledger for total-return validation.",
         "4. Effective-dated trading-state/suspension intervals and official halt/resumption treatment.",
     ]
