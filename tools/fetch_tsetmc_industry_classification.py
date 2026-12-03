@@ -145,10 +145,12 @@ def fetch_related_company_members(group: dict, records: dict, timeout: float):
     payload = fetch_json(url, timeout=timeout)
     rows = payload.get("relatedCompany", []) if isinstance(payload, dict) else []
     mapped = []
+    raw_members = []
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
             continue
         instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else row
+        raw_members.append(instrument)
         code = text_value(instrument.get("insCode") or row.get("insCode"))
         if code not in records:
             continue
@@ -166,7 +168,8 @@ def fetch_related_company_members(group: dict, records: dict, timeout: float):
             "mapping_source": "GetRelatedCompany",
         })
         mapped.append((code, mapped_record))
-    return group["sector_code"], mapped
+    history = payload.get("relatedCompanyThirtyDayHistory", []) if isinstance(payload, dict) else []
+    return group["sector_code"], mapped, raw_members, history
 
 
 def fetch_identity(code: str, record: dict, timeout: float):
@@ -326,6 +329,8 @@ def main():
     fetched = {}
     ambiguous_codes = set()
     group_fetch_errors = []
+    official_sector_members = {}
+    related_history_by_group = {}
     static_groups = fetch_industrial_groups()
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
         futures = {
@@ -335,7 +340,9 @@ def main():
         for index, future in enumerate(as_completed(futures), start=1):
             group = futures[future]
             try:
-                group_code, members = future.result()
+                group_code, members, raw_members, history_rows = future.result()
+                official_sector_members[group_code] = raw_members
+                related_history_by_group[group_code] = history_rows
             except Exception as exc:
                 group_fetch_errors.append({
                     "sector_code": group["sector_code"],
@@ -475,6 +482,16 @@ def main():
         "instruments": fetched,
         "official_index_catalogue": catalogue,
         "official_industry_index_histories": histories,
+        "official_sector_members": official_sector_members,
+        "related_company_thirty_day_history": related_history_by_group,
+        "related_company_history_samples": {
+            code: {
+                "row_count": len(rows),
+                "first_row_keys": sorted(rows[0].keys()) if rows and isinstance(rows[0], dict) else [],
+                "first_rows": rows[:2],
+            }
+            for code, rows in related_history_by_group.items()
+        },
         "official_market_index_histories": market_histories,
     }
     output = Path(args.output)
