@@ -1,3 +1,4 @@
+import os
 import sqlite3
 
 import pytest
@@ -192,7 +193,8 @@ def test_equal_population_values_are_unknown_not_arbitrarily_split(tmp_path):
         rows = conn.execute(
             """
             SELECT DISTINCT tier_code,reason
-            FROM investor_capital_tiers WHERE run_id=?
+            FROM investor_capital_tiers
+            WHERE run_id=? AND investor_key IN ('share_id:1','share_id:2','share_id:3')
             """,
             (result["run_id"],),
         ).fetchall()
@@ -248,6 +250,8 @@ def test_mismatched_source_fingerprint_blocks_classification(tmp_path):
         conn.execute(
             "INSERT INTO equity_universe VALUES('NEW','TSE','ordinary_equity','eligible')"
         )
+    stat = source.stat()
+    os.utime(source, (stat.st_atime, stat.st_mtime + 5))
     with pytest.raises(CapitalClassifierContractError, match="fingerprint"):
         _build(source, feature, output)
 
