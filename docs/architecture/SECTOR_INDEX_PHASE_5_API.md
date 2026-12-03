@@ -3,11 +3,14 @@
 ## Upstream validation gate
 
 The current Phase 4 implementation gate is
-`BLOCKED_PENDING_OFFICIAL_COMPARISON`. Phase 5 API/runtime implementation and
-isolated tests can be evaluated independently, but they do not certify the
-calculated sector series or clear the Phase 4 publication gate. Phase 6 must
-remain deferred until an official calculated-series comparison and the
-remaining critical Phase 4 validation requirements pass.
+`BLOCKED_PENDING_METHODOLOGY_ALIGNMENT`. Official current membership, 30-day
+member-price observations and independent equal/cap-weight diagnostic
+comparisons are now collected where inputs permit, but those diagnostics do
+not certify historical membership, free-float weighting, divisor adjustments,
+corporate-action treatment or trading-state semantics. Phase 5 API/runtime
+implementation and isolated tests can be evaluated independently, but they do
+not clear the Phase 4 gate. Phase 6 must remain deferred until the remaining
+critical Phase 4 methodology requirements pass.
 
 ## Service boundary
 
