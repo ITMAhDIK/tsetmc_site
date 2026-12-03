@@ -71,6 +71,54 @@ class SectorIndexReadRepository:
         with self.connect() as conn:
             return [dict(row) for row in conn.execute(sql, args)]
 
+    def filtered_definitions(
+        self, *, variant=None, return_type=None, quality_status=None,
+        sort_by="sector_code", sort_order="asc", limit=100, offset=0,
+    ):
+        """Filter, count and paginate definitions in SQLite before loading summaries."""
+        clauses = ["d.active=1"]
+        args = []
+        if variant:
+            clauses.append("d.variant=?")
+            args.append(variant)
+        if return_type == "price":
+            clauses.append("d.variant IN ('sector_cap_price','sector_equal_price')")
+        elif return_type == "total_return":
+            clauses.append("d.variant IN ('sector_cap_total_return','sector_equal_total_return')")
+        if quality_status == "not_calculated":
+            clauses.append("NOT EXISTS (SELECT 1 FROM index_daily_values q WHERE q.index_id=d.index_id)")
+        elif quality_status:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM index_daily_values q WHERE q.index_id=d.index_id "
+                "AND q.date=(SELECT MAX(q2.date) FROM index_daily_values q2 "
+                "WHERE q2.index_id=d.index_id) AND q.quality_status=?)"
+            )
+            args.append(quality_status)
+        order_columns = {
+            "sector_code": "d.group_code",
+            "latest_value": "latest.value",
+            "daily_return": "latest.daily_return",
+        }
+        if sort_by not in order_columns or sort_order not in {"asc", "desc"}:
+            raise ValueError("unsupported definition ordering")
+        where = " AND ".join(clauses)
+        latest_join = (
+            " LEFT JOIN index_daily_values latest ON latest.index_id=d.index_id "
+            "AND latest.date=(SELECT MAX(last_value.date) FROM index_daily_values last_value "
+            "WHERE last_value.index_id=d.index_id)"
+        )
+        order = f"{order_columns[sort_by]} {sort_order.upper()}, d.group_code ASC, d.variant ASC"
+        with self.connect() as conn:
+            total = int(conn.execute(
+                "SELECT COUNT(*) FROM index_definitions d WHERE " + where, args
+            ).fetchone()[0])
+            rows = [dict(row) for row in conn.execute(
+                "SELECT d.* FROM index_definitions d" + latest_join +
+                " WHERE " + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
+                [*args, limit, offset],
+            )]
+        return rows, total
+
     def count_definitions(self, *, variant=None):
         clauses = ["active=1"]
         args = []
@@ -254,5 +302,5 @@ class SectorIndexReadRepository:
         return rows[:limit], len(rows) > limit
 
 
-for _method_name in ("definitions", "count_definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state"):
+for _method_name in ("definitions", "filtered_definitions", "count_definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state"):
     setattr(SectorIndexReadRepository, _method_name, cached_read(getattr(SectorIndexReadRepository, _method_name)))
