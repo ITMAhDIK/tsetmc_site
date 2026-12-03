@@ -58,7 +58,7 @@ python tools/phase8_shadow_build.py \
 The runner:
 1. Requires all declared inputs to exist and records SHA-256 fingerprints before each build.
 2. Uses the existing Phase 6 read-only source adapters and writes only separate shadow output databases.
-3. Fingerprints SQLite `-wal`, `-shm` and `-journal` companions as well as each database file; companion creation, deletion or mutation is detected.
+3. Fingerprints SQLite `-wal`, `-shm` and `-journal` companions as well as each database file; companion creation, deletion or mutation is detected. A WAL without its SHM companion is rejected before opening the source to avoid SQLite creating a new source-side file.
 4. Refuses incomplete manifests and refuses to delete or overwrite an existing shadow database or report. Output paths must be separate from every protected input.
 5. Checks every input fingerprint again after the build; any difference aborts the run.
 6. Captures build duration, output size, node/edge counts, peak process RSS where supported, and output SHA-256.
