@@ -58,6 +58,14 @@ Each group contains at least two ins_codes and may have effective_from / effecti
 
 The registry is deliberately empty initially. Do not populate it using symbol suffixes, company-title similarity, legal-name repetition, or CISIN equality alone. A common CISIN can be a review candidate but does not prove that listed lines have interchangeable economic rights. Until an equivalent-share-line family is verified, each ins_code remains its own economic-company key.
 
+A read-only candidate report can be generated from the source database:
+
+~~~powershell
+python tools/audit_instrument_family_candidates.py --db "D:\PATH\TO\tsetmc_holdings.sqlite" --output "instrument_family_candidates.json"
+~~~
+
+The report groups eligible ordinary-equity lines by exact CISIN as **not-approved review candidates**. It never writes to the approved family registry and never auto-collapses a candidate. Review the share class, rights, market/listing line, effective dates and corporate-action lineage before manually approving an entry in docs/data/instrument_families.json.
+
 ## 6. Frequent companies and chance adjustment
 
 A company repeatedly appearing in many investor portfolios must not create the same evidence weight as a rare co-holding.
