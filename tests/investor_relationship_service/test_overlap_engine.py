@@ -407,3 +407,50 @@ def test_1000_company_co_investment_universe_remains_sparse_and_bounded():
     assert len(edges) == 6
     assert all(edge["common_company_count"] == 1000 for edge in edges)
     assert all(edge["shared_observation_dates"] == 2 for edge in edges)
+
+
+
+def test_family_witness_confidence_uses_weakest_line_and_retains_each_line_status():
+    rows = []
+    for investor in ("share_id:1", "share_id:2"):
+        for observed in ("2026-01-01", "2026-01-02"):
+            rows.extend(
+                [
+                    position(investor, "CLASS_A", observed),
+                    position(
+                        investor,
+                        "CLASS_B",
+                        observed,
+                        confidence=0.85,
+                        identity_status="inferred_exact_match",
+                    ),
+                    position(investor, "OTHER", observed),
+                ]
+            )
+    families = {
+        "CLASS_A": [("FAMILY_X", date(2020, 1, 1), None)],
+        "CLASS_B": [("FAMILY_X", date(2020, 1, 1), None)],
+    }
+    edges, nodes, _ = build(
+        rows,
+        ("CLASS_A", "CLASS_B", "OTHER"),
+        family_memberships=families,
+        min_common_companies=2,
+    )
+
+    assert len(edges) == 1
+    assert edges[0]["identity_confidence"] == pytest.approx(0.925)
+    assert nodes["share_id:1"]["identity_confidence_mean"] == pytest.approx(0.925)
+    family_evidence = next(
+        item for item in edges[0]["evidence"] if item["company_key"] == "family:FAMILY_X"
+    )
+    witness = family_evidence["shared_observations"][0]
+    statuses = {
+        item["ins_code"]: item["identity_status"]
+        for item in witness["investor_a"]["source_observations"]
+    }
+    assert statuses == {
+        "CLASS_A": "stable_source_share_id",
+        "CLASS_B": "inferred_exact_match",
+    }
+    assert witness["investor_a"]["identity_confidence"] == pytest.approx(0.85)
