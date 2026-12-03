@@ -245,17 +245,25 @@ def main():
     parser.add_argument("--dataset-revision", default="")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--timeout", type=float, default=8.0)
+    parser.add_argument("--selected-only", action="store_true")
+    parser.add_argument("--classification-only", action="store_true")
     args = parser.parse_args()
 
     root = Path(args.dataset_dir)
     classification_path = root / "instrument_classification.xlsx"
     if not classification_path.is_file():
         raise SystemExit(f"missing classification workbook: {classification_path}")
-    records = read_classification(classification_path)
-    if not records:
+    all_records = read_classification(classification_path)
+    if not all_records:
         raise SystemExit("no eligible instruments found in classification workbook")
 
     selected_codes = selected_workbook_codes(root)
+    records = (
+        {code: all_records[code] for code in sorted(selected_codes) if code in all_records}
+        if args.selected_only else all_records
+    )
+    if not records:
+        raise SystemExit("no instruments selected for industry identity fetch")
     fetched = {}
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
         futures = {
@@ -280,29 +288,32 @@ def main():
     )
     mapped_count = sum(bool(x.get("sector_code")) for x in fetched.values())
     overall_coverage = mapped_count / len(records)
-    catalogue = fetch_index_catalogue()
-    catalogue_by_sector = {x["sector_code"]: x for x in catalogue}
-    relevant_catalogue = [catalogue_by_sector[x] for x in sorted(sector_counts) if x in catalogue_by_sector]
-
+    catalogue = []
+    relevant_catalogue = []
     histories = {}
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
-        futures = [executor.submit(fetch_index_history, item, args.timeout) for item in relevant_catalogue]
-        for index, future in enumerate(as_completed(futures), start=1):
-            sector_code, item = future.result()
-            histories[sector_code] = item
-            if index % 10 == 0 or index == len(futures):
-                print(f"official industry index history progress: {index}/{len(futures)}")
-
     market_histories = {}
-    for key, code in (("tedpix", MAIN_INDEX_CODE), ("equal_weight", EQUAL_WEIGHT_INDEX_CODE)):
-        try:
-            market_histories[key] = fetch_market_index_history(key, code, args.timeout)
-        except Exception as exc:
-            market_histories[key] = {
-                "index_key": key, "index_code": code, "history_status": "fetch_error",
-                "observation_count": 0, "series": [],
-                "error": f"{type(exc).__name__}: {exc}",
-            }
+    if not args.classification_only:
+        catalogue = fetch_index_catalogue()
+        catalogue_by_sector = {x["sector_code"]: x for x in catalogue}
+        relevant_catalogue = [catalogue_by_sector[x] for x in sorted(sector_counts) if x in catalogue_by_sector]
+
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
+            futures = [executor.submit(fetch_index_history, item, args.timeout) for item in relevant_catalogue]
+            for index, future in enumerate(as_completed(futures), start=1):
+                sector_code, item = future.result()
+                histories[sector_code] = item
+                if index % 10 == 0 or index == len(futures):
+                    print(f"official industry index history progress: {index}/{len(futures)}")
+
+        for key, code in (("tedpix", MAIN_INDEX_CODE), ("equal_weight", EQUAL_WEIGHT_INDEX_CODE)):
+            try:
+                market_histories[key] = fetch_market_index_history(key, code, args.timeout)
+            except Exception as exc:
+                market_histories[key] = {
+                    "index_key": key, "index_code": code, "history_status": "fetch_error",
+                    "observation_count": 0, "series": [],
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
 
     selected_coverage = (
         1.0 - len(selected_missing) / len(selected_codes)
@@ -313,19 +324,23 @@ def main():
         fetched[code]["sector_code"] for code in selected_codes
         if code in fetched and fetched[code].get("sector_code")
     }
-    selected_groups_missing_official_index = sorted(
-        code for code in selected_sector_codes
-        if code not in catalogue_by_sector or histories.get(code, {}).get("history_status") != "ok"
-    )
-    market_history_ok = all(
-        item.get("history_status") == "ok" for item in market_histories.values()
-    )
+    selected_groups_missing_official_index = []
+    market_history_ok = True
+    if not args.classification_only:
+        selected_groups_missing_official_index = sorted(
+            code for code in selected_sector_codes
+            if code not in catalogue_by_sector or histories.get(code, {}).get("history_status") != "ok"
+        )
+        market_history_ok = bool(market_histories) and all(
+            item.get("history_status") == "ok" for item in market_histories.values()
+        )
     status = (
         "pass"
         if selected_coverage == 1.0
         and overall_coverage >= 0.95
-        and not selected_groups_missing_official_index
-        and market_history_ok
+        and (args.classification_only or (
+            not selected_groups_missing_official_index and market_history_ok
+        ))
         else "blocked"
     )
     report = {
