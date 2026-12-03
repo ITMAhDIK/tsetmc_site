@@ -52,6 +52,10 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
             "aligned_instrument_count": len(matched),
             "earliest_aligned_date": min(dates) if dates else "",
             "latest_aligned_date": max(dates) if dates else "",
+            "sector_cap_price_status": "incomplete",
+            "sector_equal_price_status": "incomplete",
+            "sector_cap_total_return_status": "not_supported",
+            "sector_equal_total_return_status": "not_supported",
             "price_index_status": "incomplete",
             "total_return_index_status": "not_supported",
             "status_reason": "Selected sample is not a complete group universe and lacks effective-dated membership, official-close certification and validated dividend coverage.",
@@ -69,8 +73,8 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
     for code, workbook in sorted(workbook_by_code.items()):
         quality_rows.append({
             "ins_code": code, "symbol": workbook.get("symbol", ""),
-            "price_observation_count": workbook.get("price_observation_count", ""),
-            "share_observation_count": workbook.get("share_observation_count", ""),
+            "price_observation_count": len(workbook.get("price_dates", [])),
+            "share_observation_count": len(workbook.get("share_dates", [])),
             "corporate_action_rows": workbook.get("corporate_action_rows", 0),
             "price_semantics": "valuation_price_not_certified_official_close",
             "share_history_semantics": "dated_observations_not_complete_daily_ledger",
@@ -102,7 +106,7 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
             })
 
     action_rows = [
-        {"action_type": kind, "row_count": count, "verification_status_counts": json.dumps(audit["corporate_actions"]["verification_status_counts"], ensure_ascii=False),
+        {"action_type": kind, "row_count": count, "dataset_global_verification_status_counts": json.dumps(audit["corporate_actions"]["verification_status_counts"], ensure_ascii=False),
          "normalized_financial_semantics": "not_verified", "calculation_eligibility": "excluded"}
         for kind, count in sorted(audit["corporate_actions"]["action_type_counts"].items())
     ]
@@ -138,7 +142,19 @@ def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) ->
     write_csv(output_dir / "universe_reconciliation.csv", reconciliation_rows, ["category", "count", "interpretation"])
     write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "severity"])
     write_csv(output_dir / "historical_continuity.csv", continuity_rows, ["group_code", "ins_code", "symbol", "aligned_observation_count", "first_aligned_date", "last_aligned_date", "expected_trading_sessions", "missing_trading_sessions", "completeness_pct", "status", "note"])
-    write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
+    write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "dataset_global_verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
+    write_csv(output_dir / "benchmark_comparison.csv", [{
+        "benchmark_name": "TSETMC official market/equal-weight/industry references",
+        "comparison_status": "not_compared",
+        "official_reference_observations": 0,
+        "matching_sessions": "",
+        "daily_return_mae": "",
+        "daily_return_rmse": "",
+        "daily_return_correlation": "",
+        "maximum_absolute_daily_return_difference": "",
+        "maximum_absolute_cumulative_return_divergence": "",
+        "reason": benchmark["reason"],
+    }], ["benchmark_name", "comparison_status", "official_reference_observations", "matching_sessions", "daily_return_mae", "daily_return_rmse", "daily_return_correlation", "maximum_absolute_daily_return_difference", "maximum_absolute_cumulative_return_divergence", "reason"])
     write_csv(output_dir / "anomaly_register.csv", anomalies, ["anomaly_id", "classification", "severity", "evidence", "affected_scope", "resolution"])
     (output_dir / "benchmark_metrics.json").write_text(json.dumps(benchmark, ensure_ascii=False, indent=2), encoding="utf-8")
     (output_dir / "reproducibility_report.json").write_text(json.dumps({

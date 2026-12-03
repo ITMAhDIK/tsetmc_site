@@ -39,8 +39,9 @@ sample, not the exchange-wide universe.
 The Phase 4 job regenerates machine-readable reports from the selected sample:
 `group_coverage.csv`, `universe_reconciliation.csv`, `data_quality.csv`,
 `corporate_action_validation.csv`, `historical_continuity.csv`,
-`anomaly_register.csv`, `benchmark_metrics.json`,
-`reproducibility_report.json`, and `validation_summary.md`.
+`benchmark_comparison.csv`, `anomaly_register.csv`,
+`benchmark_metrics.json`, `reproducibility_report.json`, and
+`validation_summary.md`.
 
 Important limitations are retained:
 - `holdings_history.price` is a valuation price, not an independently
@@ -66,14 +67,18 @@ the isolated run, so `benchmark_metrics.json` correctly reports
 `not_compared`.
 
 Potential retrieval routes are documented in the report:
-- TSETMC index catalogue and daily history endpoints:
-  `https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1` and
-  `https://cdn.tsetmc.com/api/Index/GetIndexB2History/{index_code}`.
-- Fundai developer documentation lists exchange-published series with
+- TSETMC's Members Chart API exposes index history through
+  `https://members.tsetmc.com/tsev2/chart/data/IndexFinancial.aspx?i={index_code}&t=ph`;
+  the index identifier and returned schema still need to be captured.
+- Do not rely on the CDN `IndexB1LastAll` endpoint without checking it live:
+  current community endpoint documentation marks it deprecated/empty and
+  reports that TSETMC CDN endpoints are geo-blocked outside Iran.
+- Fundai's developer catalogue documents exchange-published series with
   `source=tsetmc`, including `tedpix`, `equal_weight`, `ifx`, and TSETMC
-  industry index identifiers. History calls may consume API credits. Fundai's
-  own `industry-<slug>` series are provider-calculated and must not be
-  mislabeled as official TSETMC industry indices.
+  industry identifiers. Historical calls require an API key and may consume
+  credits. Fundai's own `industry-<slug>` series are provider-calculated and
+  must not be mislabeled as official TSETMC industry indices. No paid request
+  or external API key was used in this phase.
 
 Before a numerical comparison is accepted, the benchmark's index type, base
 date/value, return convention, constituent universe, historical membership,
@@ -92,8 +97,8 @@ history sections); official TSETMC CDN index endpoints are recorded above.
 | Selected-sample inventory / data quality | reported; Phase 0 gate passed |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
-| Official market and equal-weight benchmark | not compared until official observations and aligned universe are supplied |
-| Official industry benchmarks | per-index availability and methodology alignment required |
+| Official market and equal-weight benchmark | not compared; official observations and aligned universe are still required |
+| Official industry benchmarks | catalogue discovery and methodology alignment required per index |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
 | Reproducible production backfill | not certified; no content-addressed full input snapshot or isolated production-like rebuild supplied |
 | Production database changes | none |
