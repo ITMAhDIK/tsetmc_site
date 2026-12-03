@@ -9,9 +9,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
-import statistics
-import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -49,6 +46,7 @@ def input_fingerprints(model: dict[str, Any]) -> dict[str, str]:
         "phase5_report_path",
         "classification_store_path",
         "event_affinity_db_path",
+        "dataset_benchmark_path",
     )
     result: dict[str, str] = {}
     for key in keys:
@@ -156,8 +154,9 @@ def run_shadow_build(manifest_path: Path, output_dir: Path, *, min_nodes: int, r
     if not isinstance(models, list) or not models:
         raise ShadowBuildError("manifest must contain a non-empty models array")
     model_ids = [str(item.get("model_id", "")).strip() for item in models]
-    if any(not value for value in model_ids) or len(set(model_ids)) != len(model_ids):
-        raise ShadowBuildError("each model needs a unique non-empty model_id")
+    safe_ids = all(value and value.replace("-", "").replace("_", "").isalnum() for value in model_ids)
+    if not safe_ids or len(set(model_ids)) != len(model_ids):
+        raise ShadowBuildError("each model needs a unique safe model_id (letters, digits, _ or -)")
 
     output_dir = output_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
