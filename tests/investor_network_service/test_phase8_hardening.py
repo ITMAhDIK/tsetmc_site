@@ -58,3 +58,11 @@ def test_phase8_rejects_existing_shadow_output_instead_of_deleting_it(tmp_path):
 def test_phase8_p95_uses_nearest_rank_for_small_samples():
     assert percentile([1.0, 100.0], 0.95) == 100.0
     assert percentile([1.0, 2.0, 3.0, 4.0], 0.50) == 2.0
+
+
+def test_phase8_refuses_wal_without_shm_to_avoid_source_side_effects(tmp_path):
+    model = _model(tmp_path)
+    Path(model["phase4_graph_path"] + "-wal").write_bytes(b"wal-only")
+
+    with pytest.raises(ShadowBuildError, match="no SHM companion"):
+        input_fingerprints(model)
