@@ -120,6 +120,55 @@ def selected_workbook_codes(root: Path) -> set[str]:
     return codes
 
 
+def fetch_industrial_groups():
+    payload = fetch_json(f"{BASE}/StaticData/GetStaticData")
+    rows = payload.get("staticData", []) if isinstance(payload, dict) else []
+    groups = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or row.get("type") != "IndustrialGroup":
+            continue
+        code = normalize_sector_code(row.get("code"))
+        if not code:
+            continue
+        groups.append({
+            "sector_code": code,
+            "sector_name": text_value(
+                row.get("name") or row.get("title") or row.get("lVal30") or row.get("value")
+            ),
+            "static_data_record": row,
+        })
+    return sorted(groups, key=lambda x: x["sector_code"])
+
+
+def fetch_related_company_members(group: dict, records: dict, timeout: float):
+    url = f"{BASE}/ClosingPrice/GetRelatedCompany/{group['sector_code']}"
+    payload = fetch_json(url, timeout=timeout)
+    rows = payload.get("relatedCompany", []) if isinstance(payload, dict) else []
+    mapped = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else row
+        code = text_value(instrument.get("insCode") or row.get("insCode"))
+        if code not in records:
+            continue
+        sector = instrument.get("sector") or {}
+        sub_sector = instrument.get("subSector") or {}
+        mapped_record = dict(records[code])
+        mapped_record.update({
+            "sector_code": normalize_sector_code(sector.get("cSecVal")) or group["sector_code"],
+            "sector_name": text_value(sector.get("lSecVal")) or group.get("sector_name", ""),
+            "sector_source_date": sector.get("dEven"),
+            "subsector_code": text_value(sub_sector.get("cSoSecVal")),
+            "subsector_name": text_value(sub_sector.get("lSoSecVal")),
+            "identity_source": url,
+            "identity_status": "ok_related_company",
+            "mapping_source": "GetRelatedCompany",
+        })
+        mapped.append((code, mapped_record))
+    return group["sector_code"], mapped
+
+
 def fetch_identity(code: str, record: dict, timeout: float):
     url = f"{BASE}/Instrument/GetInstrumentIdentity/{code}"
     try:
@@ -275,16 +324,41 @@ def main():
     if not records:
         raise SystemExit("no instruments selected for industry identity fetch")
     fetched = {}
+    ambiguous_codes = set()
+    static_groups = fetch_industrial_groups()
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
         futures = {
-            executor.submit(fetch_identity, code, record, args.timeout): code
-            for code, record in records.items()
+            executor.submit(fetch_related_company_members, group, records, args.timeout): group
+            for group in static_groups
         }
         for index, future in enumerate(as_completed(futures), start=1):
-            code, item = future.result()
-            fetched[code] = item
-            if index % 100 == 0 or index == len(futures):
-                print(f"industry identity progress: {index}/{len(futures)}")
+            group_code, members = future.result()
+            for code, item in members:
+                previous = fetched.get(code)
+                if previous and previous.get("sector_code") != item.get("sector_code"):
+                    ambiguous_codes.add(code)
+                    fetched.pop(code, None)
+                elif code not in ambiguous_codes:
+                    fetched[code] = item
+            if index % 10 == 0 or index == len(futures):
+                print(f"official related-company groups progress: {index}/{len(futures)}")
+
+    fallback_codes = sorted((set(records) - set(fetched)) | ambiguous_codes)
+    if fallback_codes:
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
+            futures = {
+                executor.submit(fetch_identity, code, records[code], args.timeout): code
+                for code in fallback_codes
+            }
+            for index, future in enumerate(as_completed(futures), start=1):
+                code, item = future.result()
+                item["mapping_source"] = "GetInstrumentIdentity fallback"
+                if item.get("sector_code"):
+                    fetched[code] = item
+                else:
+                    fetched[code] = item
+                if index % 100 == 0 or index == len(futures):
+                    print(f"identity fallback progress: {index}/{len(futures)}")
 
     sector_counts = {}
     for item in fetched.values():
@@ -375,6 +449,11 @@ def main():
             "market_index_histories_ok": market_history_ok,
         },
         "classification_semantics": {
+            "primary_mapping_source": "ClosingPrice/GetRelatedCompany/{cSecVal}",
+            "fallback_mapping_source": "Instrument/GetInstrumentIdentity/{insCode}",
+            "static_industrial_group_count": len(static_groups),
+            "identity_fallback_count": len(fallback_codes),
+            "ambiguous_mapping_count": len(ambiguous_codes),
             "sector_code_field": "cSecVal",
             "sector_name_field": "lSecVal",
             "market_group_field": "cgrValCot",
