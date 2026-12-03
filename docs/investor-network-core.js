@@ -215,7 +215,7 @@
   }
 
   return {
-    tierColor, tierLabel, nodeSize, evidenceDates, dateMatches,
+    CAPITAL_TIERS, buildFilterOptions, tierColor, tierLabel, nodeSize, evidenceDates, dateMatches,
     edgeMatches, filterGraph, buildElements, layoutForSize
   };
 });
