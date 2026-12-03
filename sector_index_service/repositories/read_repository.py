@@ -95,9 +95,10 @@ class SectorIndexReadRepository:
             return {}
         marks = ",".join("?" for _ in ids)
         sql = (
-            "SELECT * FROM (SELECT v.*, ROW_NUMBER() OVER "
-            "(PARTITION BY index_id ORDER BY date DESC) AS rn "
-            f"FROM index_daily_values v WHERE index_id IN ({marks})) WHERE rn=1"
+            "SELECT v.* FROM index_daily_values v JOIN ("
+            "SELECT index_id,MAX(date) AS latest_date FROM index_daily_values "
+            f"WHERE index_id IN ({marks}) GROUP BY index_id"
+            ") latest ON latest.index_id=v.index_id AND latest.latest_date=v.date"
         )
         with self.connect() as conn:
             return {row["index_id"]: dict(row) for row in conn.execute(sql, ids)}
