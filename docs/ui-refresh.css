@@ -95,6 +95,17 @@ body { font-size:14px; line-height:1.75; }
   background:transparent; color:var(--text-secondary); font-size:12px; font-weight:600;
   white-space:nowrap; transition:color .16s ease,background .16s ease,border-color .16s ease;
 }
+.app-nav-item-featured {
+  color: #d8ffe9;
+  border: 1px solid rgba(33,199,138,.42);
+  background: linear-gradient(135deg, rgba(33,199,138,.16), rgba(33,199,138,.06));
+  font-weight: 800;
+}
+.app-nav-item-featured:hover {
+  color: #ffffff;
+  border-color: rgba(33,199,138,.72);
+  background: rgba(33,199,138,.22);
+}
 .app-nav-item:hover { color:var(--text-primary); background:var(--bg-elevated); }
 .app-nav-item.is-active {
   color:var(--text-primary); background:color-mix(in srgb,var(--accent) 14%,var(--bg-panel));
