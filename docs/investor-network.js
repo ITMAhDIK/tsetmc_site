@@ -17,6 +17,9 @@
   const state = { graph: null, cy: null, visible: null, selected: null, loadMs: 0, searchTimer: null, filterTimer: null };
 
   async function api(path) {
+    if (!API_BASE) {
+      throw new Error("آدرس API سرویس Investor Network برای این دامنه تنظیم نشده است؛ صفحهٔ گراف منتشر شده اما برای دریافت داده به آدرس HTTPS سرویس نیاز دارد.");
+    }
     const response = await fetch(API_BASE + path, { headers: { Accept: "application/json" } });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.detail || ("خطای سرور " + response.status));
