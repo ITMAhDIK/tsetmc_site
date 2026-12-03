@@ -126,6 +126,8 @@ jobs:
             tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
       - name: Verify Investor Feature Store and Phase 2 feature contracts
         run: python -m pytest -q tests/investor_feature_store
+      - name: Verify Investor Network Phase 4 co-investment engine, repository and API
+        run: python -m pytest -q tests/investor_relationship_service/test_overlap_engine.py tests/investor_relationship_service/test_overlap_repository.py tests/investor_relationship_service/test_overlap_api.py
       - name: Verify Investor Capital Classifier and Phase 3 contracts
         run: python -m pytest -q tests/investor_capital_classifier
       - name: Verify Investor Relationship engine, repository, API and 1000-instrument scale
