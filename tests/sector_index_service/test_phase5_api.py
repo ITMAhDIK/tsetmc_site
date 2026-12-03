@@ -312,7 +312,8 @@ def test_phase5_versioned_redis_cache_and_publication_invalidation(tmp_path, mon
         connection.close()
     repository.definitions()
     assert len(fake.values) == 2
-    assert old_key not in fake.values
+    new_key = next(key for key in fake.values if key != old_key)
+    assert ":v0:" in old_key and ":v1:" in new_key
     read_cache.invalidate_after_publication(fake, 1)
     assert fake.values == {}
 
