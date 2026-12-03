@@ -58,8 +58,12 @@ def input_fingerprints(model: dict[str, Any]) -> dict[str, str]:
         # companions. Record their presence as well as their digest so a read-only
         # shadow run cannot silently alter or checkpoint any protected source DB.
         if key in sqlite_inputs:
-            for suffix in ("-wal", "-shm", "-journal"):
-                companion = Path(f"{path}{suffix}")
+            companions = {suffix: Path(f"{path}{suffix}") for suffix in ("-wal", "-shm", "-journal")}
+            if companions["-wal"].is_file() and not companions["-shm"].is_file():
+                raise ShadowBuildError(
+                    f"SQLite input has a WAL file but no SHM companion; refusing a read that could create one: {key}"
+                )
+            for suffix, companion in companions.items():
                 result[str(companion)] = sha256_file(companion) if companion.is_file() else "<missing>"
     return result
 
