@@ -257,9 +257,10 @@ def main():
     if not all_records:
         raise SystemExit("no eligible instruments found in classification workbook")
 
-    selected_codes = selected_workbook_codes(root)
+    all_selected_workbook_codes = selected_workbook_codes(root)
+    selected_codes = all_selected_workbook_codes & set(all_records)
     records = (
-        {code: all_records[code] for code in sorted(selected_codes) if code in all_records}
+        {code: all_records[code] for code in sorted(selected_codes)}
         if args.selected_only else all_records
     )
     if not records:
@@ -354,6 +355,7 @@ def main():
             "instruments_with_sector_code": mapped_count,
             "overall_sector_coverage_pct": round(overall_coverage * 100, 4),
             "selected_workbooks": len(selected_codes),
+            "selected_workbooks_outside_eligible_classification": len(all_selected_workbook_codes - set(all_records)),
             "selected_workbooks_with_sector_code": len(selected_codes) - len(selected_missing),
             "selected_workbook_sector_coverage_pct": round(selected_coverage * 100, 4),
             "industry_group_count": len(sector_counts),
