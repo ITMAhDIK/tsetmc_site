@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="tloomberg-api-base" content="">
+  <meta name="theme-color" content="#080b14">
+  <link rel="icon" type="image/png" sizes="any" href="./assets/tloomberg-favicon.png">
+  <link rel="apple-touch-icon" href="./assets/tloomberg-favicon.png">
+  <link rel="stylesheet" href="./brand-assets.css">
   <title>شبکه ارتباط رفتاری سرمایه‌گذاران | Tloomberg</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
   <style>
@@ -11,7 +15,7 @@
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px Vazirmatn,Tahoma,sans-serif}
     button,input{font:inherit}button{cursor:pointer}a{color:#8fb1ff;text-decoration:none}
     .wrap{max-width:1480px;margin:auto;padding:22px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
-    .brand{display:flex;align-items:center;gap:12px}.mark{width:38px;height:38px;border-radius:12px;background:#1c2a43;color:#8fb1ff;display:grid;place-items:center;font-weight:900;font-size:17px}
+    .brand{display:flex;align-items:center;gap:12px}.brand-logo{display:block;width:clamp(128px,16vw,172px);height:52px;object-fit:contain;filter:invert(1) hue-rotate(180deg)}
     h1{font-size:23px;margin:4px 0}.sub{color:var(--muted);font-size:12px;line-height:2;max-width:900px}
     .btn{border:1px solid var(--line);border-radius:9px;background:var(--raised);color:var(--text);padding:9px 13px}.btn.primary{background:#2457d6;border-color:#2457d6;color:white}
     .panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:15px;margin-top:13px}
@@ -35,8 +39,12 @@
 </head>
 <body>
 <main class="wrap">
+  <div id="tloomberg-page-loader" class="tloomberg-page-loader" role="status" aria-live="polite">
+    <img src="./assets/tloomberg-loader.svg" alt="" aria-hidden="true">
+    <span class="tloomberg-sr-only">در حال بارگذاری تلومبرگ…</span>
+  </div>
   <header class="top">
-    <div class="brand"><div class="mark">T</div><div><div class="label">TLOOMBERG · BEHAVIORAL INTELLIGENCE</div><h1>شبکه ارتباط رفتاری سرمایه‌گذاران</h1></div></div>
+    <div class="brand"><img class="brand-logo" src="./assets/tloomberg-logo.png" alt="Tloomberg"><div><div class="label">TLOOMBERG · BEHAVIORAL INTELLIGENCE</div><h1>شبکه ارتباط رفتاری سرمایه‌گذاران</h1></div></div>
     <a class="btn" href="./index.html">بازگشت به داشبورد</a>
   </header>
   <p class="sub">کشف سرمایه‌گذارانی که تغییرات مالکیت مشابهی را در نمادها و صنایع مشترک، در بازه‌های زمانی نزدیک تجربه کرده‌اند. ارتباط‌ها دوطرفه‌اند و بر اساس شواهد قابل ممیزی ساخته می‌شوند.</p>
@@ -71,6 +79,10 @@
 </main>
 <script>
 (() => {
+  const pageLoader = document.getElementById("tloomberg-page-loader");
+  const hidePageLoader = () => pageLoader?.classList.add("is-hidden");
+  window.addEventListener("load", hidePageLoader, { once: true });
+  window.setTimeout(hidePageLoader, 4500);
   const configured = (document.querySelector('meta[name="tloomberg-api-base"]')?.content || window.TLOOMBERG_API_BASE || '').trim().replace(/\/+$/, '');
   const localFallback = ['localhost','127.0.0.1'].includes(location.hostname) ? 'http://127.0.0.1:8000' : '';
   const API_BASE = configured || localFallback;
