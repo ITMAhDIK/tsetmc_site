@@ -1,5 +1,9 @@
 name: Sector Index Phases 0-5 Validation
 
+concurrency:
+  group: sector-index-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [fix/backend-stabilization]
