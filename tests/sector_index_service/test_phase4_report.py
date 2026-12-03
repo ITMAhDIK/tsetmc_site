@@ -1,0 +1,95 @@
+import csv
+import json
+
+from tools import run_sector_index_phase4_validation as runner
+
+
+def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_path, monkeypatch):
+    audit = {
+        "audit_version": 2,
+        "acceptance": {"phase0_dataset_gate_pass": True},
+        "inventory": {"instrument_workbook_count": 2},
+        "classification": {
+            "exists": True,
+            # Phase 0 keeps cgrValCot counts here and omits the instrument map.
+            "group_member_counts": {"N1": 900, "N2": 273},
+        },
+        "reconciliation": {
+            "classified_instrument_count": 3,
+            "matched_classified_workbooks": 2,
+            "classified_instruments_not_in_selected_workbooks": 1,
+            "selected_workbooks_not_in_eligible_classification": [],
+        },
+        "instrument_workbooks": [
+            {"ins_code": "I1", "symbol": "AAA", "price_dates": ["2026-01-01"],
+             "share_dates": ["2026-01-01"], "corporate_action_rows": 0},
+            {"ins_code": "I3", "symbol": "BBB", "price_dates": ["2026-01-01"],
+             "share_dates": ["2026-01-01"], "corporate_action_rows": 0},
+        ],
+        "price_and_shares": {
+            "price_share_alignment": [
+                {"ins_code": "I1", "symbol": "AAA", "group_code": "N1",
+                 "first_aligned_date": "2026-01-01", "last_aligned_date": "2026-01-01",
+                 "aligned_date_count": 1},
+                {"ins_code": "I3", "symbol": "BBB", "group_code": "N2",
+                 "first_aligned_date": "2026-01-01", "last_aligned_date": "2026-01-01",
+                 "aligned_date_count": 1},
+            ]
+        },
+        "corporate_actions": {
+            "rows_in_matched_workbooks": 0,
+            "action_type_counts": {},
+            "verification_status_counts": {},
+        },
+    }
+    monkeypatch.setattr(runner, "audit_dataset", lambda *args, **kwargs: audit)
+
+    industry_data = {
+        "status": "pass",
+        "instruments": {
+            "I1": {"sector_code": "01", "sector_name": "کشاورزی"},
+            "I2": {"sector_code": "01", "sector_name": "کشاورزی"},
+            "I3": {"sector_code": "27", "sector_name": "فلزات اساسی"},
+        },
+        "official_index_catalogue": [
+            {"sector_code": "01", "index_code": "IDX-01"},
+            {"sector_code": "27", "index_code": "IDX-27"},
+        ],
+        "official_industry_index_histories": {
+            "01": {"history_status": "ok", "observation_count": 100,
+                   "first_date": "2020-01-01", "last_date": "2026-01-01"},
+            "27": {"history_status": "ok", "observation_count": 120,
+                   "first_date": "2020-01-01", "last_date": "2026-01-01"},
+        },
+        "official_market_index_histories": {
+            "tedpix": {"history_status": "ok", "observation_count": 2, "series": []},
+            "equal_weight": {"history_status": "ok", "observation_count": 2, "series": []},
+        },
+    }
+    classification_path = tmp_path / "official-classification.json"
+    classification_path.write_text(json.dumps(industry_data, ensure_ascii=False), encoding="utf-8")
+
+    result = runner.build_reports(
+        tmp_path / "dataset",
+        tmp_path / "reports",
+        "dataset-revision",
+        classification_path,
+    )
+
+    assert result["group_count"] == 2
+    with (tmp_path / "reports" / "group_coverage.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as handle:
+        rows = {row["group_code"]: row for row in csv.DictReader(handle)}
+
+    assert set(rows) == {"01", "27"}
+    assert rows["01"]["eligible_instruments_in_classification_snapshot"] == "2"
+    assert rows["01"]["matched_selected_instruments"] == "1"
+    assert rows["01"]["selected_sample_coverage_pct"] == "50.0"
+    assert rows["27"]["eligible_instruments_in_classification_snapshot"] == "1"
+    assert rows["27"]["matched_selected_instruments"] == "1"
+    assert rows["27"]["selected_sample_coverage_pct"] == "100.0"
+
+    metrics = json.loads((tmp_path / "reports" / "benchmark_metrics.json").read_text())
+    assert metrics["status"] == "reference_data_collected_not_compared"
+    assert metrics["phase4_implementation_gate"] == "blocked_pending_official_comparison"
