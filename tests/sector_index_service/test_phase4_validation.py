@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import pytest
+
+from sector_index_service.validation.independent import (
+    ValidationInputError,
+    audit_index_rows,
+    compare_index_series,
+    independent_equal_weight_return,
+    independent_weighted_return,
+)
+
+
+def test_independent_market_cap_and_equal_weight_reference_returns():
+    returns = {"large": 0.10, "small": 0.0}
+    market_values = {"large": 900.0, "small": 100.0}
+    assert independent_weighted_return(returns, market_values) == pytest.approx(0.09)
+    assert independent_equal_weight_return(returns) == pytest.approx(0.05)
+
+
+def test_small_company_has_larger_equal_weight_effect():
+    large_move = {"large": 0.01, "small": 0.0}
+    small_move = {"large": 0.0, "small": 0.10}
+    cap_values = {"large": 900.0, "small": 100.0}
+    assert independent_equal_weight_return(small_move) > independent_equal_weight_return(large_move)
+    assert independent_weighted_return(large_move, cap_values) > independent_weighted_return(small_move, cap_values)
+
+
+def test_all_constituents_same_return_produces_same_weighted_return():
+    returns = {"A": 0.037, "B": 0.037, "C": 0.037}
+    assert independent_equal_weight_return(returns) == pytest.approx(0.037)
+    assert independent_weighted_return(returns, {"A": 1, "B": 500, "C": 9000}) == pytest.approx(0.037)
+
+
+def test_independent_index_row_audit_reconciles_levels_and_returns():
+    result = audit_index_rows([
+        {"date": "2026-01-01", "value": 1000.0, "daily_return": None, "divisor": 1.0, "constituent_count": 2},
+        {"date": "2026-01-02", "value": 1050.0, "daily_return": 0.05, "divisor": 1.0, "constituent_count": 2},
+    ])
+    assert result["passed"] is True
+    assert result["error_count"] == 0
+
+
+def test_index_row_audit_detects_bad_return_and_duplicate_date():
+    with pytest.raises(ValidationInputError, match="duplicate"):
+        audit_index_rows([
+            {"date": "2026-01-01", "value": 1000, "daily_return": None},
+            {"date": "2026-01-01", "value": 1001, "daily_return": 0.001},
+        ])
+    result = audit_index_rows([
+        {"date": "2026-01-01", "value": 1000, "daily_return": None},
+        {"date": "2026-01-02", "value": 1100, "daily_return": 0.05},
+    ])
+    assert result["passed"] is False
+    assert result["errors"][0]["code"] == "level_return_reconciliation"
+
+
+def test_benchmark_comparison_rebases_series_and_calculates_error_metrics():
+    report = compare_index_series(
+        {"2026-01-01": 2000, "2026-01-02": 2100, "2026-01-03": 2205},
+        {"2026-01-01": 100, "2026-01-02": 105, "2026-01-03": 110},
+    )
+    assert report["matching_sessions"] == 3
+    assert report["daily_return_mae"] == pytest.approx(0.0)
+    assert report["daily_return_rmse"] == pytest.approx(0.0)
+    assert report["daily_return_correlation"] == pytest.approx(1.0)
+    assert report["maximum_absolute_cumulative_return_divergence"] == pytest.approx(0.0)
+
+
+def test_benchmark_comparison_reports_unmatched_dates():
+    report = compare_index_series(
+        {"2026-01-01": 100, "2026-01-02": 110, "2026-01-04": 121},
+        {"2026-01-01": 500, "2026-01-02": 550, "2026-01-03": 600, "2026-01-04": 605},
+    )
+    assert report["matching_sessions"] == 3
+    assert report["calculated_only_sessions"] == 0
+    assert report["reference_only_sessions"] == 1
+    assert report["daily_return_mae"] > 0
+
+
+def test_benchmark_comparison_rejects_nonpositive_levels():
+    with pytest.raises(ValidationInputError, match="invalid value"):
+        compare_index_series({"2026-01-01": 0, "2026-01-02": 1}, {"2026-01-01": 1, "2026-01-02": 2})

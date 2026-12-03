@@ -10,7 +10,7 @@ on:
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
       - 'sector_index_service/**'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_3_IMPLEMENTATION.md'
+      - 'docs/architecture/SECTOR_INDEX_PHASE_3_IMPLEMENTATION.md'\n      - 'docs/architecture/SECTOR_INDEX_PHASE_4_VALIDATION.md'\n      - 'sector_index_service/validation/**'\n      - 'tests/sector_index_service/test_phase4_validation.py'\n      - 'tools/run_sector_index_phase4_validation.py'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'

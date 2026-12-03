@@ -1,0 +1,101 @@
+# Sector Index Phase 4 — Independent Validation and Benchmarking
+
+## Gate result
+
+Phase 0–3 prerequisite gate: PASS on the dedicated Sector Index workflow for commit
+`aed8db9fa2d22ebb7c2b0d02f99381c87b7b67a5`. The complete Sector Index
+Phase 1–3 test directory passed in the Phase 2/3 CI job. The separate repository
+Python workflow's pytest job also passed; its investor-network real-data job
+was still running when Phase 4 began.
+
+Phase 4 is implemented as an isolated, read-only validation harness. It does
+not change the production index calculation algorithm or public data contracts.
+
+## Independent calculation
+
+`sector_index_service.validation.independent` is intentionally independent
+of `sector_index_service.engine`. It includes Decimal reference calculations
+for one-period cap-weighted and equal-weighted returns, index row invariant
+checks, and normalized benchmark-series comparison metrics.
+
+The independent examples verify:
+- 900/100 prior market values with +10%/0% returns => cap-weighted +9%.
+- Equal weighting of the same returns => +5%.
+- Equal-weighted response to a small constituent move is larger than the
+  market-cap-weighted response when the large constituent is unchanged.
+- Identical constituent returns produce identical cap/equal weighted returns.
+- Benchmark comparisons rebase at the first common date and report unmatched
+  sessions, daily return MAE/RMSE, correlation, maximum return difference,
+  tracking error and maximum cumulative divergence.
+
+## Selected real workbook sample
+
+The test-data repository is pinned to
+`ITMAhDIK/tsetmc-affinity-test-data@d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`.
+The Phase 0 audit inventory describes 147 instrument workbooks plus one
+classification workbook (148 XLSX files total). This is a selected research
+sample, not the exchange-wide universe.
+
+The Phase 4 job regenerates machine-readable reports from the selected sample:
+`group_coverage.csv`, `universe_reconciliation.csv`, `data_quality.csv`,
+`corporate_action_validation.csv`, `historical_continuity.csv`,
+`anomaly_register.csv`, `benchmark_metrics.json`,
+`reproducibility_report.json`, and `validation_summary.md`.
+
+Important limitations are retained:
+- `holdings_history.price` is a valuation price, not an independently
+  certified exchange daily close.
+- Dated `total_company_shares` observations are not a complete daily issued
+  shares ledger.
+- Current classification does not establish historical group membership.
+- Corporate-action rows are not normalized verified financial events.
+- The sample does not establish complete dividend-per-share coverage.
+- No complete expected trading calendar is supplied, so calendar-session
+  completeness is not inferred from date gaps.
+
+Consequently, all sample group price series are marked `incomplete` and total
+return series `not_supported`; automated math tests do not upgrade these
+statuses.
+
+## Official benchmark comparison
+
+The benchmark comparison engine is implemented and accepts two date-to-level
+series, but the CI job does not fabricate reference observations or use the
+engine's own output as a reference. No official benchmark CSV was provided to
+the isolated run, so `benchmark_metrics.json` correctly reports
+`not_compared`.
+
+Potential retrieval routes are documented in the report:
+- TSETMC index catalogue and daily history endpoints:
+  `https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1` and
+  `https://cdn.tsetmc.com/api/Index/GetIndexB2History/{index_code}`.
+- Fundai developer documentation lists exchange-published series with
+  `source=tsetmc`, including `tedpix`, `equal_weight`, `ifx`, and TSETMC
+  industry index identifiers. History calls may consume API credits. Fundai's
+  own `industry-<slug>` series are provider-calculated and must not be
+  mislabeled as official TSETMC industry indices.
+
+Before a numerical comparison is accepted, the benchmark's index type, base
+date/value, return convention, constituent universe, historical membership,
+share counts, free-float, divisor, corporate actions and trading calendar must
+be aligned. The metrics are descriptive only until this gate passes.
+
+Reference documentation: https://fundai.ir/developers (index catalogue and
+history sections); official TSETMC CDN index endpoints are recorded above.
+
+## Status and blockers
+
+| Evidence category | Status |
+|---|---|
+| Independent mathematical reference tests | implemented; CI result pending |
+| Phase 1–3 regression | prerequisite workflow passed |
+| Selected-sample inventory / data quality | reported; Phase 0 gate passed |
+| Historical price index for all groups | incomplete |
+| Total-return index | not supported by current sample |
+| Official market and equal-weight benchmark | not compared until official observations and aligned universe are supplied |
+| Official industry benchmarks | per-index availability and methodology alignment required |
+| Historical completeness | observed overlap reported; expected-session completeness unavailable |
+| Reproducible production backfill | not certified; no content-addressed full input snapshot or isolated production-like rebuild supplied |
+| Production database changes | none |
+
+This phase does not make the new indices publishable. Phase 5 is not started.

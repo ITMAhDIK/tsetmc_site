@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Build Phase 4 read-only validation artifacts from the selected workbook sample."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from tools.audit_sector_index_testdata import audit_dataset
+
+
+def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def build_reports(dataset_dir: Path, output_dir: Path, dataset_revision: str) -> dict:
+    audit = audit_dataset(dataset_dir, minimum_workbooks=140)
+    if not audit["acceptance"]["phase0_dataset_gate_pass"]:
+        raise SystemExit("Phase 0 selected-dataset audit failed; Phase 4 report not certified")
+
+    eligible = audit["classification"].get("group_member_counts", {})
+    matched_by_group = Counter()
+    aligned_by_group = defaultdict(list)
+    workbook_by_code = {row["ins_code"]: row for row in audit["instrument_workbooks"] if row.get("ins_code")}
+    classified = audit["classification"].get("instruments", {})  # intentionally absent from compact audit
+    # Reconstruct selected-to-group mapping from the audited instrument records.
+    for code, workbook in workbook_by_code.items():
+        group = None
+        # The detailed Phase 0 report stores aligned rows with the declared group.
+        for aligned in audit["price_and_shares"]["price_share_alignment"]:
+            if aligned["ins_code"] == code:
+                group = aligned["group_code"]
+                aligned_by_group[group].append(aligned)
+                matched_by_group[group] += 1
+                break
+
+    group_rows = []
+    for group, total_eligible in sorted(eligible.items()):
+        matched = aligned_by_group.get(group, [])
+        dates = [d for item in matched for d in (item["first_aligned_date"], item["last_aligned_date"]) if d]
+        group_rows.append({
+            "group_code": group,
+            "eligible_instruments_in_classification_snapshot": total_eligible,
+            "matched_selected_instruments": matched_by_group[group],
+            "selected_sample_coverage_pct": round(100 * matched_by_group[group] / total_eligible, 4) if total_eligible else None,
+            "aligned_instrument_count": len(matched),
+            "earliest_aligned_date": min(dates) if dates else "",
+            "latest_aligned_date": max(dates) if dates else "",
+            "price_index_status": "incomplete",
+            "total_return_index_status": "not_supported",
+            "status_reason": "Selected sample is not a complete group universe and lacks effective-dated membership, official-close certification and validated dividend coverage.",
+        })
+
+    reconciliation = audit["reconciliation"]
+    reconciliation_rows = [
+        {"category": "classified_eligible_instruments", "count": reconciliation["classified_instrument_count"], "interpretation": "Current classification snapshot; not historical membership."},
+        {"category": "selected_workbooks_matched_to_classification", "count": reconciliation["matched_classified_workbooks"], "interpretation": "Selected sample only."},
+        {"category": "classified_instruments_outside_selected_sample", "count": reconciliation["classified_instruments_not_in_selected_workbooks"], "interpretation": "Not present among selected workbooks."},
+        {"category": "selected_workbooks_not_in_eligible_classification", "count": len(reconciliation["selected_workbooks_not_in_eligible_classification"]), "interpretation": "Selected workbooks absent from declared eligible lists."},
+    ]
+
+    quality_rows = []
+    for code, workbook in sorted(workbook_by_code.items()):
+        quality_rows.append({
+            "ins_code": code, "symbol": workbook.get("symbol", ""),
+            "price_observation_count": workbook.get("price_observation_count", ""),
+            "share_observation_count": workbook.get("share_observation_count", ""),
+            "corporate_action_rows": workbook.get("corporate_action_rows", 0),
+            "price_semantics": "valuation_price_not_certified_official_close",
+            "share_history_semantics": "dated_observations_not_complete_daily_ledger",
+            "membership_history": "not_present",
+            "dividend_coverage": "not_validated",
+            "severity": "blocking_for_official_index_validation",
+        })
+    quality_rows.extend([
+        {"ins_code": "", "symbol": "", "price_observation_count": "", "share_observation_count": "",
+         "corporate_action_rows": audit["corporate_actions"]["rows_in_matched_workbooks"],
+         "price_semantics": "source_workbook_prices", "share_history_semantics": "source_workbook_observations",
+         "membership_history": "effective_dated_history_not_proven", "dividend_coverage": "cash_dividend_ledger_not_confirmed",
+         "severity": "blocking_for_total_return_and_official_comparison"},
+    ])
+
+    continuity_rows = []
+    for group, instruments in sorted(aligned_by_group.items()):
+        for item in instruments:
+            continuity_rows.append({
+                "group_code": group, "ins_code": item["ins_code"], "symbol": item["symbol"],
+                "aligned_observation_count": item["aligned_date_count"],
+                "first_aligned_date": item["first_aligned_date"] or "",
+                "last_aligned_date": item["last_aligned_date"] or "",
+                "expected_trading_sessions": "",
+                "missing_trading_sessions": "",
+                "completeness_pct": "",
+                "status": "observed_overlap_only",
+                "note": "No authoritative trading calendar and no complete expected daily source series; session completeness is not inferable.",
+            })
+
+    action_rows = [
+        {"action_type": kind, "row_count": count, "verification_status_counts": json.dumps(audit["corporate_actions"]["verification_status_counts"], ensure_ascii=False),
+         "normalized_financial_semantics": "not_verified", "calculation_eligibility": "excluded"}
+        for kind, count in sorted(audit["corporate_actions"]["action_type_counts"].items())
+    ]
+    anomalies = [
+        {"anomaly_id": "DATASET-001", "classification": "incomplete_evidence", "severity": "blocking",
+         "evidence": "Selected workbook sample is not the complete eligible universe.", "affected_scope": "all groups", "resolution": "Obtain full dated group universe and price/share history."},
+        {"anomaly_id": "DATASET-002", "classification": "incomplete_evidence", "severity": "blocking",
+         "evidence": "holdings_history.price is a valuation price, not independently certified exchange close.", "affected_scope": "all price index series", "resolution": "Obtain independently verified official close observations."},
+        {"anomaly_id": "DATASET-003", "classification": "incomplete_evidence", "severity": "blocking",
+         "evidence": "Current classification snapshot does not contain effective-dated group membership.", "affected_scope": "historical group series", "resolution": "Obtain effective-dated membership and listing/delisting history."},
+        {"anomaly_id": "DATASET-004", "classification": "incomplete_evidence", "severity": "blocking",
+         "evidence": "No validated complete cash-dividend ledger or reinvestment convention is established.", "affected_scope": "both total-return variants", "resolution": "Obtain verified ex-date, per-share cash amount, entitlement and source provenance."},
+        {"anomaly_id": "DATASET-005", "classification": "incomplete_evidence", "severity": "blocking",
+         "evidence": "Dated shares observations do not prove a complete daily issued-share ledger.", "affected_scope": "cap-weighted variants", "resolution": "Obtain effective-dated issued-share history."},
+        {"anomaly_id": "DATASET-006", "classification": "methodology_difference", "severity": "high",
+         "evidence": "Official benchmark methodology, divisor/free-float treatment and benchmark constituent history have not been aligned.", "affected_scope": "official benchmark comparison", "resolution": "Record benchmark methodology and align universe, divisor, base and corporate actions before comparing."},
+    ]
+
+    benchmark = {
+        "status": "not_compared",
+        "official_reference_observations": 0,
+        "reason": "No official benchmark CSV was supplied to this isolated validation run. No observations are fabricated or inferred.",
+        "supported_official_reference_routes": [
+            {"source": "TSETMC Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1 and /api/Index/GetIndexB2History/{index_code}", "use": "Index catalogue and daily official index history; preserve retrieval timestamp and index code."},
+            {"source": "TSETMC-published index history via Fundai documentation", "endpoint": "https://fundai.ir/api/data/v1/indexes/ and /indexes/{index}/history/", "use": "The provider documents source=tsetmc for exchange-published series; authenticated history requests may consume credits. Do not use Fundai-computed industry series as official TSETMC benchmarks."},
+        ],
+        "methodology_gate": "not_passed",
+        "required_alignment": ["index type", "base date/value", "price vs total return", "universe", "historical membership", "share counts", "free-float", "divisor", "corporate actions", "trading calendar"],
+    }
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    write_csv(output_dir / "group_coverage.csv", group_rows, list(group_rows[0]) if group_rows else ["group_code"])
+    write_csv(output_dir / "universe_reconciliation.csv", reconciliation_rows, ["category", "count", "interpretation"])
+    write_csv(output_dir / "data_quality.csv", quality_rows, ["ins_code", "symbol", "price_observation_count", "share_observation_count", "corporate_action_rows", "price_semantics", "share_history_semantics", "membership_history", "dividend_coverage", "severity"])
+    write_csv(output_dir / "historical_continuity.csv", continuity_rows, ["group_code", "ins_code", "symbol", "aligned_observation_count", "first_aligned_date", "last_aligned_date", "expected_trading_sessions", "missing_trading_sessions", "completeness_pct", "status", "note"])
+    write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
+    write_csv(output_dir / "anomaly_register.csv", anomalies, ["anomaly_id", "classification", "severity", "evidence", "affected_scope", "resolution"])
+    (output_dir / "benchmark_metrics.json").write_text(json.dumps(benchmark, ensure_ascii=False, indent=2), encoding="utf-8")
+    (output_dir / "reproducibility_report.json").write_text(json.dumps({
+        "methodology_version": "1.2",
+        "input_dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
+        "input_dataset_revision": dataset_revision,
+        "input_audit_version": audit["audit_version"],
+        "input_snapshot_fingerprint": None,
+        "note": "Input snapshot fingerprint is not populated by the Phase 0 audit; a content-addressed manifest is required before historical rebuild equivalence can be certified.",
+        "production_database_touched": False,
+        "isolated_read_only_audit": True,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    summary = [
+        "# Sector Index Phase 4 — Validation Summary", "",
+        f"- Generated at (UTC): {datetime.now(timezone.utc).isoformat()}",
+        f"- Dataset revision: `{dataset_revision}`",
+        "- Production database modified: **No**",
+        "- Benchmark status: **not compared** (no official benchmark observations supplied)",
+        "- Price-series status: **incomplete** for all groups (selected workbook sample is not the full universe)",
+        "- Total-return status: **not supported** (validated complete dividend ledger absent)",
+        "",
+        "## Phase 0 sample audit", "",
+        f"- Instrument workbooks scanned: {audit['inventory']['instrument_workbook_count']}",
+        f"- Classified eligible instruments: {reconciliation['classified_instrument_count']}",
+        f"- Selected workbooks matched: {reconciliation['matched_classified_workbooks']}",
+        f"- Classified instruments outside sample: {reconciliation['classified_instruments_not_in_selected_workbooks']}",
+        f"- Selected workbooks outside eligible classification: {len(reconciliation['selected_workbooks_not_in_eligible_classification'])}",
+        "",
+        "## Interpretation", "",
+        "This run validates the sample inventory and produces evidence/coverage reports. It does not certify the exchange-wide indices. No official benchmark observations are fabricated; no missing price, share, membership or dividend records are imputed.",
+        "",
+        "## Required next inputs", "",
+        "1. Official TSETMC daily index CSVs (index identifier, retrieval timestamp, date, close value).",
+        "2. Matching official index methodology and constituent universe/history.",
+        "3. Verified daily closing prices and effective-dated shares/membership for the exact comparison universe.",
+        "4. Verified corporate-action and cash-dividend ledger for total-return validation.",
+    ]
+    (output_dir / "validation_summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
+    return {"audit": audit, "benchmark": benchmark, "group_count": len(group_rows), "report_dir": str(output_dir)}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("dataset_dir")
+    parser.add_argument("--output", default="reports/sector_index_validation")
+    parser.add_argument("--dataset-revision", default="d6ea5a653bdb33725631d3c1e3aa4f3810ec8667")
+    args = parser.parse_args()
+    result = build_reports(Path(args.dataset_dir), Path(args.output), args.dataset_revision)
+    print(json.dumps({
+        "group_count": result["group_count"],
+        "benchmark_status": result["benchmark"]["status"],
+        "report_dir": result["report_dir"],
+        "production_database_touched": False,
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
