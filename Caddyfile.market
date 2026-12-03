@@ -19,8 +19,8 @@
         reverse_proxy ownership-api:8000
     }
 
-    # Investor Behavioral Affinity is a separate, read-only graph API.
-    @investorRelationships path /api/v1/investor-relationships /api/v1/investor-relationships/*
+    # Investor event-affinity and co-investment overlap are separate read-only graph APIs.
+    @investorRelationships path /api/v1/investor-relationships /api/v1/investor-relationships/* /api/v1/investor-overlap/*
     handle @investorRelationships {
         reverse_proxy investor-relationships-api:8000
     }
