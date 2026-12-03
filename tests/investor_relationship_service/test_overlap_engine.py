@@ -385,7 +385,6 @@ def test_1000_company_co_investment_universe_remains_sparse_and_bounded():
     edges, nodes, metrics = build(
         rows,
         tuple(codes),
-        company_universe_count=1000,
         max_investors_per_company=10,
         max_candidate_pairs=100,
     )
