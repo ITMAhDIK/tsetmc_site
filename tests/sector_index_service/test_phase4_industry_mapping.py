@@ -47,54 +47,40 @@ def test_official_index_catalogue_maps_numeric_sector_prefix(monkeypatch):
     }
 
 
-def test_official_index_history_uses_close_index_level(monkeypatch):
-    payload = {
-        "indexB2": [
-            {"dEven": 20260101, "xNivInuClMresIbs": 1000.0},
-            {"dEven": 20260102, "xNivInuClMresIbs": 1012.5},
-        ]
-    }
-    monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
-    code, result = source.fetch_index_history(
-        {"sector_code": "27", "index_code": "32453344048876642"},
-        1,
-    )
-    assert code == "27"
-    assert result["history_status"] == "ok"
-    assert result["series"] == [
+def test_parse_index_series_uses_close_index_level():
+    rows = [
+        {"dEven": 20260101, "xNivInuClMresIbs": 1000.0},
+        {"dEven": 20260102, "xNivInuClMresIbs": 1012.5},
+    ]
+    assert source.parse_index_series(rows) == [
         {"date": "2026-01-01", "close": 1000.0},
         {"date": "2026-01-02", "close": 1012.5},
     ]
 
 
-
-def test_related_company_mapping_uses_industry_code_from_requested_sector(monkeypatch):
+def test_index_company_payload_captures_official_members_and_member_history(monkeypatch):
     payload = {
-        "relatedCompany": [
-            {
-                "instrument": {
-                    "insCode": "35425587644337450",
-                    "lVal18AFC": "فملی",
-                    "sector": {"cSecVal": "27 ", "lSecVal": "فلزات اساسی"},
-                }
-            }
+        "indexCompany": [
+            {"insCode": "35425587644337450", "lVal30": "فملی"},
         ],
         "relatedCompanyThirtyDayHistory": [
-            {"insCode": "35425587644337450", "dEven": 20260101, "pClosing": 1000}
+            {"insCode": "35425587644337450", "dEven": 20260101, "pClosing": 1000},
+        ],
+        "indexHistory": [
+            {"dEven": 20260101, "xNivInuClMresIbs": 1000.0},
+            {"dEven": 20260102, "xNivInuClMresIbs": 1012.5},
         ],
     }
     monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
-    group_code, members, raw_members, history = source.fetch_related_company_members(
-        {"sector_code": "27", "sector_name": "فلزات اساسی"},
-        {"35425587644337450": {"ins_code": "35425587644337450", "market_group_code": "N1"}},
+    code, result = source.fetch_index_company_payload(
+        {"sector_code": "27", "sector_name_official": "27-فلزات اساسی", "index_code": "32453344048876642"},
         1,
     )
-    assert group_code == "27"
-    assert len(members) == 1
-    code, record = members[0]
-    assert code == "35425587644337450"
-    assert record["sector_code"] == "27"
-    assert record["market_group_code"] == "N1"
-    assert record["mapping_source"] == "GetRelatedCompany"
-    assert raw_members[0]["insCode"] == "35425587644337450"
-    assert history[0]["pClosing"] == 1000
+    assert code == "27"
+    assert result["member_count"] == 1
+    assert result["member_history_count"] == 1
+    assert result["index_history"] == [
+        {"date": "2026-01-01", "close": 1000.0},
+        {"date": "2026-01-02", "close": 1012.5},
+    ]
+    assert result["member_history_sample"][0]["pClosing"] == 1000
