@@ -104,6 +104,9 @@ jobs:
           print(f"Validated {parsed} PostgreSQL migration files")
           PY
 
+      - name: Test investor network filter options
+        run: node --test tests/frontend/investor-network.test.cjs
+
       - name: Validate dashboard JSX syntax
         run: |
           npm install --prefix /tmp/tloomberg-js-check --no-save @babel/parser
@@ -205,7 +208,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'account']
+          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-relationships', 'investor-network', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
