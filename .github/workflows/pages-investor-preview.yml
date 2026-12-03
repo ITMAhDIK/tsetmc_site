@@ -66,7 +66,7 @@ jobs:
           try:
               with urlopen(base + "/api/v1/network/graph?limit=1", timeout=15) as response:
                   payload = json.loads(response.read().decode("utf-8"))
-                  if response.status != 200 or payload.get("status") != "ready":
+                  if response.status != 200 or not isinstance(payload.get("nodes"), list) or not isinstance(payload.get("edges"), list):
                       raise SystemExit("Investor Network graph endpoint is not ready; refusing to publish a disconnected graph UI.")
           except Exception as exc:
               raise SystemExit(f"Investor Network API readiness check failed: {exc}") from exc
