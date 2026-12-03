@@ -40,31 +40,53 @@ def sha256_file(path: str | Path) -> str:
 
 
 def input_fingerprints(model: dict[str, Any]) -> dict[str, str]:
-    keys = (
-        "phase4_graph_path",
-        "feature_store_path",
-        "phase5_report_path",
-        "classification_store_path",
-        "event_affinity_db_path",
-        "dataset_benchmark_path",
-    )
+    required = ("phase4_graph_path", "feature_store_path", "phase5_report_path")
+    optional = ("classification_store_path", "event_affinity_db_path", "dataset_benchmark_path")
+    sqlite_inputs = {"phase4_graph_path", "feature_store_path", "classification_store_path", "event_affinity_db_path"}
     result: dict[str, str] = {}
-    for key in keys:
+    for key in (*required, *optional):
         raw = model.get(key)
         if not raw:
+            if key in required:
+                raise ShadowBuildError(f"required input is missing from manifest: {key}")
             continue
         path = Path(raw).expanduser().resolve()
         if not path.is_file():
             raise ShadowBuildError(f"required input is missing: {key}")
         result[str(path)] = sha256_file(path)
+        # SQLite may keep committed data in WAL and may create transient SHM/journal
+        # companions. Record their presence as well as their digest so a read-only
+        # shadow run cannot silently alter or checkpoint any protected source DB.
+        if key in sqlite_inputs:
+            for suffix in ("-wal", "-shm", "-journal"):
+                companion = Path(f"{path}{suffix}")
+                result[str(companion)] = sha256_file(companion) if companion.is_file() else "<missing>"
     return result
+
+
+def validate_output_targets(models: list[dict[str, Any]], output_dir: Path) -> list[Path]:
+    output_dir = output_dir.expanduser().resolve()
+    targets: list[Path] = []
+    protected: set[str] = set()
+    for model in models:
+        protected.update(input_fingerprints(model))
+        target = (output_dir / f"shadow-{model['model_id']}.sqlite").resolve()
+        targets.append(target)
+        if str(target) in protected or any(str(target) == f"{path}{suffix}" for path in protected for suffix in ("-wal", "-shm", "-journal")):
+            raise ShadowBuildError("shadow output must not overlap a protected input or SQLite companion")
+        if target.exists():
+            raise ShadowBuildError(f"shadow output already exists; choose a fresh output directory: {target}")
+    if len({str(path) for path in targets}) != len(targets):
+        raise ShadowBuildError("shadow output paths must be unique")
+    return targets
 
 
 def percentile(values: list[float], quantile: float) -> float | None:
     if not values:
         return None
     ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int((len(ordered) - 1) * quantile)))
+    import math
+    index = min(len(ordered) - 1, max(0, math.ceil(len(ordered) * quantile) - 1))
     return round(ordered[index], 3)
 
 
@@ -159,21 +181,15 @@ def run_shadow_build(manifest_path: Path, output_dir: Path, *, min_nodes: int, r
         raise ShadowBuildError("each model needs a unique safe model_id (letters, digits, _ or -)")
 
     output_dir = output_dir.expanduser().resolve()
+    output_targets = validate_output_targets(models, output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    for model in models:
-        inputs = input_fingerprints(model)
-        output_path = output_dir / f"shadow-{model['model_id']}.sqlite"
-        if str(output_path.resolve()) in inputs:
-            raise ShadowBuildError("shadow output must never overwrite a protected input")
 
     peak_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else None
     results = []
     baseline_signature = None
-    for model in models:
+    for model, output_path in zip(models, output_targets, strict=True):
         model_id = str(model["model_id"])
         before = input_fingerprints(model)
-        output_path = output_dir / f"shadow-{model_id}.sqlite"
-        output_path.unlink(missing_ok=True)
         started = time.perf_counter()
         build = build_network_snapshot(
             phase4_graph_path=str(Path(model["phase4_graph_path"]).resolve()),
