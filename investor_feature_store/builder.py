@@ -4,7 +4,6 @@ import argparse, hashlib, json, math, os, sqlite3, statistics, uuid
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
 
 FEATURE_SET_ID="investor_profile"
 FEATURE_SET_VERSION="1.0.0"
