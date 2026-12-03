@@ -30,10 +30,18 @@ MAIN_INDEX_CODE = "32097828799138957"
 EQUAL_WEIGHT_INDEX_CODE = "67130298613737946"
 
 
+def text_value(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
 def normalize_sector_code(value) -> str:
     if value is None:
         return ""
-    code = str(value).strip()
+    code = text_value(value)
     if not code:
         return ""
     if code.isdigit() and len(code) == 1:
@@ -80,7 +88,7 @@ def read_classification(path: Path):
                 code_index = positions.get("ins_code")
                 if code_index is None or code_index >= len(row) or row[code_index] in (None, ""):
                     continue
-                code = str(row[code_index]).strip()
+                code = text_value(row[code_index])
                 if not code:
                     continue
 
@@ -90,10 +98,10 @@ def read_classification(path: Path):
 
                 records[code] = {
                     "ins_code": code,
-                    "symbol": str(cell("Symbol") or "").strip(),
-                    "market": str(cell("Market") or "").strip(),
-                    "market_group_code": str(cell("cgrValCot") or "").strip(),
-                    "market_group_name": str(cell("cgrValCotTitle") or "").strip(),
+                    "symbol": text_value(cell("Symbol")),
+                    "market": text_value(cell("Market")),
+                    "market_group_code": text_value(cell("cgrValCot")),
+                    "market_group_name": text_value(cell("cgrValCotTitle")),
                     "sheet": sheet_name,
                     "eligibility_decision": str(cell("Eligibility decision") or "").strip(),
                 }
