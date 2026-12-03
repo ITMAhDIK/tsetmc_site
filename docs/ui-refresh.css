@@ -878,3 +878,29 @@ body { font-size:14px; line-height:1.75; }
 }
 .filter-bar > * { width:100%; min-width:0; }
 .filter-bar > label { display:flex; align-items:center; gap:8px; }
+
+
+/* Investor Network tools render inside the existing dashboard shell. */
+.app-embedded-tool {
+  display: block;
+  width: 100%;
+  height: 1100px;
+  min-height: 760px;
+  border: 0;
+  background: transparent;
+  color-scheme: dark;
+}
+.app-nav-item-featured {
+  border-color: color-mix(in srgb, #21c78a 45%, var(--border-subtle));
+}
+.app-nav-item-featured.is-active {
+  color: #0b5b3b;
+  background: color-mix(in srgb, #21c78a 17%, var(--bg-panel));
+}
+.theme-dark .app-nav-item-featured.is-active,
+.app-shell:not(.theme-light) .app-nav-item-featured.is-active {
+  color: #a7f3d0;
+}
+@media (max-width: 680px) {
+  .app-embedded-tool { min-height: 760px; }
+}
