@@ -15,6 +15,7 @@ from pathlib import Path
 
 MODEL_ID = "observed_equity_value_tier"
 MODEL_VERSION = "1.0.0"
+FEATURE_SET_VERSION = "1.0.0"
 STORE_SCHEMA_VERSION = 1
 ALLOWED_MARKETS = ("TSE", "IFB", "IFB_BASE")
 ALLOWED_KIND = "ordinary_equity"
@@ -331,8 +332,11 @@ def build_capital_classification(
             raise CapitalClassifierContractError("no matching feature run is available")
         if feature_run["status"] != "completed":
             raise CapitalClassifierContractError("selected feature run is not completed")
-        if feature_run["feature_set_id"] != "investor_profile":
-            raise CapitalClassifierContractError("unsupported feature set")
+        if (
+            feature_run["feature_set_id"] != "investor_profile"
+            or feature_run["feature_set_version"] != FEATURE_SET_VERSION
+        ):
+            raise CapitalClassifierContractError("unsupported feature set or version")
         if feature_run["source_fingerprint"] != actual_fingerprint:
             raise CapitalClassifierContractError(
                 "source fingerprint does not match the selected feature run; "
@@ -352,6 +356,15 @@ def build_capital_classification(
         if cutoff is None:
             raise CapitalClassifierContractError(
                 "selected feature run contains no dated position observations"
+            )
+        latest_row = feature.execute(
+            "SELECT MAX(as_of_date) AS latest FROM position_observations WHERE run_id=?",
+            (feature_run["run_id"],),
+        ).fetchone()
+        latest_date = _parse_date(latest_row["latest"]) if latest_row else None
+        if latest_date is None or cutoff > latest_date:
+            raise CapitalClassifierContractError(
+                "as_of_date cannot be later than the selected feature run's latest observation"
             )
 
         window_start = cutoff - timedelta(days=window_days - 1)
@@ -405,6 +418,10 @@ def build_capital_classification(
             for row in rows:
                 if str(row["ins_code"]) in eligible_instruments:
                     grouped[(str(row["investor_key"]), str(row["as_of_date"]))].append(row)
+            if not grouped:
+                raise CapitalClassifierContractError(
+                    "selected feature run has no eligible ordinary-equity positions in the window"
+                )
 
             by_investor: dict[str, list[dict]] = defaultdict(list)
             input_rows = []
