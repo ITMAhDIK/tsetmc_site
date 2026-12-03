@@ -21,6 +21,7 @@ on:
       - 'sector_index_service/validation/**'
       - 'tests/sector_index_service/test_phase4_validation.py'
       - 'tools/run_sector_index_phase4_validation.py'
+      - 'tools/probe_tsetmc_official_index_sources.py'
       - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
       - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
@@ -159,6 +160,8 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/sector_index_service/test_phase4_validation.py
+      - name: Probe official TSETMC index history routes (no paid API)
+        run: python tools/probe_tsetmc_official_index_sources.py output/tsetmc_official_index_probe.json
       - name: Generate read-only reports from all selected workbooks
         env:
           PYTHONPATH: .
@@ -172,7 +175,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sector-index-phase4-validation
-          path: reports/sector_index_validation/
+          path: |\n            reports/sector_index_validation/\n            output/tsetmc_official_index_probe.json
           if-no-files-found: warn
 
   phase2-membership-events:
