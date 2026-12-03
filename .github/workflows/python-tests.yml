@@ -138,7 +138,8 @@ jobs:
           python -m pytest -q \
             tests/investor_relationship_service/test_overlap_engine.py \
             tests/investor_relationship_service/test_overlap_repository.py \
-            tests/investor_relationship_service/test_overlap_api.py
+            tests/investor_relationship_service/test_overlap_api.py \
+            tests/investor_relationship_service/test_instrument_family_audit.py
       - name: Verify Investor Capital Classifier and Phase 3 contracts
         run: python -m pytest -q tests/investor_capital_classifier
       - name: Verify Investor Relationship engine, repository, API and 1000-instrument scale
