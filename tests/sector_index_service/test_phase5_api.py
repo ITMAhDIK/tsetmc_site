@@ -221,7 +221,8 @@ def test_phase5_api_exposes_only_persisted_metadata_weights_and_quality(tmp_path
     path = tmp_path / "sector-index.sqlite"
     _seed(path)
     import sqlite3
-    with sqlite3.connect(path) as connection:
+    connection = sqlite3.connect(path)
+    try:
         connection.execute(
             """INSERT INTO instrument_metadata
             (ins_code,symbol,instrument_name,market,source,source_as_of,updated_at)
@@ -241,6 +242,10 @@ def test_phase5_api_exposes_only_persisted_metadata_weights_and_quality(tmp_path
             VALUES(?,?,?,?,?,?,?,?)""",
             ("G1:sector_cap_price", "2026-01-03", 4, 3, 0.75, 1, "valid", "2026-01-03T16:00:00Z"),
         )
+        connection.commit()
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        connection.close()
     client = _client(path, monkeypatch)
     try:
         detail = client.get("/api/v1/sector-indices/G1")
