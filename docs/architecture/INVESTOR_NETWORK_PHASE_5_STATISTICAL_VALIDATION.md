@@ -16,7 +16,7 @@ These tracks must not be conflated. Synthetic FPR is not a forecast of real-mark
 
 ## Synthetic design
 
-Run 20 deterministic repetitions by default. Each repetition contains 24 canonical investors: six predeclared positive pairs, each sharing two distinct economic companies on four exact observation dates, and twelve negative-control investors with disjoint random portfolios. Labels are generated before graph construction and never inferred from the graph.
+Run 20 deterministic repetitions by default. Each repetition contains 24 canonical investors: six predeclared positive pairs, each sharing two distinct economic companies on four exact observation dates, and twelve negative-control investors. Each negative control samples three companies from a shared 20-company pool and independently samples observation dates for each company. This deliberately permits accidental common-company and common-date overlaps, so the negative set is not trivially disjoint. Labels are generated before graph construction and never inferred from the graph.
 
 Reported metrics include TP, FP, FN, TN, precision, recall, FPR, FDR, and candidate-edge count. A ranking hit fraction is retained as a descriptive ranking diagnostic; it is not a calibrated ranking probability.
 
@@ -64,7 +64,7 @@ This is a valuable negative finding: the test collection currently does not prod
 
 ## Acceptance interpretation
 
-- Synthetic planted-pair recall and negative-control FPR/FDR are measured and regression-tested.
+- Synthetic planted-pair recall and negative-control FPR/FDR are measured and regression-tested. The acceptance envelope is mean recall = 1.0, mean precision >= 0.55, mean FPR <= 0.02, and mean FDR <= 0.50 over the fixed eight-repetition regression test; the CI report runs 20 repetitions.
 - Temporal permutation reports the degree to which edges survive destroyed date alignment; unexpected survival must be investigated.
 - Price/share-scale and common-name invariance are hard assertions.
 - Corporate-action perturbation may lower recall but must not add edges.

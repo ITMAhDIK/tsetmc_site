@@ -94,12 +94,15 @@ def _synthetic(seed: int) -> dict[str, Any]:
                 rows.append(_position(left, code, day))
                 rows.append(_position(right, code, day))
 
-    # Random controls have independent company portfolios and no planted overlap.
-    # This intentionally makes the negative set known, not inferred from absence.
+    # Negative controls draw random portfolios from a shared 20-company pool.
+    # Accidental overlaps are therefore possible and measurable; they are not
+    # artificially forced to be disjoint. Each control's dates are sampled
+    # independently for every company.
+    control_universe = [f"CONTROL_POOL_{index:02d}" for index in range(20)]
+    codes.update(control_universe)
     for investor in investors[12:]:
-        for company_index in range(3):
-            code = f"CONTROL_{investor.split(':')[1]}_{company_index}"
-            codes.add(code)
+        selected_companies = rng.sample(control_universe, 3)
+        for code in selected_companies:
             selected_days = sorted(rng.sample(dates, 3))
             for day in selected_days:
                 rows.append(_position(investor, code, day))
