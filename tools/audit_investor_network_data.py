@@ -252,11 +252,32 @@ def audit_investor_data(source_path: str | Path, sidecar_path: str | Path,
         for table in action_candidates:
             cols = _columns(conn, "source", table)
             date_col = _first_existing(cols, ("date", "event_date", "effective_date", "register_date"))
-            actions["tables"].append({
+            profile = {
                 "name": table, "rows": _count(conn, "source", table),
                 "columns": sorted(cols), "date_column": date_col,
                 "date_coverage": _date_coverage(conn, "source", table, date_col) if date_col else None,
-            })
+            }
+            for col in ("action_type", "verification_status", "status"):
+                if col in cols:
+                    profile[f"{col}_counts"] = _value_counts(
+                        conn, table, col, schema="source"
+                    )
+            sample_cols = [
+                col for col in (
+                    "ins_code", "symbol", "date", "event_date", "effective_date",
+                    "action_type", "capital_increase_ratio", "share_ratio_new_over_old",
+                    "old_total_shares", "new_total_shares", "verification_status",
+                ) if col in cols
+            ]
+            if sample_cols:
+                selected = ", ".join(f'"{col}"' for col in sample_cols)
+                profile["samples"] = [
+                    dict(row) for row in conn.execute(
+                        f'SELECT {selected} FROM source."{table}" LIMIT ?',
+                        (sample_limit,),
+                    )
+                ]
+            actions["tables"].append(profile)
         actions["status"] = "found" if action_candidates else "no_candidate_table_found"
 
         gap_candidates = sorted(
