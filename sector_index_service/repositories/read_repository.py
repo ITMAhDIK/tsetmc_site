@@ -103,15 +103,31 @@ class SectorIndexReadRepository:
             return {row["index_id"]: dict(row) for row in conn.execute(sql, ids)}
 
     def performance_rows(self, index_ids):
+        """Return only the nearest valid observation for each supported period.
+
+        The API needs at most seven prior points per index. Loading a full 370-day
+        window for every list request caused avoidable Python allocations and JSON
+        work under concurrency.
+        """
         ids = list(dict.fromkeys(index_ids))
         if not ids:
             return {}
         marks = ",".join("?" for _ in ids)
         sql = (
-            "WITH latest AS (SELECT index_id,MAX(date) AS latest_date "
-            f"FROM index_daily_values WHERE index_id IN ({marks}) GROUP BY index_id) "
-            "SELECT v.* FROM index_daily_values v JOIN latest l ON l.index_id=v.index_id "
-            "WHERE v.date>=date(l.latest_date,'-370 day') ORDER BY v.index_id,v.date"
+            "WITH latest AS ("
+            "SELECT index_id,MAX(date) AS latest_date FROM index_daily_values "
+            f"WHERE index_id IN ({marks}) GROUP BY index_id"
+            "), periods(period,modifier) AS (VALUES "
+            "('daily','-1 day'),('weekly','-7 day'),('monthly','-30 day'),"
+            "('quarterly','-90 day'),('six_month','-182 day'),('yearly','-365 day'),"
+            "('ytd','start of year')) "
+            "SELECT DISTINCT v.index_id,v.date,v.value,v.quality_status "
+            "FROM latest l CROSS JOIN periods p "
+            "JOIN index_daily_values v ON v.index_id=l.index_id AND v.date=("
+            "SELECT MAX(prior.date) FROM index_daily_values prior "
+            "WHERE prior.index_id=l.index_id AND prior.quality_status='valid' "
+            "AND prior.date<=date(l.latest_date,p.modifier)) "
+            "ORDER BY v.index_id,v.date"
         )
         with self.connect() as conn:
             result = {}

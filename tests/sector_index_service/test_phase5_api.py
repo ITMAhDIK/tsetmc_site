@@ -367,3 +367,23 @@ def test_phase5_rankings_filter_uses_persisted_completeness(tmp_path, monkeypatc
         assert response.json()["meta"]["completeness_filter_applied"] is True
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_performance_query_returns_bounded_period_observations(tmp_path):
+    from datetime import date, timedelta
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+
+    path = tmp_path / "sector-index.sqlite"
+    index_repo = _seed(path)
+    start = date(2024, 12, 1)
+    index_repo.save_values([
+        IndexValue(
+            "G1:sector_cap_price", (start + timedelta(days=offset)).isoformat(),
+            1000.0 + offset, 0.001, 1.0, 10000.0, 2,
+        )
+        for offset in range(398)
+    ])
+    reader = SectorIndexReadRepository(str(path))
+    rows = reader.performance_rows(["G1:sector_cap_price"])
+    assert len(rows["G1:sector_cap_price"]) <= 7
+    assert {row["quality_status"] for row in rows["G1:sector_cap_price"]} == {"valid"}

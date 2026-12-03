@@ -55,22 +55,25 @@ async def run_benchmark(args):
             memory_before = process.memory_info().rss
             latencies = []
             statuses = []
+            endpoint_results = {path: [] for path in paths}
             semaphore = asyncio.Semaphore(args.concurrency)
             started = time.perf_counter()
 
             async def request_one(index):
                 async with semaphore:
                     t0 = time.perf_counter()
-                    response = await client.get(paths[index % len(paths)])
-                    return time.perf_counter() - t0, response.status_code
+                    path = paths[index % len(paths)]
+                    response = await client.get(path)
+                    return path, time.perf_counter() - t0, response.status_code
 
             results = await asyncio.gather(
                 *(request_one(index) for index in range(args.requests))
             )
             elapsed = time.perf_counter() - started
-            for duration, status in results:
+            for path, duration, status in results:
                 latencies.append(duration)
                 statuses.append(status)
+                endpoint_results[path].append(duration)
             memory_after = process.memory_info().rss
             query_count = int(DB_QUERIES._value.get() - queries_before)
             failures = [status for status in statuses if status != 200]
@@ -85,6 +88,15 @@ async def run_benchmark(args):
                     "p95": round(percentile(latencies, .95) * 1000, 3),
                     "p99": round(percentile(latencies, .99) * 1000, 3),
                     "mean": round(statistics.mean(latencies) * 1000, 3),
+                },
+                "endpoint_latency_ms": {
+                    path: {
+                        "requests": len(values),
+                        "p50": round(percentile(values, .50) * 1000, 3),
+                        "p95": round(percentile(values, .95) * 1000, 3),
+                        "p99": round(percentile(values, .99) * 1000, 3),
+                    }
+                    for path, values in endpoint_results.items()
                 },
                 "sql_query_count": query_count,
                 "sql_queries_per_request": round(query_count / max(1, args.requests), 3),
