@@ -466,3 +466,24 @@ def test_phase5_production_readiness_requires_redis_rate_limiter(tmp_path, monke
         assert ready.json()["dependencies"]["rate_limiter"] == "ready"
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_phase5_not_calculated_filter_returns_definitions_without_observations(tmp_path, monkeypatch):
+    path = tmp_path / "sector-index.sqlite"
+    index_repo = _seed(path)
+    index_repo.save_definition(IndexDefinition(
+        "G3:sector_cap_price", "G3", IndexVariant.SECTOR_CAP_PRICE,
+        base_date="2026-01-01",
+    ))
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get("/api/v1/sector-indices", params={"status": "not_calculated"})
+        assert response.status_code == 200
+        assert len(response.json()["data"]) == 1
+        row = response.json()["data"][0]
+        assert row["sector_code"] == "G3"
+        assert row["latest_value"] is None
+        assert row["validation_status"] == "not_calculated"
+        assert row["trading_date"] is None
+    finally:
+        api.app.dependency_overrides.clear()
