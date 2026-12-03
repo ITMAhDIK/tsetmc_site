@@ -368,3 +368,33 @@ def test_non_observed_days_are_not_filled_or_reported_as_continuous_ownership():
     assert edges[0]["overlap_calendar_span_days"] == 29
     # The span is a first-to-last observation envelope, not 30 days of continuous proof.
     assert edges[0]["evidence"][0]["shared_dates"] == ["2026-01-01", "2026-01-30"]
+
+
+
+def test_1000_company_co_investment_universe_remains_sparse_and_bounded():
+    investors = ("share_id:1", "share_id:2", "share_id:3", "share_id:4")
+    rows = []
+    codes = []
+    for index in range(1000):
+        code = f"INS{index:04d}"
+        codes.append(code)
+        for investor in investors:
+            rows.append(position(investor, code, "2026-01-01", sector=f"S{index % 20}"))
+            rows.append(position(investor, code, "2026-01-30", sector=f"S{index % 20}"))
+
+    edges, nodes, metrics = build(
+        rows,
+        tuple(codes),
+        company_universe_count=1000,
+        max_investors_per_company=10,
+        max_candidate_pairs=100,
+    )
+
+    assert len(rows) == 8000
+    assert len(nodes) == 4
+    assert metrics["distinct_economic_companies"] == 1000
+    assert metrics["candidate_pairs"] == 6
+    assert metrics["relationships"] == 6
+    assert len(edges) == 6
+    assert all(edge["common_company_count"] == 1000 for edge in edges)
+    assert all(edge["shared_observation_dates"] == 2 for edge in edges)
