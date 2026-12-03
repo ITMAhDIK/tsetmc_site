@@ -1,1 +1,1 @@
-"""Independent validation utilities for Sector Index Service."""\n
+"""Independent validation utilities for Sector Index Service."""
