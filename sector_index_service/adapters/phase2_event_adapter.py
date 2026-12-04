@@ -42,6 +42,17 @@ def apply_phase2_events(
     )}
     if not tables or not instrument_ids:
         return tuple(observations), tuple(actions), ()
+    event_columns = {row[1] for row in conn.execute("PRAGMA table_info('sector_index_events')")}
+    required_event_columns = {
+        "event_id", "index_id", "ins_code", "event_type", "effective_date",
+        "adjustment_factor", "source_reference", "metadata_json",
+    }
+    missing_event_columns = sorted(required_event_columns - event_columns)
+    if missing_event_columns:
+        raise ValueError(
+            "sector_index_events is missing required Phase 2 columns: "
+            + ", ".join(missing_event_columns)
+        )
     rows = conn.execute("""
         SELECT index_id, ins_code, event_type, effective_date, adjustment_factor,
                source_reference, metadata_json
