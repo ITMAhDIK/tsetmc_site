@@ -17,7 +17,7 @@ def _member_history():
 
 def _market_data(*, include_free_float=True):
     details = {
-        "LARGE": {"shares_outstanding": 9000, "free_float_pct": 50 if include_free_float else None},
+        "LARGE": {"shares_outstanding": 10000, "free_float_pct": 90 if include_free_float else None},
         "SMALL": {"shares_outstanding": 1000, "free_float_pct": 100 if include_free_float else None},
     }
     members = {
