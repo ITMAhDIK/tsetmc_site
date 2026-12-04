@@ -6,6 +6,7 @@ import json
 import os
 import time
 from functools import wraps
+from pathlib import Path
 
 from .observability import CACHE, DB_DURATION, DB_ERRORS, redis_client
 
@@ -23,9 +24,13 @@ def cached_read(method):
                         "SELECT generation FROM index_publication_state WHERE singleton_id=1"
                     ).fetchone()
                     generation = int(row[0]) if row else 0
+                database_path = getattr(self, "path", None)
+                database_identity = (
+                    str(Path(database_path).resolve()) if database_path else self.__class__.__qualname__
+                )
                 payload = json.dumps(
-                    [method.__name__, args, kwargs], sort_keys=True, default=str,
-                    separators=(",", ":"),
+                    [database_identity, method.__name__, args, kwargs],
+                    sort_keys=True, default=str, separators=(",", ":"),
                 )
                 key = "sector-index:read:v{}:{}".format(
                     generation, hashlib.sha256(payload.encode()).hexdigest()
