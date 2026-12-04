@@ -112,12 +112,6 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
             for item in member_history
             if _positive_number(item.get("zTitad") or item.get("shares_outstanding")) is not None
         }
-        free_float_factors = {
-            code: _positive_number(member_details.get(code, {}).get("free_float_pct")) / 100.0
-            for code in unique_codes
-            if _positive_number(member_details.get(code, {}).get("free_float_pct")) is not None
-            and _positive_number(member_details.get(code, {}).get("free_float_pct")) <= 100
-        }
         try:
             if set(unique_codes).issubset(share_codes):
                 cap_result = calculate_member_price_index(
