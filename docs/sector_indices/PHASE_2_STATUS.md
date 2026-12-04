@@ -1,9 +1,9 @@
 # Phase 2 — Effective-Dated Constituents and Corporate Events
 
 **Branch:** `own_index`  
-**Status:** Implemented for the tested SQLite contract; CI passes (53 tests). Production data acceptance remains deferred.
+**Status:** Implemented for the tested SQLite contract; CI passes (55 tests). Production data acceptance remains deferred.
 
-**Latest CI:** [run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616) — 5 Phase 0 + 17 Phase 1 + 18 end-to-end integration + 13 Phase 2 tests passed.  
+**Latest CI:** [run 47423249395](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423249395) — 5 Phase 0 + 17 Phase 1 + 20 end-to-end integration + 13 Phase 2 tests passed.  
 **Scope:** Sector indices only. This phase is independent of Investor Network.
 
 ## Data model
@@ -46,7 +46,7 @@ Cash-dividend events must be assigned to an index ID containing `total_return`. 
 
 The SQLite adapter prefers `sector_index_constituents` when it contains historical records for the requested group/window. It selects instruments from those effective-dated intervals rather than from today's `cSecVal` snapshot. If the history table contains records but none for the requested group/window, it fails closed instead of falling back to current classification. If the table has no records yet, Phase 1's explicit current-snapshot fallback remains available and is labelled in `membership_basis`.
 
-The Phase 2 event adapter reads events scoped to `sector:{group_code}%`, maps supported corporate events into Phase 1 action objects, and applies suspension/resumption status to observations. Unverified corporate actions remain rejected by the Phase 1 engine. Separate dividend sources are reconciled by instrument and effective date: matching rows are deduplicated, while corporate-action dividend rows absent from a partial separate source are retained.
+The Phase 2 event adapter validates the event-table contract and ISO effective dates before loading events. It reads events scoped to `sector:{group_code}%`, maps supported corporate events into Phase 1 action objects, and applies suspension/resumption status to observations. Unverified corporate actions remain rejected by the Phase 1 engine. Separate dividend sources are reconciled by instrument and effective date: matching rows are deduplicated, while corporate-action dividend rows absent from a partial separate source are retained.
 
 ## Tests and acceptance boundary
 
