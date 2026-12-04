@@ -101,6 +101,7 @@ def load_group_inputs(
     reference_path: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
+    audit_report: dict[str, Any] | None = None,
 ) -> LoadedIndexInputs:
     """Load audited SQLite inputs without mutating the source.
 
@@ -119,6 +120,14 @@ def load_group_inputs(
     absolute = os.path.abspath(db_path)
     if not os.path.isfile(absolute):
         raise FileNotFoundError(absolute)
+    if audit_report is not None:
+        if not audit_report.get("read_only") or audit_report.get("database") != os.path.basename(absolute):
+            raise DataAdapterError("Phase 0 audit report does not match this read-only source database")
+        contract = audit_report.get("phase1_input_contract", {})
+        if not contract.get("price_indices_structurally_loadable"):
+            raise DataAdapterError("Phase 0 audit contract does not declare price-index inputs structurally loadable")
+        if not any(str(group.get("cSecVal")) == str(group_code) for group in audit_report.get("groups", [])):
+            raise DataAdapterError(f"group {group_code} is absent from the Phase 0 audit report")
     uri = Path(absolute).as_uri() + "?mode=ro&immutable=1"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
