@@ -310,6 +310,8 @@ def load_group_inputs(
                     if action_type is None:
                         unmapped_actions += 1
                         continue
+                    if action_type == CorporateActionType.CASH_DIVIDEND and dividend_source:
+                        continue
                     multiplier = 1.0
                     if action_type in {
                         CorporateActionType.STOCK_SPLIT, CorporateActionType.BONUS_ISSUE,
