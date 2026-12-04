@@ -154,6 +154,7 @@ jobs:
           path: output/sector_index_phase1_benchmark.json
           if-no-files-found: warn
 
+  # Phase 4 consumes every workbook from the immutable current repository snapshot; no selected-only checkout.
   phase4-independent-validation:
     runs-on: ubuntu-latest
     timeout-minutes: 30
