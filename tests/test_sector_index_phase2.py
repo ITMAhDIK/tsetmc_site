@@ -143,7 +143,7 @@ class SectorIndexPhase2Tests(unittest.TestCase):
     def test_cash_dividend_cannot_be_attached_to_price_index(self):
         with self.assertRaisesRegex(ValueError, "total_return"):
             self.repo.append_event(IndexEvent("A", "cash_dividend", "2026-01-01",
-                                              "sector:10:sector_cap_price",
+                                              "sector:10:sector_cap_price", source_reference="DIV-BAD",
                                               metadata={"cash_per_share": 2, "verified": True}))
 
 
