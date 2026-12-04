@@ -92,6 +92,9 @@ def test_phase4_compares_tedpix_with_free_float_cap_weights_and_equal_index_with
     assert by_key["equal_weight"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
     assert by_key["equal_weight"]["weighting_basis"] == "static_weights"
     assert by_key["equal_weight"]["daily_return_mae"] == pytest.approx(0.0)
+    assert by_key["tedpix"]["methodology_alignment"]["status"] == "unverified"
+    assert by_key["equal_weight"]["methodology_alignment"]["status"] == "unverified"
+    assert "base_date" in by_key["tedpix"]["methodology_alignment"]["calculated_missing_fields"]
 
 
 def test_phase4_does_not_substitute_total_shares_when_tedpix_free_float_is_missing():
