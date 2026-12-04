@@ -235,26 +235,30 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
 
 
 def _compare_official_market_indices(industry_data: dict) -> list[dict]:
-    """Compare separate weighting hypotheses against the official market series.
+    """Compare price-return candidates only with official price-return benchmarks.
 
-    TEDPIX is not assumed to be free-float weighted. Both issued-share and
-    free-float candidates are emitted against the same official series until
-    the exchange's current methodology is supplied as verified evidence.
-    The equal-weight benchmark is calculated with equal constituent weights.
+    TEDPIX and the official equal-weight index are total-return benchmarks.
+    They are deliberately not compared with price-only member returns while a
+    complete dividend ledger and reinvestment convention are unavailable.
     """
     members_by_index = industry_data.get("official_market_index_members", {})
     history_by_index = industry_data.get("related_market_index_thirty_day_history", {})
     official_histories = industry_data.get("official_market_index_histories", {})
     details = industry_data.get("official_member_instrument_details", {})
     specs = (
-        ("tedpix_issued_shares", "TSETMC main market index — issued-share candidate",
-         "issued_share_market_cap", "tedpix"),
-        ("tedpix_free_float_candidate", "TSETMC main market index — free-float candidate",
-         "free_float_market_cap", "tedpix"),
-        ("equal_weight", "TSETMC equal-weight market index", "equal_weight", "equal_weight"),
+        ("tedpix_total_return", "TEDPIX — price and cash-return benchmark",
+         "market_cap_total_return", "tedpix", "total_return"),
+        ("equal_weight_total_return", "Equal-weight total-return benchmark",
+         "equal_weight_total_return", "equal_weight", "total_return"),
+        ("price_weighted_issued_shares", "Official weighted price index — issued-share candidate",
+         "issued_share_market_cap", "price_weighted", "price_return"),
+        ("price_weighted_free_float_candidate", "Official weighted price index — free-float candidate",
+         "free_float_market_cap", "price_weighted", "price_return"),
+        ("price_equal_weight", "Official equal-weight price index",
+         "equal_weight", "price_equal_weight", "price_return"),
     )
     comparisons = []
-    for key, name, weighting, source_key in specs:
+    for key, name, weighting, source_key, return_basis in specs:
         member_rows = members_by_index.get(source_key, [])
         codes = sorted({
             str(_member_instrument(item).get("insCode") or item.get("insCode") or "").strip()
@@ -271,7 +275,9 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
         row = {
             "index_key": key,
             "index_name": name,
+            "official_index_key": source_key,
             "official_index_code": official.get("index_code", ""),
+            "return_basis": return_basis,
             "weighting_method": weighting,
             "official_index_members": len(codes),
             "member_history_rows": len(member_history),
@@ -291,6 +297,40 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
             row["reason"] = "Official market membership, member history or published index history is insufficient"
             comparisons.append(row)
             continue
+
+        official_methodology = industry_data.get("official_methodologies", {}).get(source_key, {})
+        if return_basis == "total_return":
+            row.update({
+                "comparison_status": "not_compared_missing_dividend_ledger",
+                "weighting_status": "not_available",
+                "methodology_alignment": assess_methodology_alignment(
+                    {
+                        "index_type": "market_total_return",
+                        "base_date": None,
+                        "base_value": None,
+                        "return_basis": "total_return",
+                        "dividend_policy": "complete_dividend_ledger_unavailable",
+                        "member_universe": None,
+                        "shares_basis": None,
+                        "weighting_method": weighting,
+                        "adjustment_method": None,
+                        "corporate_action_policy": None,
+                        "suspension_policy": None,
+                        "price_basis": None,
+                        "trading_calendar": None,
+                        "source_reference": "internal://sector-index-validation/total-return-not-computed",
+                    },
+                    official_methodology,
+                ),
+                "reason": (
+                    "The official benchmark is total return. A price-only diagnostic is not comparable; "
+                    "a complete effective-dated cash-dividend ledger, entitlement/ex-date rules and "
+                    "reinvestment convention are not yet validated."
+                ),
+            })
+            comparisons.append(row)
+            continue
+
         try:
             if weighting == "equal_weight":
                 diagnostic = calculate_member_price_index(
@@ -311,7 +351,7 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
                     }
                     if any(value is None for value in shares.values()):
                         raise ValidationInputError(
-                            "issued-share market value unavailable for one or more official TEDPIX members"
+                            "issued-share market value unavailable for one or more official price-index members"
                         )
                     diagnostic = calculate_member_price_index(
                         member_history, codes, shares_outstanding=shares
@@ -352,12 +392,12 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
                         index_type="market_price",
                         weighting_method=weighting,
                     ),
-                    industry_data.get("official_methodologies", {}).get(source_key, {}),
+                    official_methodology,
                 ),
                 "reason": (
-                    "Diagnostic candidate only: the weighting hypothesis is not certified; current membership, "
-                    "short-window shares/free-float data, dividend policy, historical base and divisor adjustments "
-                    "remain to be aligned with official methodology"
+                    "Price-return diagnostic candidate only: current membership and short-window "
+                    "share/free-float data do not establish historical membership, official base, "
+                    "dividend policy, divisor or corporate-action alignment"
                 ),
             })
         except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
@@ -627,12 +667,14 @@ def build_reports(
         ),
         "source_dataset_status": "official_tsetmc_index_membership_member_history_and_index_history",
         "phase4_implementation_gate": "blocked_pending_methodology_alignment",
-        "reason": "Official industry and market index levels are compared with independent member-price diagnostics where current membership and 30-day member observations are available. For TEDPIX, issued-share and free-float market-cap candidates are reported separately; neither is certified as the official weighting basis until an authoritative methodology manifest is supplied. The equal-weight benchmark is calculated with equal constituent weights. These are fixed-current-membership diagnostics, not certification: historical membership, historical shares/free-float, dividend treatment, official base/divisor adjustments, corporate actions and trading-state treatment remain to be aligned.",
+        "reason": "Price-return diagnostics are compared only with official price-index series. TEDPIX and the official equal-weight index are total-return benchmarks and are not compared with price-only returns while a complete dividend ledger and reinvestment convention are unavailable. Issued-share and free-float candidates are reported separately for the weighted price index; neither is certified without an official methodology manifest. Historical membership, base/divisor adjustments, corporate actions and trading-state treatment also remain to be aligned.",
         "benchmark_targets": [
             {"key": "industry", "name": "Official TSETMC industry indices", "index_count": len(official_catalogue)},
-            {"key": "tedpix_issued_shares", "name": "TSETMC main market index — issued-share candidate", "index_code": "32097828799138957"},
-            {"key": "tedpix_free_float_candidate", "name": "TSETMC main market index — free-float candidate", "index_code": "32097828799138957"},
-            {"key": "equal_weight", "name": "TSETMC equal-weight market index", "index_code": "67130298613737946"},
+            {"key": "tedpix_total_return", "name": "TEDPIX — price and cash-return benchmark", "index_code": "32097828799138957"},
+            {"key": "equal_weight_total_return", "name": "Equal-weight total-return benchmark", "index_code": "67130298613737946"},
+            {"key": "price_weighted_issued_shares", "name": "Weighted price index — issued-share candidate", "index_code": "5798407779416661"},
+            {"key": "price_weighted_free_float_candidate", "name": "Weighted price index — free-float candidate", "index_code": "5798407779416661"},
+            {"key": "price_equal_weight", "name": "Equal-weight price index", "index_code": "8384385859414435"},
         ],
         "comparison_counts": {
             "official_industry_groups": len(official_catalogue),
