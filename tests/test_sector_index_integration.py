@@ -57,8 +57,11 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertEqual(audit["summary"]["database_universe_instruments"], 2)
         self.assertEqual(audit["summary"]["group_count"], 1)
         self.assertEqual(audit["summary"]["unclassified_instruments"], 0)
+        self.assertTrue(audit["phase1_input_contract"]["price_indices_structurally_loadable"])
+        self.assertTrue(audit["phase1_input_contract"]["total_return_structurally_loadable"])
+        self.assertFalse(audit["phase1_input_contract"]["membership_is_historical"])
 
-        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
         self.assertEqual(len(inputs.constituents), 2)
         self.assertEqual(len(inputs.observations), 6)
         self.assertEqual(len(inputs.actions), 1)
