@@ -196,6 +196,22 @@ def load_group_inputs(
         historical_memberships = None
         membership_basis = "current_snapshot"
         if "sector_index_constituents" in tables:
+            history_columns = _columns(conn, "sector_index_constituents")
+            required_history_columns = {
+                "index_id", "ins_code", "group_code", "valid_from", "valid_to",
+                "eligible", "exclusion_reason",
+            }
+            missing_history_columns = sorted(required_history_columns - history_columns)
+            if missing_history_columns:
+                raise DataAdapterError(
+                    "sector_index_constituents is missing required Phase 2 columns: "
+                    + ", ".join(missing_history_columns)
+                )
+            if audit_report is not None:
+                phase2_contract = audit_report.get("phase2_input_contract", {})
+                membership_contract = phase2_contract.get("membership_history")
+                if membership_contract is not None and not membership_contract.get("ready"):
+                    raise DataAdapterError("Phase 0 audit does not declare Phase 2 membership history structurally ready")
             history_rows = list(conn.execute("""
                 SELECT ins_code, group_code, valid_from, valid_to, eligible, exclusion_reason
                 FROM sector_index_constituents
