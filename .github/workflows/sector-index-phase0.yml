@@ -29,8 +29,8 @@ jobs:
         run: python -m py_compile tools/sector_index_phase0_audit.py tools/sector_index_phase0_workbook_audit.py
       - name: Run synthetic SQLite audit tests
         run: python -m unittest discover -s tests -p "test_sector_index_phase0_audit.py" -v
-      - name: Audit 48 selected real workbooks
-        run: python tools/sector_index_phase0_workbook_audit.py --manifest tests/fixtures/sector_index_phase0_workbooks.tsv --output output/sector_index_phase0/workbook_sample_audit.json
+      - name: Run 48-workbook real-data integration test
+        run: python -m unittest discover -s tests -p "test_sector_index_phase0_workbooks.py" -v
       - name: Upload workbook audit report
         if: always()
         uses: actions/upload-artifact@v4
