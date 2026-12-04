@@ -178,6 +178,11 @@ def build_reports(
         for code, item in official_catalogue.items()
     }
     sector_counts = Counter()
+    for item in industry_instruments.values():
+        code = str(item.get("sector_code") or "").strip()
+        name = str(item.get("sector_name") or "").strip()
+        if code and name:
+            industry_names.setdefault(code, name)
     # cSecVal identifies the sector; official_index_membership_counts is the
     # denominator for comparison with the exchange's actual industry indices.
     for official in industry_instruments.values():
@@ -209,19 +214,33 @@ def build_reports(
                     matched_by_group[official_group] += 1
                 break
 
+    selected_classified_by_group = Counter()
+    for code in workbook_by_code:
+        official = industry_instruments.get(code, {})
+        sector_code = str(official.get("sector_code") or "").strip()
+        if sector_code:
+            selected_classified_by_group[sector_code] += 1
+
     group_rows = []
-    for group, total_eligible in sorted(eligible.items()):
+    for group in sorted(set(eligible) | set(sector_counts)):
+        total_eligible = int(eligible.get(group, 0))
         matched = aligned_by_group.get(group, [])
         dates = [d for item in matched for d in (item["first_aligned_date"], item["last_aligned_date"]) if d]
         official_index = official_catalogue.get(group, {})
         official_history = official_histories.get(group, {})
+        index_published = bool(official_index)
         group_rows.append({
             "group_code": group,
             "industry_name": industry_names.get(group, ""),
+            "official_index_published": index_published,
             "official_index_code": official_index.get("index_code", ""),
-            "official_index_history_status": official_history.get("history_status", "not_listed"),
+            "official_index_history_status": (
+                official_history.get("history_status", "not_fetched")
+                if index_published else "not_published"
+            ),
             "official_index_observation_count": official_history.get("observation_count", 0),
             "official_index_member_count": total_eligible,
+            "selected_classified_instruments": selected_classified_by_group[group],
             "matched_selected_instruments": matched_by_group[group],
             "selected_sample_coverage_pct": round(100 * matched_by_group[group] / total_eligible, 4) if total_eligible else None,
             "aligned_instrument_count": len(matched),
@@ -233,8 +252,13 @@ def build_reports(
             "sector_equal_total_return_status": "not_supported",
             "price_index_status": "incomplete",
             "total_return_index_status": "not_supported",
-            "status_reason": "Selected sample is not a complete group universe and lacks effective-dated membership, official-close certification and validated dividend coverage.",
+            "status_reason": (
+                "No official industry index is published for this cSecVal group; the classified group is retained but excluded from official benchmark comparison."
+                if not index_published else
+                "Selected sample is not a complete group universe and lacks effective-dated membership, official-close certification and validated dividend coverage."
+            ),
         })
+
 
     reconciliation = audit["reconciliation"]
     reconciliation_rows = [
@@ -272,13 +296,19 @@ def build_reports(
                 "workbook_dated_observations_not_complete_daily_ledger"
             ),
             "membership_history": (
+                "no_official_index_published_for_cSecVal_group"
+                if not official_group and official.get("sector_code") else
                 "official_30_day_member_history_only; full_effective_dated_membership_not_proven"
                 if code_history else
                 "current_official_membership_snapshot_only; member_history_missing"
             ),
             "dividend_coverage": "not_validated",
             "trading_state_support": "not_present_in_PriceObservation_contract",
-            "severity": "blocking_for_official_index_validation",
+            "severity": (
+                "informational_no_official_index_published"
+                if not official_group and official.get("sector_code") else
+                "blocking_for_official_index_validation"
+            ),
         })
     quality_rows.extend([
         {"ins_code": "", "symbol": "", "price_observation_count": "", "share_observation_count": "",
