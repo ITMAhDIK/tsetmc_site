@@ -8,6 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from bisect import bisect_right
 from typing import Any
 
 from ..engine.index_calculator import DailyObservation
@@ -177,8 +178,14 @@ def load_group_inputs(
         price_query += f' ORDER BY "{price_date}", "{price_id}"'
         prices = list(conn.execute(price_query, params))
         selected_prices = [r for r in prices if str(r["instrument_id"]).strip() in selected_ids]
+        observed_ids = {str(r["instrument_id"]).strip() for r in selected_prices}
         if not selected_prices:
             raise DataAdapterError(f"no price observations found for group {group_code}")
+        missing_price_history = sorted(selected_ids - observed_ids)
+        if missing_price_history:
+            raise DataAdapterError(
+                f"group members have no price history in the requested window: {missing_price_history}"
+            )
 
         share_query = (
             f'SELECT "{share_id}" AS instrument_id, "{share_date}" AS date, '
@@ -194,11 +201,13 @@ def load_group_inputs(
                 shares_by_id[instrument_id].append(
                     (str(row["date"]), _positive(row["shares"], f"shares for {instrument_id}"))
                 )
+        share_dates: dict[str, list[str]] = {}
         for instrument_id, history in shares_by_id.items():
             history.sort(key=lambda item: item[0])
             dates = [item[0] for item in history]
             if len(dates) != len(set(dates)):
                 raise DataAdapterError(f"duplicate share-count dates for {instrument_id}")
+            share_dates[instrument_id] = dates
 
         price_keys: set[tuple[str, str]] = set()
         observations = []
@@ -212,16 +221,21 @@ def load_group_inputs(
             price_keys.add(key)
             close = _positive(row["close"], f"close for {instrument_id}/{day}")
             history = shares_by_id.get(instrument_id, [])
-            applicable = [item for item in history if item[0] <= day]
-            if not applicable:
+            history_dates = share_dates.get(instrument_id, [])
+            position = bisect_right(history_dates, day) - 1
+            if position < 0:
                 raise DataAdapterError(f"no point-in-time share count for {instrument_id} on {day}")
-            shares = applicable[-1][1]
+            shares = history[position][1]
             observations.append(DailyObservation(instrument_id, day, close, shares))
 
-        first_date = min(item.date for item in observations)
+        first_date_by_id: dict[str, str] = {}
+        for item in observations:
+            first_date_by_id[item.instrument_id] = min(
+                first_date_by_id.get(item.instrument_id, item.date), item.date
+            )
         constituents = tuple(
-            Constituent(instrument_id, str(group_code), first_date)
-            for instrument_id in sorted({item.instrument_id for item in observations})
+            Constituent(instrument_id, str(group_code), first_date_by_id[instrument_id])
+            for instrument_id in sorted(first_date_by_id)
         )
         warnings = [
             "Membership uses the current sector snapshot; historical group changes are not reconstructed.",
@@ -251,7 +265,15 @@ def load_group_inputs(
                         unmapped_actions += 1
                         continue
                     multiplier = 1.0
-                    if old_col and new_col and row[old_col] is not None and row[new_col] is not None:
+                    if action_type in {
+                        CorporateActionType.STOCK_SPLIT, CorporateActionType.BONUS_ISSUE,
+                        CorporateActionType.CAPITAL_INCREASE, CorporateActionType.RIGHTS_ISSUE,
+                        CorporateActionType.SHARE_COUNT_CHANGE,
+                    }:
+                        if not old_col or not new_col or row[old_col] is None or row[new_col] is None:
+                            raise DataAdapterError(
+                                f"{action_type.value} for {instrument_id} lacks old/new total shares"
+                            )
                         old_shares = _positive(row[old_col], "old_total_shares")
                         new_shares = _positive(row[new_col], "new_total_shares")
                         multiplier = new_shares / old_shares
