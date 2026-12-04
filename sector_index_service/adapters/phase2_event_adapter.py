@@ -12,6 +12,8 @@ from ..models.corporate_action import CorporateAction, CorporateActionType
 _EVENT_ACTION_TYPES = {
     "capital_increase": CorporateActionType.CAPITAL_INCREASE,
     "stock_split": CorporateActionType.STOCK_SPLIT,
+    "bonus_issue": CorporateActionType.BONUS_ISSUE,
+    "share_count_change": CorporateActionType.SHARE_COUNT_CHANGE,
     "rights_issue": CorporateActionType.RIGHTS_ISSUE,
     "cash_dividend": CorporateActionType.CASH_DIVIDEND,
     "price_adjustment": CorporateActionType.PRICE_ADJUSTMENT,
