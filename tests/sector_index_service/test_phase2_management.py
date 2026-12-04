@@ -247,7 +247,7 @@ def test_suspension_and_resumption_gate_without_stale_price_fallback(tmp_path):
     assert suspended["trading_status"] == "suspended"
     assert suspended["source_reference"] == "fixture://SUSP"
     assert suspended["price_policy"] == "carry_forward_last_official_close"
-    assert suspended["weight_policy"] == "preserve_prior_close_weight_for_zero_return"
+    assert suspended["weight_policy"] == "prior_close_weight_then_normal_portfolio_drift"
     resumed = service.trading_observation_policy("A", "2026-01-05")
     assert resumed["trading_status"] == "trading"
     assert resumed["price_policy"] == "use_observed_official_close"
