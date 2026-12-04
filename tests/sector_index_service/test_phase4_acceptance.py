@@ -15,8 +15,12 @@ from sector_index_service.models.index import IndexDefinition, IndexVariant
 from sector_index_service.repositories.index_repository import IndexRepository
 
 
-def _obs(day, code, close, shares):
-    return PriceObservation(day, code, close, shares, "G1")
+def _obs(day, code, close, shares, *, trading_status="trading", source_ref=""):
+    return PriceObservation(
+        day, code, close, shares, "G1",
+        trading_status=trading_status,
+        trading_status_source_ref=source_ref,
+    )
 
 
 def _members(*codes):
@@ -118,7 +122,10 @@ def test_phase4_suspension_requires_official_carry_forward_observation_and_keeps
         _obs("2026-01-01", "HALTED", 100, 900),
         _obs("2026-01-01", "TRADING", 100, 100),
         # Officially carried-forward close for the halted constituent.
-        _obs("2026-01-02", "HALTED", 100, 900),
+        _obs(
+            "2026-01-02", "HALTED", 100, 900,
+            trading_status="suspended", source_ref="synthetic://official-suspension",
+        ),
         _obs("2026-01-02", "TRADING", 110, 100),
     ]
     result = calculate_price_indices(
@@ -182,3 +189,41 @@ def test_phase4_recalculation_is_deterministic_and_persistence_has_no_duplicates
     persisted = repository.history(definition.index_id)
     assert len(persisted) == 2
     assert [row["value"] for row in persisted] == [row.value for row in first_rows]
+
+
+def test_phase4_suspension_rejects_unverified_price_movement_and_requires_provenance():
+    with pytest.raises(ValueError, match="source reference"):
+        _obs("2026-01-02", "A", 100, 100, trading_status="suspended")
+
+    rows = [
+        _obs("2026-01-01", "A", 100, 900),
+        _obs("2026-01-01", "B", 100, 100),
+        _obs(
+            "2026-01-02", "A", 101, 900,
+            trading_status="suspended", source_ref="synthetic://suspension",
+        ),
+        _obs("2026-01-02", "B", 100, 100),
+    ]
+    with pytest.raises(IndexCalculationError, match="official carried-forward close"):
+        calculate_price_indices("G1", rows, _members("A", "B"), base_date="2026-01-01")
+
+
+def test_phase4_resumption_uses_last_official_close_and_preserves_prior_weights():
+    rows = [
+        _obs("2026-01-01", "HALTED", 100, 900),
+        _obs("2026-01-01", "TRADING", 100, 100),
+        _obs(
+            "2026-01-02", "HALTED", 100, 900,
+            trading_status="suspended", source_ref="synthetic://official-suspension",
+        ),
+        _obs("2026-01-02", "TRADING", 110, 100),
+        _obs("2026-01-03", "HALTED", 120, 900, trading_status="trading"),
+        _obs("2026-01-03", "TRADING", 110, 100),
+    ]
+    result = calculate_price_indices(
+        "G1", rows, _members("HALTED", "TRADING"), base_date="2026-01-01"
+    )
+    assert result["G1:sector_cap_price"][1].daily_return == pytest.approx(0.01)
+    assert result["G1:sector_equal_price"][1].daily_return == pytest.approx(0.05)
+    assert result["G1:sector_cap_price"][2].daily_return == pytest.approx(0.18)
+    assert result["G1:sector_equal_price"][2].daily_return == pytest.approx(0.10)
