@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 
 from ..models.constituent import Constituent, ConstituentChange
 from ..models.constituent_history import IndexConstituent, IndexEvent
@@ -108,8 +108,15 @@ class ConstituentRepository:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (item.index_id, item.ins_code, item.group_code, item.valid_from, item.valid_to,
                   item.initial_weight, item.adjustment_factor, int(item.eligible), item.exclusion_reason, source_reference))
+            self.connection.execute("""
+                INSERT INTO sector_index_events
+                (index_id, ins_code, event_type, effective_date, source_reference, metadata_json)
+                VALUES (?, ?, 'membership_added', ?, ?, ?)
+            """, (item.index_id, item.ins_code, item.valid_from, source_reference,
+                  json.dumps({"group_code": item.group_code}, sort_keys=True)))
 
-    def close_membership(self, index_id: str, ins_code: str, valid_to: str) -> None:
+    def close_membership(self, index_id: str, ins_code: str, valid_to: str,
+                         source_reference: str | None = None) -> None:
         date.fromisoformat(valid_to)
         with self.connection:
             rows = self.connection.execute("""
@@ -124,6 +131,58 @@ class ConstituentRepository:
                 UPDATE sector_index_constituents SET valid_to=?
                 WHERE index_id=? AND ins_code=? AND valid_from=?
             """, (valid_to, index_id, ins_code, rows[0]["valid_from"]))
+            removed_date = (date.fromisoformat(valid_to) + timedelta(days=1)).isoformat()
+            self.connection.execute("""
+                INSERT INTO sector_index_events
+                (index_id, ins_code, event_type, effective_date, source_reference, metadata_json)
+                VALUES (?, ?, 'membership_removed', ?, ?, '{}')
+            """, (index_id, ins_code, removed_date, source_reference))
+
+    def transfer_membership(self, ins_code: str, from_group: str, to_group: str,
+                            effective_date: str, source_reference: str,
+                            initial_weight: float | None = None) -> None:
+        """Move an instrument between groups without rewriting its prior interval."""
+        if not ins_code or not from_group or not to_group or from_group == to_group:
+            raise ValueError("instrument and two distinct group codes are required")
+        if not (source_reference or "").strip():
+            raise ValueError("group transfer requires a source_reference")
+        start = date.fromisoformat(effective_date)
+        old_end = (start - timedelta(days=1)).isoformat()
+        old_index, new_index = f"sector:{from_group}", f"sector:{to_group}"
+        with self.connection:
+            old_rows = self.connection.execute("""
+                SELECT valid_from FROM sector_index_constituents
+                WHERE index_id=? AND ins_code=? AND valid_to IS NULL
+                ORDER BY valid_from DESC
+            """, (old_index, ins_code)).fetchall()
+            if len(old_rows) != 1:
+                raise ValueError(f"expected exactly one open membership for {old_index}/{ins_code}")
+            if old_end < old_rows[0]["valid_from"]:
+                raise ValueError("group transfer date must follow the old membership start")
+            overlap = self.connection.execute("""
+                SELECT 1 FROM sector_index_constituents
+                WHERE index_id=? AND ins_code=? AND valid_from<=?
+                  AND (valid_to IS NULL OR valid_to>=?)
+            """, (new_index, ins_code, "9999-12-31", effective_date)).fetchone()
+            if overlap:
+                raise ValueError(f"overlapping target-group membership for {new_index}/{ins_code}")
+            self.connection.execute("""
+                UPDATE sector_index_constituents SET valid_to=?
+                WHERE index_id=? AND ins_code=? AND valid_from=?
+            """, (old_end, old_index, ins_code, old_rows[0]["valid_from"]))
+            self.connection.execute("""
+                INSERT INTO sector_index_constituents
+                (index_id, ins_code, group_code, valid_from, initial_weight, adjustment_factor,
+                 eligible, source_reference)
+                VALUES (?, ?, ?, ?, ?, 1.0, 1, ?)
+            """, (new_index, ins_code, to_group, effective_date, initial_weight, source_reference))
+            metadata = json.dumps({"from_group": from_group, "to_group": to_group}, sort_keys=True)
+            for index_id in (old_index, new_index):
+                self.connection.execute("""
+                    INSERT INTO sector_index_events
+                    (index_id, ins_code, event_type, effective_date, source_reference, metadata_json)
+                    VALUES (?, ?, 'group_changed', ?, ?, ?)
+                """, (index_id, ins_code, effective_date, source_reference, metadata))
 
     def constituents_on(self, index_id: str, day: str) -> tuple[IndexConstituent, ...]:
         date.fromisoformat(day)
