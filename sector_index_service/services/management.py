@@ -35,8 +35,26 @@ class SectorIndexManagementService:
 
     def calculation_gate(self,ins_code,day):
         if self.events.is_suspended(ins_code,day):
-            return {"allowed":False,"reason":"instrument is suspended; stale-price substitution is prohibited"}
+            return {"allowed":False,"reason":"ordinary price refresh is suspended; use the explicit index observation policy"}
         return {"allowed":True,"reason":"no active suspension event"}
+
+    def trading_observation_policy(self,ins_code,day):
+        """Return the verified policy an index adapter must apply for this session."""
+        event=self.events.active_suspension_event(ins_code,day)
+        if event is None:
+            return {
+                "trading_status":"trading",
+                "source_reference":None,
+                "price_policy":"use_observed_official_close",
+                "weight_policy":"normal_prior_close_weight_drift",
+            }
+        return {
+            "trading_status":"suspended",
+            "source_reference":event.source_reference,
+            "price_policy":"carry_forward_last_official_close",
+            "weight_policy":"preserve_prior_close_weight_for_zero_return",
+            "requires_previous_official_close":True,
+        }
 
     def ingest_event(self,event,*,change_reason="source ingestion"):
         return self.events.ingest(event,change_reason=change_reason)
