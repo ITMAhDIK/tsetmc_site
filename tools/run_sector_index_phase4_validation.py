@@ -591,7 +591,7 @@ def build_reports(
     market_benchmark_comparisons = _compare_official_market_indices(industry_data)
     cap_compared_groups = sum(row.get("cap_weight_status") == "compared" for row in benchmark_comparisons)
     equal_compared_groups = sum(row.get("equal_weight_status") == "compared" for row in benchmark_comparisons)
-    market_compared_indices = sum(
+    market_compared_candidates = sum(
         row.get("comparison_status") == "diagnostic_compared_fixed_current_membership"
         for row in market_benchmark_comparisons
     )
@@ -604,7 +604,7 @@ def build_reports(
     )
     benchmark_status = (
         "diagnostic_comparison_available"
-        if cap_compared_groups or equal_compared_groups or market_compared_indices
+        if cap_compared_groups or equal_compared_groups or market_compared_candidates
         else "reference_data_collected_not_compared"
         if official_reference_observations
         else "not_compared"
@@ -642,7 +642,7 @@ def build_reports(
                 row.get("comparison_status") != "insufficient_data"
                 for row in benchmark_comparisons
             ),
-            "market_indices_with_diagnostic_comparison": market_compared_indices,
+            "market_index_candidates_with_diagnostic_comparison": market_compared_candidates,
         },
         "industry_index_comparisons": benchmark_comparisons,
         "market_index_comparisons": market_benchmark_comparisons,
@@ -762,7 +762,7 @@ def build_reports(
         "- Phase 4 implementation gate: **BLOCKED** pending official index weighting and divisor methodology alignment",
         "- Industry classification: **official cSecVal/lSecVal** fetched from TSETMC; cgrValCot retained separately as market-group metadata",
         "- Source data: **all instrument workbooks in the pinned test-data repository** (not the full exchange universe)",
-        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} industry equal-weight, {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} industry cap-weight and {benchmark['comparison_counts']['market_indices_with_diagnostic_comparison']} market-index diagnostics computed)",
+        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} industry equal-weight, {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} industry cap-weight and {benchmark['comparison_counts']['market_index_candidates_with_diagnostic_comparison']} market-index weighting candidates computed)",
         "- Price-series status: **incomplete** for all groups (the repository is a test sample, not the full exchange universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
         "- Suspension-state status: **synthetic engine policy tested; historical source coverage incomplete** (verified suspension provenance is required for carry-forward observations)",
