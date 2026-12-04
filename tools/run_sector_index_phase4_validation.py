@@ -660,10 +660,9 @@ def build_reports(
                     item.get("methodology_alignment", {}).get("status") == "aligned"
                     for item in market_benchmark_comparisons
                 ) and all(
-                    item.get(f"{weight}_methodology_alignment", {}).get("status") == "aligned"
+                    item.get("equal_methodology_alignment", {}).get("status") == "aligned"
+                    and item.get("cap_methodology_alignment", {}).get("status") == "aligned"
                     for item in benchmark_comparisons
-                    for weight in ("equal", "cap")
-                    if item.get(f"{weight}_methodology_alignment") is not None
                 )
                 else "blocked"
             ),
