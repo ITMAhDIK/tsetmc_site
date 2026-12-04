@@ -57,7 +57,12 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     first_active = set(constituents_on_date(members, dates[0], definition.group_code)) if members else {
         s for s, row in first_rows.items() if row.eligible
     }
-    first_active &= {s for s, row in first_rows.items() if row.eligible and not row.stale}
+    missing_first = sorted(first_active - set(first_rows))
+    if missing_first:
+        raise IndexCalculationError(f"missing base-date constituent observations: {missing_first}")
+    ineligible_first = sorted(s for s in first_active if not first_rows[s].eligible or first_rows[s].stale)
+    if ineligible_first:
+        raise IndexCalculationError(f"base-date constituents are ineligible or stale: {ineligible_first}")
     points = [IndexPoint(dates[0], values, None, None, len(first_active), {"base": True})]
     previous_rows = first_rows
     previous_active = first_active
@@ -69,12 +74,14 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
         active = set(constituents_on_date(members, date, definition.group_code)) if members else {
             s for s, row in current_rows.items() if row.eligible
         }
-        active &= {s for s, row in current_rows.items() if row.eligible}
         continuing = active & previous_active
         entrants = active - previous_active
-        missing = sorted(s for s in continuing if s not in current_rows)
+        missing = sorted(s for s in active if s not in current_rows)
         if missing:
             raise IndexCalculationError(f"missing active constituent observations on {date}: {missing}")
+        ineligible = sorted(s for s in active if not current_rows[s].eligible)
+        if ineligible:
+            raise IndexCalculationError(f"active constituents marked ineligible on {date}: {ineligible}")
         stale = sorted(s for s in continuing if previous_rows[s].stale or current_rows[s].stale)
         if stale:
             raise IndexCalculationError(f"stale prices require an explicit policy: {stale}")
