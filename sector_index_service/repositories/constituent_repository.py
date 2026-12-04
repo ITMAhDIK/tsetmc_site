@@ -161,6 +161,8 @@ class ConstituentRepository:
         return {r["ins_code"]: r["weight"] for r in rows}
 
     def append_event(self, event: IndexEvent) -> int:
+        if event.event_type == "cash_dividend" and "total_return" not in event.index_id:
+            raise ValueError("cash_dividend events must be attached to a total_return index")
         with self.connection:
             cur = self.connection.execute("""
                 INSERT INTO sector_index_events
