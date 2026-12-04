@@ -25,10 +25,9 @@ class IndexRepository:
         CREATE INDEX IF NOT EXISTS idx_sector_index_points_date ON sector_index_points(date);
         """)
 
-    def save_series(self, series: IndexSeries) -> None:
+    def _write_series(self, series: IndexSeries) -> None:
         d = series.definition
-        with self.connection:
-            self.connection.execute("""INSERT INTO sector_index_definitions
+        self.connection.execute("""INSERT INTO sector_index_definitions
             (code, group_code, weighting, return_method, base_value, rebalance_frequency, shares_basis, currency)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(code) DO UPDATE SET group_code=excluded.group_code, weighting=excluded.weighting,
@@ -37,7 +36,7 @@ class IndexRepository:
             currency=excluded.currency, updated_at=CURRENT_TIMESTAMP""",
             (d.code, d.group_code, d.weighting.value, d.return_method.value, d.base_value,
              d.rebalance_frequency, d.shares_basis, d.currency))
-            self.connection.executemany("""INSERT INTO sector_index_points
+        self.connection.executemany("""INSERT INTO sector_index_points
             (index_code, date, value, daily_return, divisor, constituent_count, metadata_json)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(index_code, date) DO UPDATE SET value=excluded.value,
@@ -46,10 +45,15 @@ class IndexRepository:
             [(d.code, p.date, p.value, p.daily_return, p.divisor, p.constituent_count,
               json.dumps(dict(p.metadata), ensure_ascii=False, sort_keys=True)) for p in series.points])
 
+    def save_series(self, series: IndexSeries) -> None:
+        with self.connection:
+            self._write_series(series)
+
     def replace_series(self, series: IndexSeries) -> None:
-        """Replace a complete backfill result, removing dates absent from its output."""
-        self.connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (series.definition.code,))
-        self.save_series(series)
+        """Atomically replace a complete backfill result."""
+        with self.connection:
+            self.connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (series.definition.code,))
+            self._write_series(series)
 
     def load_series(self, code: str) -> IndexSeries | None:
         row = self.connection.execute("SELECT * FROM sector_index_definitions WHERE code=?", (code,)).fetchone()
