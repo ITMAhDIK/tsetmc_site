@@ -126,6 +126,14 @@ jobs:
           SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected_industry_classification.json
           SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_real_data.sqlite
         run: python -m pytest -q tests/sector_index_service/test_real_testdata.py -k all_eligible_selected_workbooks_through_phase1_phase2_phase3
+      - name: Build multi-constituent sector indices from all official 30-day member feeds
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
+          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/tsetmc_industry_classification.json
+          SECTOR_INDEX_OFFICIAL_CLASSIFICATION_PATH: output/tsetmc_industry_classification.json
+          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_real_data.sqlite
+        run: python -m pytest -q tests/sector_index_service/test_real_testdata.py -k all_official_industry_membership_groups_through_phase1_phase2_phase3
       - name: Benchmark the real-data API
         env:
           PYTHONPATH: .
