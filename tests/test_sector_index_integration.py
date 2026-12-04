@@ -182,7 +182,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn = sqlite3.connect(self.db_path)
         conn.execute("UPDATE equity_universe SET cSecVal='20', lSecVal='Group 20' WHERE ins_code='A'")
         conn.executescript("""
-            CREATE TABLE sector_index_constituent_history (
+            CREATE TABLE sector_index_constituents (
                 index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
                 valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
                 adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
@@ -190,7 +190,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(index_id, ins_code, valid_from)
             );
-            INSERT INTO sector_index_constituent_history
+            INSERT INTO sector_index_constituents
                 (index_id, ins_code, group_code, valid_from, valid_to, initial_weight, adjustment_factor)
             VALUES
                 ('sector:10','A','10','2026-01-01','2026-01-02',0.5,1.0),
@@ -210,7 +210,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
     def test_phase2_history_does_not_fall_back_to_current_group_when_group_has_no_history(self):
         conn = sqlite3.connect(self.db_path)
         conn.executescript("""
-            CREATE TABLE sector_index_constituent_history (
+            CREATE TABLE sector_index_constituents (
                 index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
                 valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
                 adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
@@ -218,7 +218,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(index_id, ins_code, valid_from)
             );
-            INSERT INTO sector_index_constituent_history
+            INSERT INTO sector_index_constituents
                 (index_id, ins_code, group_code, valid_from, valid_to)
             VALUES ('sector:10','A','10','2026-01-01',NULL);
         """)
