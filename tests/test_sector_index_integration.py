@@ -209,6 +209,12 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertEqual(members["A"].effective_to, "2026-01-02")
         self.assertEqual(members["A"].effective_from, "2026-01-01")
         self.assertEqual(len(inputs.observations), 6)
+        calculated = calculate_loaded_indices(inputs)
+        for series in calculated.values():
+            exit_point = next(point for point in series.points if point.date == "2026-01-03")
+            self.assertEqual(exit_point.constituent_count, 1)
+            self.assertEqual(exit_point.metadata["removed"], ["A"])
+            self.assertEqual(set(exit_point.metadata["weights"]), {"B"})
 
     def test_phase2_history_does_not_fall_back_to_current_group_when_group_has_no_history(self):
         conn = sqlite3.connect(self.db_path)
@@ -260,6 +266,16 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertEqual(dividends[0].cash_per_share, 3.0)
         self.assertTrue(inputs.total_return_ready)
 
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE trading_days SET p_closing=50 WHERE ins_code='A' AND date='2026-01-02'")
+        conn.execute("UPDATE company_daily SET total_company_shares=200 WHERE ins_code='A' AND date='2026-01-02'")
+        conn.commit()
+        conn.close()
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        calculated = calculate_loaded_indices(inputs)
+        self.assertAlmostEqual(calculated["sector_cap_price"].points[1].value, 950.0)
+        self.assertAlmostEqual(calculated["sector_cap_total_return"].points[1].value, 980.0)
+
     def test_phase2_suspension_marks_observation_stale_until_resumption(self):
         from sector_index_service.models.constituent_history import IndexEvent
         from sector_index_service.repositories.constituent_repository import ConstituentRepository
@@ -276,7 +292,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertFalse(states["2026-01-01"])
         self.assertTrue(states["2026-01-02"])
         self.assertFalse(states["2026-01-03"])
-
+        with self.assertRaisesRegex(ValueError, "stale prices"):
+            calculate_loaded_indices(inputs)
 
 
     def test_phase0_phase1_phase2_pipeline_persists_all_four_series_and_daily_weights_atomically(self):
