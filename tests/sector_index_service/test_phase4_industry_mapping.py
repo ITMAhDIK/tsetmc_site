@@ -22,7 +22,12 @@ def test_identity_mapping_uses_csecval_not_cgrvalcot(monkeypatch):
             "kAjCapValCpsIdx": "36",
         }
     }
-    monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
+    def fake_fetch(url, *args, **kwargs):
+        if "/Instrument/GetInstrumentInfo/" in url:
+            return {"instrumentInfo": {"zTitad": 123456789, "kAjCapValCpsIdx": "36"}}
+        return payload
+
+    monkeypatch.setattr(source, "fetch_json", fake_fetch)
     code, record = source.fetch_identity(
         "35425587644337450",
         {"ins_code": "35425587644337450", "market_group_code": "N1"},
