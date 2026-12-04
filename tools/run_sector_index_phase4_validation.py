@@ -151,15 +151,6 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
                     if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
                     else "current_total_shares_from_indexCompany"
                 )
-            elif set(unique_codes).issubset(shares):
-                cap_result = calculate_member_price_index(
-                    member_history, unique_codes, shares_outstanding=shares
-                )
-                cap_basis = (
-                    "current_total_shares_from_instrument_identity"
-                    if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
-                    else "current_total_shares_from_indexCompany"
-                )
             else:
                 cap_result = None
                 cap_basis = "unavailable"
@@ -189,7 +180,7 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
         if not row["reason"]:
             row["reason"] = (
                 "Diagnostic comparison uses the current official member snapshot and 30-day member history; "
-                "historical membership and official weighting/divisor methodology still require confirmation"
+                "effective-dated membership, issued-share history, corporate-action treatment and official divisor methodology still require confirmation"
             )
         comparisons.append(row)
     return comparisons
