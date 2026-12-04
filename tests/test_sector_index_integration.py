@@ -1,0 +1,118 @@
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.sector_index_phase0_audit import audit_database
+from sector_index_service.adapters.sqlite_adapter import DataAdapterError, load_group_inputs
+from sector_index_service.api import calculate_sector_indices
+from sector_index_service.repositories.index_repository import IndexRepository
+
+
+class Phase0Phase1IntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.db_path = self.root / "source.sqlite"
+        self.reference_path = self.root / "instrument_sectors.json"
+        self.output_path = self.root / "out"
+        with self.reference_path.open("w", encoding="utf-8") as handle:
+            json.dump({"instruments": {
+                "A": {"ins_code": "A", "symbol": "AAA", "cSecVal": "10", "lSecVal": "Group 10"},
+                "B": {"ins_code": "B", "symbol": "BBB", "cSecVal": "10", "lSecVal": "Group 10"},
+            }}, handle)
+        conn = sqlite3.connect(self.db_path)
+        conn.executescript("""
+            CREATE TABLE companies (ins_code TEXT PRIMARY KEY, symbol TEXT, total_shares_current INTEGER);
+            CREATE TABLE equity_universe (ins_code TEXT PRIMARY KEY, market TEXT, cSecVal TEXT, lSecVal TEXT);
+            CREATE TABLE trading_days (ins_code TEXT, date TEXT, p_closing REAL);
+            CREATE TABLE company_daily (ins_code TEXT, date TEXT, total_company_shares INTEGER);
+            CREATE TABLE corporate_actions (
+                ins_code TEXT, effective_date TEXT, action_type TEXT,
+                old_total_shares INTEGER, new_total_shares INTEGER,
+                cash_per_share REAL, verification_status TEXT
+            );
+            INSERT INTO companies VALUES ('A','AAA',1000),('B','BBB',2000);
+            INSERT INTO equity_universe VALUES ('A','TSE','10','Group 10'),('B','IFB','10','Group 10');
+            INSERT INTO trading_days VALUES
+                ('A','2026-01-01',100),('B','2026-01-01',200),
+                ('A','2026-01-02',110),('B','2026-01-02',180),
+                ('A','2026-01-03',120),('B','2026-01-03',180);
+            INSERT INTO company_daily VALUES
+                ('A','2025-12-31',100),('B','2025-12-31',50),
+                ('A','2026-01-02',200),('B','2026-01-01',50);
+            INSERT INTO corporate_actions VALUES
+                ('A','2026-01-03','cash_dividend',200,200,5,'verified');
+        """)
+        conn.commit()
+        conn.close()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_phase0_audit_output_flows_into_phase1_and_persists_four_indices(self):
+        audit = audit_database(str(self.db_path), str(self.reference_path))
+        self.assertEqual(audit["summary"]["database_universe_instruments"], 2)
+        self.assertEqual(audit["summary"]["group_count"], 1)
+        self.assertEqual(audit["summary"]["unclassified_instruments"], 0)
+
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        self.assertEqual(len(inputs.constituents), 2)
+        self.assertEqual(len(inputs.observations), 6)
+        self.assertEqual(len(inputs.actions), 1)
+        self.assertEqual(inputs.actions[0].verified, True)
+        self.assertIn("current sector snapshot", inputs.warnings[0])
+
+        series = calculate_sector_indices("10", inputs.observations, inputs.constituents, inputs.actions)
+        self.assertEqual(set(series), {
+            "sector_cap_price", "sector_equal_price",
+            "sector_cap_total_return", "sector_equal_total_return",
+        })
+        self.assertEqual({code: len(value.points) for code, value in series.items()},
+                         {code: 3 for code in series})
+
+        db = sqlite3.connect(":memory:")
+        repository = IndexRepository(db)
+        repository.initialize()
+        for item in series.values():
+            repository.save_series(item)
+        for code, item in series.items():
+            self.assertEqual(repository.load_series(code), item)
+
+    def test_share_count_is_asof_and_not_future_looked_up(self):
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        a_first = next(x for x in inputs.observations if x.instrument_id == "A" and x.date == "2026-01-01")
+        a_second = next(x for x in inputs.observations if x.instrument_id == "A" and x.date == "2026-01-02")
+        self.assertEqual(a_first.shares, 100)
+        self.assertEqual(a_second.shares, 200)
+
+    def test_duplicate_prices_fail_instead_of_double_counting(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO trading_days VALUES ('A','2026-01-01',101)")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(DataAdapterError, "duplicate price"):
+            load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+
+    def test_missing_historical_shares_fail_closed(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("DELETE FROM company_daily WHERE ins_code='B'")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(DataAdapterError, "no point-in-time share count"):
+            load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+
+    def test_unverified_corporate_action_is_rejected_by_phase1(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE corporate_actions SET verification_status='pending'")
+        conn.commit()
+        conn.close()
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            calculate_sector_indices("10", inputs.observations, inputs.constituents, inputs.actions)
+
+
+if __name__ == "__main__":
+    unittest.main()
