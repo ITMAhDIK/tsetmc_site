@@ -1,9 +1,9 @@
 # Phase 2 — Effective-Dated Constituents and Corporate Events
 
 **Branch:** `own_index`  
-**Status:** Implemented for the tested SQLite contract; CI passes (48 tests). Production data acceptance remains deferred.
+**Status:** Implemented for the tested SQLite contract; CI passes (53 tests). Production data acceptance remains deferred.
 
-**Latest CI:** [run 47420756644](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420756644) — 5 Phase 0 + 16 Phase 1 + 14 integration + 13 Phase 2 tests passed.  
+**Latest CI:** [run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420756644) — 5 Phase 0 + 17 Phase 1 + 18 end-to-end integration + 13 Phase 2 tests passed.  
 **Scope:** Sector indices only. This phase is independent of Investor Network.
 
 ## Data model
@@ -27,7 +27,7 @@ Membership intervals are scoped to an index namespace and instrument. Overlappin
 
 ### `sector_index_constituent_weights`
 
-Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes applied weights and closing weights in each index point; `record_series_weights()` persists closing snapshots under `sector:{group_code}:{series_code}`, including entrants on their admission date. Closing weights are the reported daily constituent weights; applied weights are retained separately for audit.
+Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes applied weights, closing weights, and the active constituent set in each index point; `record_series_weights()` persists closing snapshots under `sector:{group_code}:{series_code}`, including entrants on their admission date. Closing weights are the reported daily constituent weights; applied weights are retained separately for audit.
 
 ### `sector_index_events`
 
@@ -46,11 +46,11 @@ Cash-dividend events must be assigned to an index ID containing `total_return`. 
 
 The SQLite adapter prefers `sector_index_constituents` when it contains historical records for the requested group/window. It selects instruments from those effective-dated intervals rather than from today's `cSecVal` snapshot. If the history table contains records but none for the requested group/window, it fails closed instead of falling back to current classification. If the table has no records yet, Phase 1's explicit current-snapshot fallback remains available and is labelled in `membership_basis`.
 
-The Phase 2 event adapter reads events scoped to `sector:{group_code}%`, maps supported corporate events into Phase 1 action objects, and applies suspension/resumption status to observations. Unverified corporate actions remain rejected by the Phase 1 engine.
+The Phase 2 event adapter reads events scoped to `sector:{group_code}%`, maps supported corporate events into Phase 1 action objects, and applies suspension/resumption status to observations. Unverified corporate actions remain rejected by the Phase 1 engine. Separate dividend sources are reconciled by instrument and effective date: matching rows are deduplicated, while corporate-action dividend rows absent from a partial separate source are retained.
 
 ## Tests and acceptance boundary
 
-Phase 2 tests cover:
+The Phase 0/1/2 integration workflow now tests the complete audit → SQLite adapter → four-series engine → index and weight persistence path. `run_loaded_calculation()` persists all four series and all daily weight snapshots in one explicit SQLite transaction; a forced weight-write failure is tested in autocommit mode and rolls back every index and weight write.\n\nPhase 2 tests cover:
 - Membership as-of queries, index isolation, interval overlap rejection and interval closure.
 - Per-date weight validation, sum-to-one and active-member matching.
 - Daily calculated weight persistence for all four series.
@@ -68,7 +68,7 @@ A passing CI run proves the synthetic SQLite contract and controlled scenarios o
 3. Corporate-action and suspension events require a source reference. Share-changing events additionally require verified metadata, old/new share counts, and an adjustment factor equal to new_shares / old_shares; cash dividends require a verified positive cash_per_share and a total-return index ID. This code does not independently retrieve or verify Codal announcements.
 4. The Phase 1 divisor methodology for IPOs, complete basket turnover, rights issues and complex capital actions still requires separate methodology approval and tests. Phase 2 records the event and factor but does not claim that every corporate-action valuation rule is solved.
 5. Suspension handling is fail-closed. A configurable stale-price carry-forward / removal policy remains open.
-6. Daily weights can be persisted from calculated series through `record_series_weights()`; the production scheduler still needs to call this method alongside index-series persistence.
+6. The tested orchestration entry point is `run_loaded_calculation()`. The production scheduler must call this entry point (or the equivalent atomic bundle path) rather than independently saving series and weights.
 7. No final full-dataset or live-database validation was run, per the project sequencing decision.
 
 **Do not mark Phase 2 production-accepted until the real historical membership and corporate-event sources are reconciled and independently audited.**
