@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import sys
 import tempfile
@@ -233,69 +234,186 @@ def main():
             group_report["phase2_synthetic_dividend_fixture"] = synthetic_dividend
             group_report["phase2_warnings"] = list(phase2_warnings)
 
-            # Phase 1 full-history engine.
-            phase1_series = build_four_indices(
-                group_code, phase2_observations, persisted_members, phase2_actions
-            )
-            group_report["phase1_full_engine"] = "passed"
-            group_report["phase1_series_points"] = {k: len(v.points) for k, v in phase1_series.items()}
+            # Phase 1 full-history engine. Missing daily price rows are source-coverage
+            # gaps, not permission to synthesize stale prices or drop active members.
+            phase1_series = None
+            phase1_error = None
+            try:
+                phase1_series = build_four_indices(
+                    group_code, phase2_observations, persisted_members, phase2_actions
+                )
+                group_report["phase1_full_engine"] = "passed"
+                group_report["phase1_series_points"] = {k: len(v.points) for k, v in phase1_series.items()}
+            except Exception as exc:
+                if "missing active constituent observations" not in str(exc):
+                    raise
+                phase1_error = exc
+                group_report["phase1_full_engine"] = "blocked_incomplete_daily_price_coverage"
+                group_report["phase1_data_gap"] = str(exc)
 
-            # Phase 3 resumable engine, with test-only readiness flags because the real
-            # historical membership and complete dividend source are not certified.
-            phase3_series = run_historical_backfill(
-                [group_code],
-                lambda _group: phase2_observations,
-                lambda _group: persisted_members,
-                lambda _group: phase2_actions,
-                index_repo,
-                constituent_repository=constituent_repo,
-                checkpoint_repository=checkpoint_repo,
-                historical_membership_ready=True,
-                total_return_ready=True,
-                algorithm_version="phase123-real-47-subset-test-v1",
-            )[group_code]
-            group_report["phase3_checkpointed_backfill"] = "passed"
-            comparison_issues = []
-            for code in phase1_series:
-                comparison_issues.extend(compare_series(phase1_series[code], phase3_series[code], group_code, code))
-            if comparison_issues:
-                report["integration_errors"].extend(comparison_issues)
-            else:
-                group_report["four_series_compared"] = True
+            # Phase 3 is always run, even when Phase 1 detects a data gap. It must
+            # checkpoint the valid prefix, log the exact failing date/symbols, and
+            # refuse to persist any partial point for the failing session.
+            phase3_series = None
+            phase3_error = None
+            try:
+                phase3_series = run_historical_backfill(
+                    [group_code],
+                    lambda _group: phase2_observations,
+                    lambda _group: persisted_members,
+                    lambda _group: phase2_actions,
+                    index_repo,
+                    constituent_repository=constituent_repo,
+                    checkpoint_repository=checkpoint_repo,
+                    historical_membership_ready=True,
+                    total_return_ready=True,
+                    algorithm_version="phase123-real-47-subset-test-v1",
+                )[group_code]
+                group_report["phase3_checkpointed_backfill"] = "passed"
+            except Exception as exc:
+                if not phase1_error or type(exc) is not type(phase1_error) or str(exc) != str(phase1_error):
+                    raise
+                phase3_error = exc
+                match = re.search(r"on (\\d{4}-\\d{2}-\\d{2}):", str(exc))
+                if not match:
+                    raise RuntimeError(f"group {group_code}: Phase 3 error has no parseable date") from exc
+                error_date = match.group(1)
+                error_rows = checkpoint_repo.errors(group_code)
+                if not any(
+                    row["error_date"] == error_date
+                    and row["error_code"] == type(exc).__name__
+                    and row["message"] == str(exc)
+                    for row in error_rows
+                ):
+                    raise RuntimeError(f"group {group_code}: Phase 3 did not persist its data-gap error") from exc
 
-            first_counts = {
-                code: connection.execute(
-                    "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
-                    (f"sector:{group_code}:{code}",),
-                ).fetchone()[0]
-                for code in phase3_series
-            }
-            second = run_historical_backfill(
-                [group_code],
-                lambda _group: phase2_observations,
-                lambda _group: persisted_members,
-                lambda _group: phase2_actions,
-                index_repo,
-                constituent_repository=constituent_repo,
-                checkpoint_repository=checkpoint_repo,
-                historical_membership_ready=True,
-                total_return_ready=True,
-                algorithm_version="phase123-real-47-subset-test-v1",
-            )[group_code]
-            second_counts = {
-                code: connection.execute(
-                    "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
-                    (f"sector:{group_code}:{code}",),
-                ).fetchone()[0]
-                for code in second
-            }
-            group_report["idempotent_rerun"] = first_counts == second_counts and all(
-                len(second[code].points) == first_counts[code] for code in second
-            )
-            if not group_report["idempotent_rerun"]:
+                checkpoints_before = {
+                    code: checkpoint_repo.latest(group_code, code)
+                    for code in (
+                        "sector_cap_price", "sector_equal_price",
+                        "sector_cap_total_return", "sector_equal_total_return",
+                    )
+                }
+                point_counts_before = {
+                    code: connection.execute(
+                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=? AND date=?",
+                        (f"sector:{group_code}:{code}", error_date),
+                    ).fetchone()[0]
+                    for code in checkpoints_before
+                }
+                if any(point_counts_before.values()):
+                    raise RuntimeError(f"group {group_code}: failed date {error_date} has persisted partial index points")
+                if any(
+                    item is not None and item["checkpoint_date"] >= error_date
+                    for item in checkpoints_before.values()
+                ):
+                    raise RuntimeError(f"group {group_code}: checkpoint advanced through failed date {error_date}")
+
+                group_report["phase3_checkpointed_backfill"] = "blocked_fail_closed_on_same_data_gap"
+                group_report["phase3_error_logged"] = True
+                group_report["phase3_error_date"] = error_date
+                group_report["phase3_checkpoint_dates_before_gap"] = {
+                    code: item["checkpoint_date"] if item else None
+                    for code, item in checkpoints_before.items()
+                }
+                group_report["phase3_points_on_failed_date"] = point_counts_before
+
+                # Resume once from the saved checkpoint. It must hit the same source
+                # gap without duplicating any already committed daily prefix.
+                try:
+                    run_historical_backfill(
+                        [group_code],
+                        lambda _group: phase2_observations,
+                        lambda _group: persisted_members,
+                        lambda _group: phase2_actions,
+                        index_repo,
+                        constituent_repository=constituent_repo,
+                        checkpoint_repository=checkpoint_repo,
+                        historical_membership_ready=True,
+                        total_return_ready=True,
+                        algorithm_version="phase123-real-47-subset-test-v1",
+                    )
+                    raise RuntimeError(f"group {group_code}: resumed backfill unexpectedly passed the known data gap")
+                except Exception as retry_exc:
+                    if type(retry_exc) is not type(phase3_error) or str(retry_exc) != str(phase3_error):
+                        raise RuntimeError(f"group {group_code}: resume failed differently: {retry_exc}") from retry_exc
+                checkpoints_after = {
+                    code: checkpoint_repo.latest(group_code, code)
+                    for code in checkpoints_before
+                }
+                counts_after = {
+                    code: connection.execute(
+                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
+                        (f"sector:{group_code}:{code}",),
+                    ).fetchone()[0]
+                    for code in checkpoints_before
+                }
+                counts_before = {
+                    code: connection.execute(
+                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
+                        (f"sector:{group_code}:{code}",),
+                    ).fetchone()[0]
+                    for code in checkpoints_before
+                }
+                if any(
+                    (checkpoints_after[code] or {}).get("checkpoint_date")
+                    != (checkpoints_before[code] or {}).get("checkpoint_date")
+                    for code in checkpoints_before
+                ):
+                    raise RuntimeError(f"group {group_code}: resume changed the last valid checkpoint")
+                group_report["resume_after_gap_idempotent"] = True
+                group_report["phase3_points_before_gap"] = counts_before
+                group_report["phase3_points_after_resume"] = counts_after
+
+            if phase1_error is None and phase3_error is None:
+                comparison_issues = []
+                for code in phase1_series:
+                    comparison_issues.extend(compare_series(phase1_series[code], phase3_series[code], group_code, code))
+                if comparison_issues:
+                    report["integration_errors"].extend(comparison_issues)
+                else:
+                    group_report["four_series_compared"] = True
+
+                first_counts = {
+                    code: connection.execute(
+                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
+                        (f"sector:{group_code}:{code}",),
+                    ).fetchone()[0]
+                    for code in phase3_series
+                }
+                second = run_historical_backfill(
+                    [group_code],
+                    lambda _group: phase2_observations,
+                    lambda _group: persisted_members,
+                    lambda _group: phase2_actions,
+                    index_repo,
+                    constituent_repository=constituent_repo,
+                    checkpoint_repository=checkpoint_repo,
+                    historical_membership_ready=True,
+                    total_return_ready=True,
+                    algorithm_version="phase123-real-47-subset-test-v1",
+                )[group_code]
+                second_counts = {
+                    code: connection.execute(
+                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
+                        (f"sector:{group_code}:{code}",),
+                    ).fetchone()[0]
+                    for code in second
+                }
+                group_report["idempotent_rerun"] = first_counts == second_counts and all(
+                    len(second[code].points) == first_counts[code] for code in second
+                )
+                if not group_report["idempotent_rerun"]:
+                    report["integration_errors"].append({
+                        "group": group_code, "issue": "rerun_created_duplicate_or_missing_points",
+                        "first_counts": first_counts, "second_counts": second_counts,
+                    })
+            elif phase1_error is None or phase3_error is None:
                 report["integration_errors"].append({
-                    "group": group_code, "issue": "rerun_created_duplicate_or_missing_points",
-                    "first_counts": first_counts, "second_counts": second_counts,
+                    "group": group_code,
+                    "issue": "phase1_phase3_data_gap_behavior_mismatch",
+                    "phase1_error": str(phase1_error) if phase1_error else None,
+                    "phase3_error": str(phase3_error) if phase3_error else None,
                 })
         except Exception as exc:
             group_report["error"] = f"{type(exc).__name__}: {exc}"
