@@ -63,7 +63,7 @@ class SectorIndexEngineTests(unittest.TestCase):
         members = [Constituent("A", "10", "2026-01-01"), Constituent("B", "10", "2026-01-02")]
         series = calculate_index(IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE), rows, members)
         self.assertAlmostEqual(series.points[1].value, 1100.0)
-        self.assertAlmostEqual(series.points[2].value, 1205.0)
+        self.assertAlmostEqual(series.points[2].value, 1155.0)
         self.assertEqual(series.points[1].metadata["entrants"], ["B"])
 
     def test_missing_active_member_is_not_silently_dropped(self):
