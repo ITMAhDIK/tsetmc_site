@@ -96,7 +96,11 @@ def test_suspended_member_carry_forward_close_preserves_prior_weights():
     observations = [
         PriceObservation("2026-01-01", "A", 100, 9, "G1"),
         PriceObservation("2026-01-01", "B", 100, 1, "G1"),
-        PriceObservation("2026-01-02", "A", 100, 9, "G1"),
+        PriceObservation(
+            "2026-01-02", "A", 100, 9, "G1",
+            trading_status="suspended",
+            trading_status_source_ref="synthetic://official-suspension",
+        ),
         PriceObservation("2026-01-02", "B", 110, 1, "G1"),
     ]
     constituents = [
