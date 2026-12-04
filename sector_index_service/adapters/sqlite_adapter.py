@@ -235,6 +235,9 @@ def load_group_inputs(
         price_query += f' ORDER BY "{price_date}", "{price_id}"'
         prices = list(conn.execute(price_query, params))
         selected_prices = [r for r in prices if str(r["instrument_id"]).strip() in selected_ids]
+        if historical_memberships is not None:
+            first_membership_date = min(item.effective_from for item in historical_memberships)
+            selected_prices = [r for r in selected_prices if str(r["date"]) >= first_membership_date]
         observed_ids = {str(r["instrument_id"]).strip() for r in selected_prices}
         if not selected_prices:
             raise DataAdapterError(f"no price observations found for group {group_code}")
