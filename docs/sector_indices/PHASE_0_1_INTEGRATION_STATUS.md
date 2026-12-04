@@ -1,7 +1,7 @@
-# Phase 0 → Phase 1 Integration Report
+# Phase 0 → Phase 1 → Phase 2 Integration Report
 
 **Branch:** `own_index`  
-**Latest integration workflow:** [47415915326](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47415915326)  
+**Latest integration workflow:** [47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616)  
 **Result:** **PASS for the tested source contract and scenarios.**
 
 ## What the integration test does
@@ -12,7 +12,7 @@
 4. Passes that audit report into the Phase 1 SQLite adapter.
 5. Loads point-in-time prices, total shares, current sector membership, and verified corporate actions.
 6. Calculates all four independent index series.
-7. Persists and reloads all four series through the Phase 1 SQLite repository.
+7. Persists and reloads all four series through the Phase 1 SQLite repository.\n8. Uses effective-dated Phase 2 membership in preference to the current group snapshot, and verifies a group exit changes the active basket and reported weights on the correct date.\n9. Loads Phase 2 corporate events into the Phase 1 calculation engine and verifies capital-action and cash-dividend effects in the appropriate return series.\n10. Applies suspension/resumption events and verifies that the fail-closed stale-price policy blocks calculation during a halt.\n11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.
 
 ## Problems found and fixed
 
@@ -24,8 +24,8 @@
 - Unverified corporate actions are rejected by the engine.
 - Unknown corporate-action labels block the guarded four-series calculation instead of being silently ignored.
 - An incomplete cash-dividend source blocks four-series publication, preventing a price-only series from being mislabeled as total return.
-- Separate verified `dividends` and `cash_dividends` tables are supported; a separate dividend source takes precedence over cash-dividend rows duplicated in `corporate_actions`.
-- Daily calculation previously recalculated a short input window from 1000. It now requires complete history from the common base date and atomically replaces the stored series.
+- Separate verified `dividends` and `cash_dividends` tables are supported; matching rows are deduplicated by instrument/date, while unmatched corporate-action dividends are retained if the separate source is partial. A Phase 2 event alone no longer upgrades an incomplete dividend source to ready.
+- Daily calculation previously recalculated a short input window from 1000. It now requires complete non-empty history from the common base date. The new loaded-input pipeline atomically replaces all four series and all daily weight snapshots in one transaction.
 - Backfill replacement is atomic: a failed insert rolls back the deletion of the previous series.
 - SQLite read connections changed from immutable mode to ordinary read-only mode to avoid ignoring committed WAL contents.
 
@@ -34,11 +34,11 @@
 | Test suite | Result |
 |---|---:|
 | Phase 0 synthetic SQLite audit | 5 passed |
-| Phase 1 engine and repositories | 16 passed |
-| Phase 0 → Phase 1 integration | 10 passed |
+| Phase 1 engine and repositories | 17 passed |
+| Phase 0 → Phase 2 end-to-end integration | 18 passed |\n| Phase 2 membership and event tests | 13 passed |
 | Selected real workbook sample | 48 files schema-validated |
 
-Integration cases include as-of share counts, reference-only exclusion, missing prices, duplicate prices, missing shares, verified and unverified actions, incomplete and separate dividend sources, unmapped action types, four-series calculation, and SQLite persistence.
+Integration cases include as-of share counts, reference-only exclusion, missing prices, duplicate prices, missing shares, verified and unverified actions, incomplete and separate dividend sources, partial dividend-source reconciliation, unmapped action types, effective-dated membership, group exit, event-driven return effects, suspension fail-closed behavior, four-series calculation, atomic index/weight persistence, and rollback under autocommit.
 
 ## Remaining boundaries
 
