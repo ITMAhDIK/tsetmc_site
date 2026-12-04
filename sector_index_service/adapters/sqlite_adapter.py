@@ -326,6 +326,20 @@ def load_group_inputs(
             if all((dividend_id, dividend_date, dividend_cash, dividend_verify)):
                 dividend_source = (candidate, dividend_id, dividend_date, dividend_cash, dividend_verify)
                 break
+        separate_dividend_rows = []
+        separate_dividend_keys: set[tuple[str, str]] = set()
+        if dividend_source:
+            table_name, dividend_id, dividend_date, dividend_cash, dividend_verify = dividend_source
+            table_q = '"' + table_name.replace('"', '""') + '"'
+            for row in conn.execute(f'SELECT * FROM {table_q} ORDER BY "{dividend_date}"'):
+                instrument_id = str(row[dividend_id] or "").strip()
+                if instrument_id not in selected_ids:
+                    continue
+                key = (instrument_id, str(row[dividend_date]))
+                if key in separate_dividend_keys:
+                    raise DataAdapterError(f"duplicate dividend source row for {instrument_id}/{key[1]}")
+                separate_dividend_keys.add(key)
+                separate_dividend_rows.append(row)
         if "corporate_actions" in tables:
             cols = _columns(conn, "corporate_actions")
             id_col = _choose(cols, ("ins_code", "instrument_id"))
@@ -381,11 +395,8 @@ def load_group_inputs(
         if dividend_source:
             table_name, dividend_id, dividend_date, dividend_cash, dividend_verify = dividend_source
             total_return_ready = True
-            table_q = '"' + table_name.replace('"', '""') + '"'
-            for row in conn.execute(f'SELECT * FROM {table_q} ORDER BY "{dividend_date}"'):
+            for row in separate_dividend_rows:
                 instrument_id = str(row[dividend_id] or "").strip()
-                if instrument_id not in selected_ids:
-                    continue
                 cash = _positive(row[dividend_cash], f"cash dividend for {instrument_id}")
                 actions.append(CorporateAction(
                     instrument_id=instrument_id,
@@ -402,10 +413,6 @@ def load_group_inputs(
         observations = list(observations_tuple)
         actions = list(actions_tuple)
         warnings.extend(phase2_warnings)
-        if any(action.source == "sector_index_events" and action.action_type == CorporateActionType.CASH_DIVIDEND
-               for action in actions):
-            total_return_ready = True
-            warnings.append("At least one Phase 2 verified cash-dividend event is available; complete historical coverage still requires source audit.")
         if unmapped_actions:
             warnings.append(f"{unmapped_actions} corporate-action rows have unrecognized types and were not mapped.")
         if not total_return_ready:
