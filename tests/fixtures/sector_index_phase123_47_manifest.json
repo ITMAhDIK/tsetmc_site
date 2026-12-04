@@ -1,0 +1,291 @@
+{
+  "dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
+  "dataset_commit": "679ecac29ecf182da00c64c2400ef84664947ab2",
+  "selection_rule": "47 smallest XLSX files among the 102 files added in commit 679ecac29ecf182da00c64c2400ef84664947ab2, sorted by Git blob size ascending",
+  "selected_count": 47,
+  "total_size_bytes": 651422876,
+  "files": [
+    {
+      "filename": "شسينا3_13742476235028993.xlsx",
+      "size_bytes": 12612531,
+      "blob_sha": "d76400443fbc607d25bdb21f9f297c7365b0d91e",
+      "ins_code": "13742476235028993"
+    },
+    {
+      "filename": "بترانس_46752599569017089.xlsx",
+      "size_bytes": 12660138,
+      "blob_sha": "2bc9c690836bd98620741b8d28891af8d634de7b",
+      "ins_code": "46752599569017089"
+    },
+    {
+      "filename": "تكشا_62258804563636993.xlsx",
+      "size_bytes": 12665711,
+      "blob_sha": "6a11bb837e3550606d20177f6c4259e612576d3b",
+      "ins_code": "62258804563636993"
+    },
+    {
+      "filename": "نيرو_39481233087768672.xlsx",
+      "size_bytes": 12676562,
+      "blob_sha": "6efc5ed42532aecbdd52dc47ae56a9fd7abb0f40",
+      "ins_code": "39481233087768672"
+    },
+    {
+      "filename": "لپيام_793710053482057.xlsx",
+      "size_bytes": 12718454,
+      "blob_sha": "ff0d85a29685a2635cb8785d1a112e4cbc091b56",
+      "ins_code": "793710053482057"
+    },
+    {
+      "filename": "وبوعلي3_67502717939791589.xlsx",
+      "size_bytes": 12766779,
+      "blob_sha": "e0aa68c1cf6ab4f4ab450d33bb6477038f48b809",
+      "ins_code": "67502717939791589"
+    },
+    {
+      "filename": "نوين_59866041653103343.xlsx",
+      "size_bytes": 12944482,
+      "blob_sha": "c7a8a44886b1cafd6c1658539c07314d51472b02",
+      "ins_code": "59866041653103343"
+    },
+    {
+      "filename": "كشرق3_38768716749527675.xlsx",
+      "size_bytes": 12975014,
+      "blob_sha": "c9404e62d535bf720676ac81d55a5f693a329c87",
+      "ins_code": "38768716749527675"
+    },
+    {
+      "filename": "ونيكي3_67426949147138411.xlsx",
+      "size_bytes": 13057385,
+      "blob_sha": "b83f56dc8e17f64678313ef727592c6032a89de0",
+      "ins_code": "67426949147138411"
+    },
+    {
+      "filename": "فرابورس_58741071099161284.xlsx",
+      "size_bytes": 13099812,
+      "blob_sha": "66f317012b3b50d5eceedf28b8dc9572492f7ae0",
+      "ins_code": "58741071099161284"
+    },
+    {
+      "filename": "خوساز3_66513744818078129.xlsx",
+      "size_bytes": 13105427,
+      "blob_sha": "dc41b4dd406c422ab7b58980ab65f8509c66fbb3",
+      "ins_code": "66513744818078129"
+    },
+    {
+      "filename": "دزهراوي_8915450910866216.xlsx",
+      "size_bytes": 13209556,
+      "blob_sha": "562c0ea45a4e2642fca51f8c14dff6e1b0339040",
+      "ins_code": "8915450910866216"
+    },
+    {
+      "filename": "لكما_45641540066710190.xlsx",
+      "size_bytes": 13320183,
+      "blob_sha": "07d2f776a8573df2f08f00f0f846aeaed3f7e8c4",
+      "ins_code": "45641540066710190"
+    },
+    {
+      "filename": "معيار_50580753680043015.xlsx",
+      "size_bytes": 13405237,
+      "blob_sha": "593803d7b48f2e4483e2a21e127a09048e056eb5",
+      "ins_code": "50580753680043015"
+    },
+    {
+      "filename": "ثامان3_33691604510941113.xlsx",
+      "size_bytes": 13457248,
+      "blob_sha": "81062f497f6046adb77e01e2c89ed5110fddb043",
+      "ins_code": "33691604510941113"
+    },
+    {
+      "filename": "فزرين3_69674846959469395.xlsx",
+      "size_bytes": 13473973,
+      "blob_sha": "bf8932fb1cb1f06510d1bb597556705ac1590dcd",
+      "ins_code": "69674846959469395"
+    },
+    {
+      "filename": "ثنوسا_32845891587040106.xlsx",
+      "size_bytes": 13525107,
+      "blob_sha": "d578a3de1aa0f119aab833e290ec337fecba4203",
+      "ins_code": "32845891587040106"
+    },
+    {
+      "filename": "دسبحا3_4968705640678138.xlsx",
+      "size_bytes": 13622683,
+      "blob_sha": "e4113822431a4c4eaf1149da5abeccc08c5efa7e",
+      "ins_code": "4968705640678138"
+    },
+    {
+      "filename": "قشكر_35964395659427029.xlsx",
+      "size_bytes": 13630650,
+      "blob_sha": "2f695c0581fb0f717af3a9127cd7f6d4482b9061",
+      "ins_code": "35964395659427029"
+    },
+    {
+      "filename": "كورز_42049553761321495.xlsx",
+      "size_bytes": 13637318,
+      "blob_sha": "73b59c905b0519905cbac81c90c97dbe9e9c8827",
+      "ins_code": "42049553761321495"
+    },
+    {
+      "filename": "جم2_10589770805157298.xlsx",
+      "size_bytes": 13663164,
+      "blob_sha": "e31f438104440f1f066b35310f4d5c6d2b0a9b9f",
+      "ins_code": "10589770805157298"
+    },
+    {
+      "filename": "غپاك3_40149571318090913.xlsx",
+      "size_bytes": 13708190,
+      "blob_sha": "d9010a92f0872cfab1255831793e09893dde73b3",
+      "ins_code": "40149571318090913"
+    },
+    {
+      "filename": "سغرب_52220424531578944.xlsx",
+      "size_bytes": 13710658,
+      "blob_sha": "00e12e30b49d2ae25564391f3cde2287a2aee20d",
+      "ins_code": "52220424531578944"
+    },
+    {
+      "filename": "فماك_35445515321658835.xlsx",
+      "size_bytes": 13744668,
+      "blob_sha": "3bf4667b17cfaf6b48faec1ae84107674e620461",
+      "ins_code": "35445515321658835"
+    },
+    {
+      "filename": "دفارا3_24810741696689748.xlsx",
+      "size_bytes": 13822293,
+      "blob_sha": "cf77099d3d8a9fe39ac43921eebb4430e8edb325",
+      "ins_code": "24810741696689748"
+    },
+    {
+      "filename": "ملت_13611044044646901.xlsx",
+      "size_bytes": 13939370,
+      "blob_sha": "2a16aed909c96ac4bdfca0cd19306a3de69fea13",
+      "ins_code": "13611044044646901"
+    },
+    {
+      "filename": "ختور_50185721305191887.xlsx",
+      "size_bytes": 13951427,
+      "blob_sha": "efcfc83cbdadc2bd31fe796dcdb9e0ed00ddfa61",
+      "ins_code": "50185721305191887"
+    },
+    {
+      "filename": "البرز3_63600824877528094.xlsx",
+      "size_bytes": 14030107,
+      "blob_sha": "d8a68c1be5d3208f59f111115b3844f7c6a277f2",
+      "ins_code": "63600824877528094"
+    },
+    {
+      "filename": "جم3_50039238182430288.xlsx",
+      "size_bytes": 14040917,
+      "blob_sha": "cfeaef2ba9e8898dd0afd7f8e1781fba217d34cf",
+      "ins_code": "50039238182430288"
+    },
+    {
+      "filename": "سرود_11964419322927535.xlsx",
+      "size_bytes": 14074753,
+      "blob_sha": "d8949c01c5f182b991172c10bcf44dd8861dffdd",
+      "ins_code": "11964419322927535"
+    },
+    {
+      "filename": "سدبير3_20667015724230210.xlsx",
+      "size_bytes": 14106552,
+      "blob_sha": "4b0588eec5212b6a601c89c6e0a90e45d4dd1785",
+      "ins_code": "20667015724230210"
+    },
+    {
+      "filename": "وتوشه3_32558370076411121.xlsx",
+      "size_bytes": 14160612,
+      "blob_sha": "dae0561559945e8e9de03e3362d7cf9feb2c6cb4",
+      "ins_code": "32558370076411121"
+    },
+    {
+      "filename": "جم_32357363984168442.xlsx",
+      "size_bytes": 14258838,
+      "blob_sha": "86253b02a6cb714ee0a0e649047bf7e5b4734f08",
+      "ins_code": "32357363984168442"
+    },
+    {
+      "filename": "افرا_52792903131341205.xlsx",
+      "size_bytes": 14278915,
+      "blob_sha": "c9142d7193f3625e7c703b6ffffe64f10887d912",
+      "ins_code": "52792903131341205"
+    },
+    {
+      "filename": "كپشير_57639364758870873.xlsx",
+      "size_bytes": 14336175,
+      "blob_sha": "a28a7b68ed515b330c296a33af2ab8f40164843d",
+      "ins_code": "57639364758870873"
+    },
+    {
+      "filename": "وبوعلي_28328710198554144.xlsx",
+      "size_bytes": 14564927,
+      "blob_sha": "b10ccb2486da8f3ee542f69a7425896cb60e095d",
+      "ins_code": "28328710198554144"
+    },
+    {
+      "filename": "بكاب_70219663893822560.xlsx",
+      "size_bytes": 14589516,
+      "blob_sha": "7122525703a88f87d100e1f3eb23b103478ba652",
+      "ins_code": "70219663893822560"
+    },
+    {
+      "filename": "فجر2_33973158128384967.xlsx",
+      "size_bytes": 14601293,
+      "blob_sha": "ccf2393d2ba8ce5e6883552736b99ee28e10db8f",
+      "ins_code": "33973158128384967"
+    },
+    {
+      "filename": "ثعتما_64707090254488560.xlsx",
+      "size_bytes": 14638267,
+      "blob_sha": "5fd8f7b2a859c78aca65fc2c267a94913bc544ad",
+      "ins_code": "64707090254488560"
+    },
+    {
+      "filename": "وسپه3_15395217608228230.xlsx",
+      "size_bytes": 14701797,
+      "blob_sha": "97544b6811860dc6f297b3344b24c77a8c3e996a",
+      "ins_code": "15395217608228230"
+    },
+    {
+      "filename": "ثقزوي_12965822877128721.xlsx",
+      "size_bytes": 14758570,
+      "blob_sha": "9f8046a82a36a63aa63c1e3b18c791def9b924cb",
+      "ins_code": "12965822877128721"
+    },
+    {
+      "filename": "كماسه_67690708346979840.xlsx",
+      "size_bytes": 15048316,
+      "blob_sha": "40fcf3618bc267efe63ba15cb18059a06b280289",
+      "ins_code": "67690708346979840"
+    },
+    {
+      "filename": "وشهر_41379697187196382.xlsx",
+      "size_bytes": 15091694,
+      "blob_sha": "f1f90c223d0155b16b1bfffa0d7693fdf08637a4",
+      "ins_code": "41379697187196382"
+    },
+    {
+      "filename": "خوساز_31879190587976736.xlsx",
+      "size_bytes": 15206512,
+      "blob_sha": "065eb7b0fc937d2ae7c9d640a2e9c76f3e464d9a",
+      "ins_code": "31879190587976736"
+    },
+    {
+      "filename": "سشمال3_61104433730048912.xlsx",
+      "size_bytes": 15225907,
+      "blob_sha": "d033e91f37eb676c9e8ef6246572968324386d86",
+      "ins_code": "61104433730048912"
+    },
+    {
+      "filename": "كماسه3_42774626900888998.xlsx",
+      "size_bytes": 15257794,
+      "blob_sha": "22ed17fc47bda4b2359b25441c6ba1a313fcb845",
+      "ins_code": "42774626900888998"
+    },
+    {
+      "filename": "وارس_53686258677793038.xlsx",
+      "size_bytes": 15347394,
+      "blob_sha": "10d44f497a784064caed1bfcef490f6c6cd58df9",
+      "ins_code": "53686258677793038"
+    }
+  ]
+}
