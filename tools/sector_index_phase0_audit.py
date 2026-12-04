@@ -247,7 +247,7 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
             item["market"] or "UNKNOWN" for item in universe.values()
         )
         status_counts = Counter(
-            item["status"] or "UNKNOWN" for item in universe.values()
+            item.get("status") or "UNKNOWN" for item in universe.values()
         )
         action_summary = {}
         if "corporate_actions" in tables:
