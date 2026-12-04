@@ -8,6 +8,7 @@ from sector_index_service.validation.independent import (
     ValidationInputError,
     audit_index_rows,
     compare_index_series,
+    calculate_member_price_index,
     independent_equal_weight_return,
     independent_weighted_return,
 )
@@ -114,3 +115,34 @@ def test_suspended_member_carry_forward_close_preserves_prior_weights():
     assert actual["G1:sector_equal_price"][-1].daily_return == pytest.approx(expected_equal)
     assert expected_cap == pytest.approx(0.01)
     assert expected_equal == pytest.approx(0.05)
+
+def test_phase4_independent_benchmark_never_forward_fills_unverified_member_prices():
+    history = [
+        {"insCode": "A", "dEven": "20260101", "pClosing": 100},
+        {"insCode": "A", "dEven": "20260102", "pClosing": 110},
+        {"insCode": "A", "dEven": "20260103", "pClosing": 121},
+        {"insCode": "B", "dEven": "20260101", "pClosing": 200},
+        {"insCode": "B", "dEven": "20260103", "pClosing": 220},
+    ]
+    report = calculate_member_price_index(
+        history, ["A", "B"], shares_outstanding={"A": 1, "B": 1}
+    )
+    assert report["first_date"] == "2026-01-01"
+    assert report["last_date"] == "2026-01-03"
+    assert report["observation_count"] == 2
+    assert report["stale_member_day_count"] == 0
+    assert report["observed_member_day_count"] == 2
+
+
+def test_phase4_independent_benchmark_requires_two_synchronous_member_sessions():
+    history = [
+        {"insCode": "A", "dEven": "20260101", "pClosing": 100},
+        {"insCode": "A", "dEven": "20260102", "pClosing": 110},
+        {"insCode": "B", "dEven": "20260101", "pClosing": 200},
+        {"insCode": "B", "dEven": "20260103", "pClosing": 220},
+    ]
+    with pytest.raises(ValidationInputError, match="common member-price dates"):
+        calculate_member_price_index(
+            history, ["A", "B"], shares_outstanding={"A": 1, "B": 1}
+        )
+
