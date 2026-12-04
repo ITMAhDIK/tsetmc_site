@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from dataclasses import asdict
 from datetime import date
@@ -206,6 +207,8 @@ def run_historical_backfill(
     checkpoint_repository: BackfillCheckpointRepository | None = None,
     rebuild_from_date: str | None = None,
     algorithm_version: str = "sector-index-phase3-v1",
+    historical_membership_ready: bool = False,
+    total_return_ready: bool = False,
 ) -> dict[str, dict[str, IndexSeries]]:
     """Calculate all four sector series one trading day at a time with durable resume.
 
@@ -216,6 +219,10 @@ def run_historical_backfill(
     """
     if not algorithm_version.strip():
         raise ValueError("algorithm_version is required")
+    if not historical_membership_ready:
+        raise BackfillStateError("historical effective-dated group membership is not certified")
+    if not total_return_ready:
+        raise BackfillStateError("complete verified cash-dividend history is not certified for total-return series")
     connection = repository.connection
     if constituent_repository is None:
         constituent_repository = ConstituentRepository(connection)
@@ -242,6 +249,36 @@ def run_historical_backfill(
             raise ValueError(f"group {group_code} has no market observations")
 
         fingerprints = _fingerprints_by_date(group_code, dates, rows_by_date, members, actions)
+        has_checkpoints = any(
+            checkpoint_repository.latest(group_code, code) is not None
+            for code in SERIES_SPECS
+        )
+        existing_points = any(
+            connection.execute(
+                "SELECT 1 FROM sector_index_points WHERE index_code=? LIMIT 1",
+                (f"sector:{group_code}:{code}",),
+            ).fetchone()
+            for code in SERIES_SPECS
+        )
+        if existing_points and not has_checkpoints and rebuild_from_date is None:
+            raise BackfillStateError(
+                "stored index points exist without Phase 3 checkpoints; pass rebuild_from_date "
+                "to perform an explicit full rebuild"
+            )
+        if existing_points and not has_checkpoints and rebuild_from_date is not None:
+            if connection.in_transaction:
+                raise BackfillStateError("cannot rebuild legacy output inside an active transaction")
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                for code in SERIES_SPECS:
+                    storage_code = f"sector:{group_code}:{code}"
+                    connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (storage_code,))
+                    connection.execute("DELETE FROM sector_index_constituent_weights WHERE index_id=?", (storage_code,))
+                checkpoint_repository.delete_checkpoints_from(group_code, "0001-01-01")
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
         resume_date, states = _prepare_resume(
             group_code, dates, fingerprints, checkpoint_repository,
             algorithm_version, rebuild_from_date,
@@ -302,9 +339,17 @@ def run_historical_backfill(
                 )
                 states = next_states
             except Exception as exc:
-                checkpoint_repository.record_error(
-                    group_code, day, type(exc).__name__, str(exc), fingerprints[day]
-                )
+                message = str(exc)
+                symbols = sorted(set(re.findall(r"'([^']+)'", message)))
+                if not symbols:
+                    match = re.search(r"for ([A-Za-z0-9._-]+) on ", message)
+                    if match:
+                        symbols = [match.group(1)]
+                for instrument_id in symbols or [None]:
+                    checkpoint_repository.record_error(
+                        group_code, day, type(exc).__name__, message,
+                        fingerprints[day], instrument_id=instrument_id,
+                    )
                 raise
 
         output[group_code] = {
