@@ -25,7 +25,13 @@ This is the canonical effective-dated membership table. The previous Phase 1 gro
 
 Membership intervals are scoped to an index namespace and instrument. Overlapping intervals for the same pair are rejected. Closing membership writes an effective end date; older intervals are not overwritten by current group snapshots. `add_membership()` and `close_membership()` also append membership lifecycle events. `transfer_membership()` atomically closes the old group interval on the day before the transfer, opens the new group interval on the effective date, and records the group-change event in both group namespaces.
 
-\n\n### Group-qualified index storage\n\nIndex series are persisted with canonical keys `sector:{group_code}:{series_code}` rather than a group-agnostic series code. This prevents one group's `sector_cap_price` from overwriting another group's series. Existing Phase 1 keys are migrated transactionally, including their stored points. Loading by a short series code is allowed only when it resolves to one group; multi-group callers must pass the group or canonical key.\n\n### `sector_index_constituent_weights`
+
+
+### Group-qualified index storage
+
+Index series are persisted with canonical keys `sector:{group_code}:{series_code}` rather than a group-agnostic series code. This prevents one group's `sector_cap_price` from overwriting another group's series. Existing Phase 1 keys are migrated transactionally, including their stored points. Loading by a short series code is allowed only when it resolves to one group; multi-group callers must pass the group or canonical key.
+
+### `sector_index_constituent_weights`
 
 Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes applied weights, closing weights, and the active constituent set in each index point; `record_series_weights()` persists closing snapshots under `sector:{group_code}:{series_code}`, including entrants on their admission date. Closing weights are the reported daily constituent weights; applied weights are retained separately for audit.
 
