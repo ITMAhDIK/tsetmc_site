@@ -343,5 +343,47 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         db.close()
 
 
+
+    def test_partial_separate_dividend_source_does_not_hide_other_corporate_action_dividends(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO corporate_actions VALUES ('B','2026-01-02','cash_dividend',50,50,7,'verified')")
+        conn.execute("""CREATE TABLE dividends (
+            ins_code TEXT, ex_date TEXT, cash_per_share REAL, verification_status TEXT
+        )""")
+        conn.execute("INSERT INTO dividends VALUES ('A','2026-01-03',5,'verified')")
+        conn.commit()
+        conn.close()
+
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        cash = {(a.instrument_id, a.effective_date): (a.cash_per_share, a.source)
+                for a in inputs.actions if a.action_type.value == "cash_dividend"}
+        self.assertEqual(cash[("A", "2026-01-03")], (5.0, "dividends"))
+        self.assertEqual(cash[("B", "2026-01-02")], (7.0, "corporate_actions"))
+        self.assertEqual(len(cash), 2)
+
+    def test_phase2_dividend_event_alone_does_not_certify_total_return_source(self):
+        from sector_index_service.models.constituent_history import IndexEvent
+        from sector_index_service.repositories.constituent_repository import ConstituentRepository
+
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("DROP TABLE corporate_actions")
+        conn.execute("""CREATE TABLE corporate_actions (
+            ins_code TEXT, effective_date TEXT, action_type TEXT, verification_status TEXT
+        )""")
+        repository = ConstituentRepository(conn)
+        repository.initialize()
+        repository.append_event(IndexEvent(
+            "A", "cash_dividend", "2026-01-02", "sector:10:sector_cap_total_return",
+            source_reference="DIV-EVENT-ONLY",
+            metadata={"verified": True, "cash_per_share": 3},
+        ))
+        conn.close()
+
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        self.assertFalse(inputs.total_return_ready)
+        with self.assertRaisesRegex(DataAdapterError, "total-return source contract is incomplete"):
+            calculate_loaded_indices(inputs)
+
+
 if __name__ == "__main__":
     unittest.main()
