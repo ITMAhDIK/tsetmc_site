@@ -627,10 +627,11 @@ def build_reports(
         ),
         "source_dataset_status": "official_tsetmc_index_membership_member_history_and_index_history",
         "phase4_implementation_gate": "blocked_pending_methodology_alignment",
-        "reason": "Official industry and market index levels are compared with independent member-price diagnostics where current membership and 30-day member observations are available. TEDPIX uses free-float-adjusted market-cap weights; the official equal-weight index uses equal weights. These are fixed-current-membership diagnostics, not certification: historical membership, historical shares/free-float, official divisor adjustments, corporate actions and trading-state treatment remain to be aligned.",
+        "reason": "Official industry and market index levels are compared with independent member-price diagnostics where current membership and 30-day member observations are available. For TEDPIX, issued-share and free-float market-cap candidates are reported separately; neither is certified as the official weighting basis until an authoritative methodology manifest is supplied. The equal-weight benchmark is calculated with equal constituent weights. These are fixed-current-membership diagnostics, not certification: historical membership, historical shares/free-float, dividend treatment, official base/divisor adjustments, corporate actions and trading-state treatment remain to be aligned.",
         "benchmark_targets": [
             {"key": "industry", "name": "Official TSETMC industry indices", "index_count": len(official_catalogue)},
-            {"key": "tedpix", "name": "TSETMC main market index", "index_code": "32097828799138957"},
+            {"key": "tedpix_issued_shares", "name": "TSETMC main market index — issued-share candidate", "index_code": "32097828799138957"},
+            {"key": "tedpix_free_float_candidate", "name": "TSETMC main market index — free-float candidate", "index_code": "32097828799138957"},
             {"key": "equal_weight", "name": "TSETMC equal-weight market index", "index_code": "67130298613737946"},
         ],
         "comparison_counts": {
@@ -777,8 +778,8 @@ def build_reports(
         "Every instrument workbook in the pinned repository is audited. Official industry index membership, 30-day constituent price histories and published index levels are collected from TSETMC. Independent equal-weight and available market-cap-weighted diagnostics are calculated against those official levels. The Phase 4 gate remains blocked until historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment are methodologically aligned. No missing observations are fabricated or imputed.",
         "",
         "## Required next inputs", "",
-        "1. Official index weighting/free-float fields and divisor adjustment rules for each industry index.",
-        "2. Effective-dated index membership beyond the 30-day member-history window, plus historical share counts and free-float factors for the full comparison window.",
+        "1. Official weighting/share-count basis (issued shares versus free float) and divisor adjustment rules for each market and industry index.",
+        "2. Effective-dated index membership beyond the 30-day member-history window, plus historical issued-share counts and free-float factors where the official methodology requires them.",
         "3. Verified corporate-action adjustment factors and cash-dividend ledger for total-return validation.",
         "4. Effective-dated trading-state/suspension intervals and official halt/resumption treatment.",
     ]
