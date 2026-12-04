@@ -126,6 +126,12 @@ constituent weights. These comparisons are reported separately in
 are reported as unavailable; issued-share market value is never substituted for
 TEDPIX free-float weighting.
 
+The dedicated Phase 4 acceptance suite also re-runs the core market-behavior
+regressions: equal returns, small/large constituent impact, capital changes,
+cash dividends, suspended-member carry-forward, effective-dated additions and
+recalculation idempotency. These synthetic tests validate engine invariants;
+they do not replace the independent official-data benchmark gate.
+
 The independent validation runner uses the official membership count as the
 group denominator and reports selected-sample coverage against that count.
 It also builds a fixed-current-membership 30-day diagnostic price index:
