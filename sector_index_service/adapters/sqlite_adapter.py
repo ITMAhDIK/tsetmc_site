@@ -132,7 +132,7 @@ def load_group_inputs(
             raise DataAdapterError("Phase 0 audit contract does not declare price-index inputs structurally loadable")
         if not any(str(group.get("cSecVal")) == str(group_code) for group in audit_report.get("groups", [])):
             raise DataAdapterError(f"group {group_code} is absent from the Phase 0 audit report")
-    uri = Path(absolute).as_uri() + "?mode=ro&immutable=1"
+    uri = Path(absolute).as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     try:
