@@ -276,3 +276,15 @@ def test_reconstruct_dated_shares_rejects_event_chain_not_reconciled_to_identity
     assert report["rejected_members"]["A"] == (
         "latest_share_change_does_not_reconcile_to_current_identity"
     )
+
+
+def test_reconstruct_dated_shares_reports_missing_current_shares_without_crashing():
+    rows, report = independent.reconstruct_dated_share_history(
+        [{"insCode": "A", "dEven": 20260101, "pClosing": 100}],
+        ["A"],
+        {"A": {"status": "ok", "events": []}},
+        {},
+    )
+    assert rows == []
+    assert report["complete"] is False
+    assert report["rejected_members"]["A"] == "missing_current_shares_or_member_price_dates"
