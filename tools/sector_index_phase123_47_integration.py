@@ -100,7 +100,12 @@ def main():
         actual_size = path.stat().st_size
         if actual_size != item["size_bytes"]:
             integrity_errors.append({"file": item["filename"], "error": "size_mismatch", "expected": item["size_bytes"], "actual": actual_size})
-        digest = hashlib.sha1(f"blob {actual_size}\\0".encode("ascii") + path.read_bytes()).hexdigest()
+        hasher = hashlib.sha1()
+        hasher.update(f"blob {actual_size}\\0".encode("ascii"))
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                hasher.update(chunk)
+        digest = hasher.hexdigest()
         if digest != item["blob_sha"]:
             integrity_errors.append({"file": item["filename"], "error": "git_blob_sha_mismatch", "expected": item["blob_sha"], "actual": digest})
         file_audit.append(inspect_workbook(path, item["ins_code"]))
@@ -312,11 +317,21 @@ def main():
         1 for value in report["group_results"].values()
         if value["phase1_full_engine"] != "passed"
     )
-    report["overall_integration"] = (
-        "PASS_WITH_DATA_COVERAGE_LIMITATIONS"
-        if not report["integration_errors"] and not structural_failures and not integrity_errors
-        else "FAIL"
+    eligible_groups = sum(
+        1 for value in report["group_results"].values()
+        if value["constituents"] > 0 and value["observations"] > 0
     )
+    if report["integration_errors"] or structural_failures or integrity_errors:
+        report["overall_integration"] = "FAIL"
+    elif (
+        eligible_groups > 0
+        and report["successful_groups"] == eligible_groups
+        and report["unmapped_file_count"] == 0
+        and report["blocked_groups"] == 0
+    ):
+        report["overall_integration"] = "PASS"
+    else:
+        report["overall_integration"] = "PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({
