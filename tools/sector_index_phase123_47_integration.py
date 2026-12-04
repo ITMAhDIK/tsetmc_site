@@ -274,7 +274,7 @@ def main():
                 if not phase1_error or type(exc) is not type(phase1_error) or str(exc) != str(phase1_error):
                     raise
                 phase3_error = exc
-                match = re.search(r"on (\\d{4}-\\d{2}-\\d{2}):", str(exc))
+                match = re.search(r"on (\d{4}-\d{2}-\d{2}):", str(exc))
                 if not match:
                     raise RuntimeError(f"group {group_code}: Phase 3 error has no parseable date") from exc
                 error_date = match.group(1)
