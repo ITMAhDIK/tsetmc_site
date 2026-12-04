@@ -130,7 +130,7 @@ The two primary dashboard series should be the capitalization-weighted and equal
 
 ## 7. Phase 0 — Data and infrastructure audit
 
-**Priority: highest. Do not implement index formulas before this audit establishes the available data and its limitations.**
+**Priority: highest for production data integration. The live-database audit remains the acceptance gate for production use; it does not prevent isolated engine development and controlled validation on the user-designated workbook subset.**
 
 Audit the existing Tloomberg data and infrastructure:
 
@@ -187,4 +187,4 @@ For every phase:
 
 This repository and branch are being used here for the sector-index project. Investor Network, investor affinity, investor relationship graphs, and their phases are separate work and must not be introduced as dependencies or conflated with sector-index phases.
 
-**Current authorized starting point:** Phase 0 — Data and infrastructure audit. No index formula implementation should begin until Phase 0 has produced and passed its acceptance report.
+**Current sequencing decision (2026-12-04):** The user explicitly authorized Phase 1 engine implementation on branch `own_index` using the selected 47-workbook subset (plus the explicitly requested additional workbook, 48 total), which is part of the project's dataset. Do not ask the user to re-confirm this. Do not run the final full-dataset/live-database validation yet; it will be reviewed later together. Phase 0's real-database acceptance remains required before production integration/publication, but it is not a blocker for isolated Phase 1 implementation and tests on the designated subset and synthetic fixtures.
