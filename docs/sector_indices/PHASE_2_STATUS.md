@@ -50,7 +50,9 @@ The Phase 2 event adapter validates the event-table contract and ISO effective d
 
 ## Tests and acceptance boundary
 
-The Phase 0/1/2 integration workflow now tests the complete audit → SQLite adapter → four-series engine → index and weight persistence path. `run_loaded_calculation()` persists all four series and all daily weight snapshots in one explicit SQLite transaction; a forced weight-write failure is tested in autocommit mode and rolls back every index and weight write.\n\nPhase 2 tests cover:
+The Phase 0/1/2 integration workflow now tests the complete audit → SQLite adapter → four-series engine → index and weight persistence path. `run_loaded_calculation()` persists all four series and all daily weight snapshots in one explicit SQLite transaction; a forced weight-write failure is tested in autocommit mode and rolls back every index and weight write.
+
+Phase 2 tests cover:
 - Membership as-of queries, index isolation, interval overlap rejection and interval closure.
 - Per-date weight validation, sum-to-one and active-member matching.
 - Daily calculated weight persistence for all four series.
