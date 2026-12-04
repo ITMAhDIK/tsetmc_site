@@ -318,6 +318,13 @@ def main():
                 }
                 group_report["phase3_points_on_failed_date"] = point_counts_before
 
+                counts_before = {
+                    code: connection.execute(
+                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
+                        (f"sector:{group_code}:{code}",),
+                    ).fetchone()[0]
+                    for code in checkpoints_before
+                }
                 # Resume once from the saved checkpoint. It must hit the same source
                 # gap without duplicating any already committed daily prefix.
                 try:
@@ -342,13 +349,6 @@ def main():
                     for code in checkpoints_before
                 }
                 counts_after = {
-                    code: connection.execute(
-                        "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
-                        (f"sector:{group_code}:{code}",),
-                    ).fetchone()[0]
-                    for code in checkpoints_before
-                }
-                counts_before = {
                     code: connection.execute(
                         "SELECT COUNT(*) FROM sector_index_points WHERE index_code=?",
                         (f"sector:{group_code}:{code}",),
