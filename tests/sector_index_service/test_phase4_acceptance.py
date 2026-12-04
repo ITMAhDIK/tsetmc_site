@@ -225,5 +225,6 @@ def test_phase4_resumption_uses_last_official_close_and_preserves_prior_weights(
     )
     assert result["G1:sector_cap_price"][1].daily_return == pytest.approx(0.01)
     assert result["G1:sector_equal_price"][1].daily_return == pytest.approx(0.05)
-    assert result["G1:sector_cap_price"][2].daily_return == pytest.approx(0.18)
-    assert result["G1:sector_equal_price"][2].daily_return == pytest.approx(0.10)
+    # Day 2's move changes the closing weights before the resumption session.
+    assert result["G1:sector_cap_price"][2].daily_return == pytest.approx(0.1782178217821782)
+    assert result["G1:sector_equal_price"][2].daily_return == pytest.approx(0.09523809523809523)
