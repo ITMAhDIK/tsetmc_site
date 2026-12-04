@@ -52,7 +52,7 @@ class SectorIndexManagementService:
             "trading_status":"suspended",
             "source_reference":event.source_reference,
             "price_policy":"carry_forward_last_official_close",
-            "weight_policy":"preserve_prior_close_weight_for_zero_return",
+            "weight_policy":"prior_close_weight_then_normal_portfolio_drift",
             "requires_previous_official_close":True,
         }
 
