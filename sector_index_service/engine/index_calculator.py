@@ -126,10 +126,12 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             daily = weighted_return(returns, weights)
             # The divisor implied by the observed market value preserves continuity
             # across share-count changes and composition transitions.
-            aggregate = sum(
-                market_cap(symbol, current_rows[symbol].close, current_rows[symbol].shares).value
-                for symbol in active
-            )
+            closing_caps = {
+                symbol: market_cap(symbol, current_rows[symbol].close, current_rows[symbol].shares).value
+                for symbol in sorted(active)
+            }
+            aggregate = sum(closing_caps.values())
+            closing_weights = capitalization_weights(closing_caps)
             divisor = (aggregate / (values * (1.0 + daily)) if aggregate > 0 else None) if definition.return_method == ReturnMethod.PRICE else None
             rebalance = None
         else:
@@ -151,6 +153,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             # new entrants start earning returns from the next session.
             if entrants or (previous_active - active):
                 equal_weight_state = equal_weights(sorted(active))
+            closing_weights = dict(equal_weight_state)
             divisor, rebalance = None, key
 
         values *= 1.0 + daily
@@ -160,7 +163,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "entrants": sorted(entrants),
             "removed": sorted(previous_active - active),
             "excluded_stale": 0,
-            "weights": applied_weights,
+            "weights": closing_weights,\n            "applied_weights": applied_weights,
         }))
         previous_rows, previous_active, previous_date = current_rows, active, date
 
