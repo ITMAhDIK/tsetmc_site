@@ -504,7 +504,7 @@ def build_reports(
                 "current_official_membership_snapshot_only; member_history_missing"
             ),
             "dividend_coverage": "not_validated",
-            "trading_state_support": "not_present_in_PriceObservation_contract",
+            "trading_state_support": "explicit_engine_status_supported; historical_source_intervals_unavailable",
             "severity": (
                 "informational_no_official_index_published"
                 if not official_group and official.get("sector_code") else
@@ -519,7 +519,7 @@ def build_reports(
          "share_history_semantics": "official_30_day_share_observations_where_present; complete historical issued-share ledger not established",
          "membership_history": "official_30_day_member_history_available; full_effective_dated_history_not_proven",
          "dividend_coverage": "cash_dividend_ledger_not_confirmed",
-         "trading_state_support": "not_present_in_PriceObservation_contract",
+         "trading_state_support": "explicit_engine_status_supported; historical_source_intervals_unavailable",
          "severity": "blocking_for_total_return_and_official_comparison"},
     ])
 
@@ -557,8 +557,8 @@ def build_reports(
         {"anomaly_id": "DATASET-006", "classification": "methodology_difference", "severity": "high",
          "evidence": "Official benchmark methodology, divisor/free-float treatment and benchmark constituent history have not been aligned.", "affected_scope": "official benchmark comparison", "resolution": "Record benchmark methodology and align universe, divisor, base and corporate actions before comparing."},
         {"anomaly_id": "DATASET-007", "classification": "incomplete_evidence", "severity": "high",
-         "evidence": "PriceObservation has no explicit trading_state or suspension interval; an unchanged valuation price cannot be distinguished from a genuine zero-return session or stale price.",
-         "affected_scope": "all index variants on halted instruments", "resolution": "Add verified trading-state/suspension intervals and an explicit carry-forward/resumption policy; retain stale-price exposure diagnostics."},
+         "evidence": "The calculation engine supports explicit suspension state, but the official source dataset does not provide complete historical suspension/resumption intervals.",
+         "affected_scope": "all index variants on halted instruments", "resolution": "Obtain verified historical suspension/resumption intervals and map them to source-referenced carried-forward closes; retain stale-price exposure diagnostics."},
     ]
 
     benchmark_comparisons = _compare_official_industry_members(industry_data)
