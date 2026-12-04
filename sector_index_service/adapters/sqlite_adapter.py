@@ -195,16 +195,16 @@ def load_group_inputs(
         selected_ids = {instrument_id for instrument_id, code in sector_by_id.items() if code == str(group_code)}
         historical_memberships = None
         membership_basis = "current_snapshot"
-        if "sector_index_constituent_history" in tables:
+        if "sector_index_constituents" in tables:
             history_rows = list(conn.execute("""
                 SELECT ins_code, group_code, valid_from, valid_to, eligible, exclusion_reason
-                FROM sector_index_constituent_history
+                FROM sector_index_constituents
                 WHERE group_code=? AND valid_from<=?
                   AND (valid_to IS NULL OR valid_to>=?)
                 ORDER BY valid_from, ins_code
             """, (str(group_code), end_date or "9999-12-31", start_date or "0001-01-01")))
             history_count = conn.execute(
-                "SELECT COUNT(*) FROM sector_index_constituent_history"
+                "SELECT COUNT(*) FROM sector_index_constituents"
             ).fetchone()[0]
             if history_rows:
                 historical_memberships = tuple(
