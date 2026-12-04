@@ -235,6 +235,10 @@ def compare_indices(
     if missing_groups:
         raise HTTPException(404, "index series is unavailable for one or more requested sectors")
     definitions = [by_group[code] for code in sector_codes]
+    sector_names = {
+        code: item.get("sector_name")
+        for code, item in repo.sector_metadata(sector_codes).items()
+    }
     if normalization == "raw_index_value" and len({
         (row["base_date"], row["base_value"]) for row in definitions
     }) != 1:
@@ -253,7 +257,8 @@ def compare_indices(
                 buckets[key] = point
             series["observations"] = [buckets[key] for key in sorted(buckets)]
     return {"data": {
-        "sector_codes": sector_codes, "index_type": index_type, "normalization": normalization,
+        "sector_codes": sector_codes, "sector_names": sector_names,
+        "index_type": index_type, "normalization": normalization,
         "interval": interval, "start_date": start.isoformat(), "end_date": end.isoformat(), **result,
     }}
 
@@ -278,6 +283,7 @@ def rankings(
     latest_map = repo.latest_rows([x["index_id"] for x in definitions])
     performance_map = repo.performance_rows([x["index_id"] for x in definitions])
     quality_map = repo.latest_quality_rows([x["index_id"] for x in definitions])
+    sector_names = repo.sector_metadata([x["group_code"] for x in definitions])
     candidates = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
@@ -294,7 +300,9 @@ def rankings(
         if value is None:
             continue
         candidates.append({
-            "sector_code": definition["group_code"], "index_id": definition["index_id"],
+            "sector_code": definition["group_code"],
+            "sector_name": sector_names.get(definition["group_code"], {}).get("sector_name"),
+            "index_id": definition["index_id"],
             "index_type": index_type, "period": period, "period_return": value,
             "relative_strength": None, "volatility": None,
             "constituent_count": latest["constituent_count"], "data_completeness": completeness,
@@ -336,6 +344,7 @@ def list_indices(
     latest_map = repo.latest_rows([d["index_id"] for d in definitions])
     performance_map = repo.performance_rows([d["index_id"] for d in definitions])
     quality_map = repo.latest_quality_rows([d["index_id"] for d in definitions])
+    sector_names = repo.sector_metadata([d["group_code"] for d in definitions])
     rows = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
@@ -349,7 +358,8 @@ def list_indices(
         elif status and validation_status != status:
             continue
         rows.append({
-            "sector_code": definition["group_code"], "sector_name": None,
+            "sector_code": definition["group_code"],
+            "sector_name": sector_names.get(definition["group_code"], {}).get("sector_name"),
             "index_id": definition["index_id"], "index_type": definition["variant"],
             "latest_value": latest["value"] if latest else None,
             "daily_return": latest["daily_return"] if latest else None,
@@ -466,6 +476,7 @@ def sector_detail(sector_code: str, _principal=Depends(current_user)):
     latest_map = repo.latest_rows([d["index_id"] for d in definitions])
     performance_map = repo.performance_rows([d["index_id"] for d in definitions])
     quality_map = repo.latest_quality_rows([d["index_id"] for d in definitions])
+    sector_name = repo.sector_metadata([sector_code]).get(sector_code, {}).get("sector_name")
     indices = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
@@ -486,4 +497,4 @@ def sector_detail(sector_code: str, _principal=Depends(current_user)):
             "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
             "last_calculated_at": quality_map.get(definition["index_id"], {}).get("calculated_at"),
         })
-    return {"data": {"sector_code": sector_code, "sector_name": None, "indices": indices}}
+    return {"data": {"sector_code": sector_code, "sector_name": sector_name, "indices": indices}}
