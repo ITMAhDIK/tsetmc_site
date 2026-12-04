@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+from openpyxl import load_workbook
+
+from ..models.constituent import Constituent
+from ..models.corporate_action import CorporateAction, CorporateActionType
+from ..engine.index_calculator import DailyObservation
+
+
+_ID_SUFFIX = re.compile(r"_([0-9]{8,})\.xlsx$", re.IGNORECASE)
+_ACTION_TYPES = {
+    "cash_dividend": CorporateActionType.CASH_DIVIDEND,
+    "dividend": CorporateActionType.CASH_DIVIDEND,
+    "capital_increase": CorporateActionType.CAPITAL_INCREASE,
+    "stock_split": CorporateActionType.STOCK_SPLIT,
+    "bonus_issue": CorporateActionType.BONUS_ISSUE,
+    "rights_issue": CorporateActionType.RIGHTS_ISSUE,
+    "share_count_change": CorporateActionType.SHARE_COUNT_CHANGE,
+    "price_adjustment": CorporateActionType.PRICE_ADJUSTMENT,
+}
+
+
+class WorkbookDatasetError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class WorkbookGroupInputs:
+    group_code: str
+    observations: tuple[DailyObservation, ...]
+    constituents: tuple[Constituent, ...]
+    actions: tuple[CorporateAction, ...]
+    warnings: tuple[str, ...]
+    membership_basis: str = "current_sector_reference_snapshot"
+    historical_membership_ready: bool = False
+    total_return_ready: bool = False
+
+
+def _iso(value: Any) -> str | None:
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.year >= 1600:
+            return parsed.date().isoformat()
+    except ValueError:
+        pass
+    return None
+
+
+def _positive(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        result = float(str(value).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+    if result <= 0 or result != result or result in (float("inf"), float("-inf")):
+        return None
+    return result
+
+
+def _instrument_id(path: Path, metadata: dict[str, str]) -> str:
+    value = str(metadata.get("ins_code") or "").strip()
+    if value:
+        return value
+    match = _ID_SUFFIX.search(path.name)
+    return match.group(1) if match else ""
+
+
+def _sheet_headers(ws) -> tuple[list[str], dict[str, int]]:
+    values = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+    headers = [str(value).strip() if value is not None else "" for value in values]
+    return headers, {name: index for index, name in enumerate(headers) if name}
+
+
+def _metadata(workbook) -> dict[str, str]:
+    if "metadata" not in workbook.sheetnames:
+        return {}
+    result = {}
+    ws = workbook["metadata"]
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if len(row) >= 2 and row[0] is not None:
+            result[str(row[0]).strip()] = str(row[1] or "").strip()
+    return result
+
+
+def _read_price_history(ws, warnings: list[str], instrument_id: str) -> dict[str, float]:
+    headers, indexes = _sheet_headers(ws)
+    required = {"date_gregorian", "price", "price_date"}
+    if not required.issubset(indexes):
+        raise WorkbookDatasetError(
+            f"{instrument_id}: holdings_history missing columns {sorted(required - set(indexes))}"
+        )
+    max_column = max(indexes[name] for name in required) + 1
+    prices: dict[str, set[float]] = defaultdict(set)
+    for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
+        day = _iso(row[indexes["date_gregorian"]]) if indexes["date_gregorian"] < len(row) else None
+        price_day = _iso(row[indexes["price_date"]]) if indexes["price_date"] < len(row) else None
+        price = _positive(row[indexes["price"]]) if indexes["price"] < len(row) else None
+        if price is None or day is None or price_day is None:
+            continue
+        if day != price_day:
+            warnings.append(f"{instrument_id}/{day}: price_date {price_day} is not same-day; ignored")
+            continue
+        prices[day].add(round(price, 8))
+    result = {}
+    for day, values in sorted(prices.items()):
+        if len(values) != 1:
+            warnings.append(f"{instrument_id}/{day}: conflicting daily prices {sorted(values)}")
+            continue
+        result[day] = next(iter(values))
+    return result
+
+
+def _read_share_history(ws, warnings: list[str], instrument_id: str) -> dict[str, float]:
+    headers, indexes = _sheet_headers(ws)
+    required = {"date_gregorian", "total_company_shares"}
+    if not required.issubset(indexes):
+        raise WorkbookDatasetError(
+            f"{instrument_id}: company_history missing columns {sorted(required - set(indexes))}"
+        )
+    max_column = max(indexes[name] for name in required) + 1
+    shares: dict[str, set[float]] = defaultdict(set)
+    for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
+        day = _iso(row[indexes["date_gregorian"]]) if indexes["date_gregorian"] < len(row) else None
+        amount = _positive(row[indexes["total_company_shares"]]) if indexes["total_company_shares"] < len(row) else None
+        if day is not None and amount is not None:
+            shares[day].add(round(amount, 8))
+    result = {}
+    for day, values in sorted(shares.items()):
+        if len(values) != 1:
+            warnings.append(f"{instrument_id}/{day}: conflicting issued-share counts {sorted(values)}")
+            continue
+        result[day] = next(iter(values))
+    return result
+
+
+def _read_verified_actions(ws, instrument_id: str, warnings: list[str]) -> tuple[CorporateAction, ...]:
+    headers, indexes = _sheet_headers(ws)
+    required = {"action_type", "effective_date_gregorian", "verification_status"}
+    if not required.issubset(indexes):
+        warnings.append(f"{instrument_id}: corporate_actions schema is incomplete")
+        return ()
+    actions = []
+    max_column = max(indexes.values()) + 1
+    for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
+        if not any(value is not None and value != "" for value in row):
+            continue
+        action_name = str(row[indexes["action_type"]] or "").strip().lower()
+        status = str(row[indexes["verification_status"]] or "").strip().lower()
+        action_type = _ACTION_TYPES.get(action_name)
+        day = _iso(row[indexes["effective_date_gregorian"]])
+        if action_type is None or day is None:
+            warnings.append(f"{instrument_id}: unmapped corporate action {action_name!r}")
+            continue
+        if status not in {"verified", "confirmed", "approved"}:
+            warnings.append(
+                f"{instrument_id}/{day}: corporate action {action_name} is not independently verified ({status or 'missing status'})"
+            )
+            continue
+        multiplier = 1.0
+        if "share_ratio_new_over_old" in indexes:
+            multiplier = _positive(row[indexes["share_ratio_new_over_old"]]) or 1.0
+        cash = 0.0
+        for field in ("cash_per_share", "dividend_per_share", "cash_dividend_per_share"):
+            if field in indexes:
+                cash = _positive(row[indexes[field]]) or 0.0
+                break
+        if action_type == CorporateActionType.CASH_DIVIDEND and cash <= 0:
+            warnings.append(f"{instrument_id}/{day}: verified cash dividend has no positive per-share amount")
+            continue
+        source = None
+        for field in ("source_url", "source", "detail"):
+            if field in indexes and row[indexes[field]]:
+                source = str(row[indexes[field]]).strip()
+                break
+        actions.append(CorporateAction(
+            instrument_id, day, action_type, multiplier, cash, True, source, source
+        ))
+    return tuple(actions)
+
+
+def load_workbook_dataset(
+    dataset_root: str | Path,
+    sector_reference_path: str | Path,
+    group_codes: set[str] | None = None,
+) -> dict[str, WorkbookGroupInputs]:
+    """Load validated daily prices and issued shares from the designated workbook dataset.
+
+    Prices are deduplicated across repeated holder rows and are accepted only when
+    price_date equals date_gregorian. Issued shares are exact-date observations;
+    this adapter does not forward-fill missing values. Group membership is explicitly
+    labelled as a current-sector snapshot and is not certified historical membership.
+    """
+    root = Path(dataset_root)
+    reference_path = Path(sector_reference_path)
+    if not root.is_dir():
+        raise FileNotFoundError(str(root))
+    if not reference_path.is_file():
+        raise FileNotFoundError(str(reference_path))
+    payload = json.loads(reference_path.read_text(encoding="utf-8"))
+    instruments = payload.get("instruments", {})
+    if not isinstance(instruments, dict):
+        raise WorkbookDatasetError("sector reference instruments must be an object")
+    sector_by_id = {}
+    for key, row in instruments.items():
+        if not isinstance(row, dict):
+            continue
+        ins_code = str(row.get("ins_code") or key).strip()
+        group_code = str(row.get("cSecVal") or "").strip()
+        if ins_code and group_code:
+            sector_by_id[ins_code] = group_code
+
+    per_group: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+    for path in sorted(root.glob("*.xlsx")):
+        if path.name == "instrument_classification.xlsx" or path.name.startswith("~$"):
+            continue
+        match = _ID_SUFFIX.search(path.name)
+        if not match:
+            continue
+        instrument_id = match.group(1)
+        group_code = sector_by_id.get(instrument_id)
+        if not group_code or (group_codes is not None and group_code not in group_codes):
+            continue
+
+        warnings: list[str] = []
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            if "holdings_history" not in workbook.sheetnames or "company_history" not in workbook.sheetnames:
+                raise WorkbookDatasetError(f"{instrument_id}: required history worksheet is missing")
+            prices = _read_price_history(workbook["holdings_history"], warnings, instrument_id)
+            shares = _read_share_history(workbook["company_history"], warnings, instrument_id)
+            common = set(prices) & set(shares)
+            if not common:
+                warnings.append(f"{instrument_id}: no exact-date intersection of price and issued shares")
+            actions = (
+                _read_verified_actions(workbook["corporate_actions"], instrument_id, warnings)
+                if "corporate_actions" in workbook.sheetnames else ()
+            )
+            per_group[group_code][instrument_id] = {
+                "prices": prices, "shares": shares, "common_dates": common,
+                "actions": actions, "warnings": warnings, "filename": path.name,
+            }
+        finally:
+            workbook.close()
+
+    output: dict[str, WorkbookGroupInputs] = {}
+    for group_code, records in sorted(per_group.items()):
+        if not records:
+            continue
+        date_sets = [set(record["common_dates"]) for record in records.values()]
+        common_group_dates = set.intersection(*date_sets) if date_sets else set()
+        if not common_group_dates:
+            warnings = [
+                f"{code}: no common base session exists across all mapped group instruments"
+                for code in sorted(records)
+            ]
+            for record in records.values():
+                warnings.extend(record["warnings"])
+            output[group_code] = WorkbookGroupInputs(
+                group_code, (), (), tuple(), tuple(warnings),
+            )
+            continue
+
+        base_date = min(common_group_dates)
+        observations = []
+        constituents = []
+        actions = []
+        warnings = []
+        for instrument_id, record in sorted(records.items()):
+            constituents.append(Constituent(instrument_id, group_code, base_date))
+            for day in sorted(record["common_dates"]):
+                if day < base_date:
+                    continue
+                observations.append(DailyObservation(
+                    instrument_id, day, record["prices"][day], record["shares"][day]
+                ))
+            actions.extend(action for action in record["actions"] if action.effective_date >= base_date)
+            warnings.extend(record["warnings"])
+
+        output[group_code] = WorkbookGroupInputs(
+            group_code=group_code,
+            observations=tuple(sorted(observations, key=lambda row: (row.date, row.instrument_id))),
+            constituents=tuple(constituents),
+            actions=tuple(sorted(actions, key=lambda row: (row.effective_date, row.instrument_id))),
+            warnings=tuple(warnings),
+            membership_basis="current_sector_reference_snapshot",
+            historical_membership_ready=False,
+            total_return_ready=False,
+        )
+    return output
