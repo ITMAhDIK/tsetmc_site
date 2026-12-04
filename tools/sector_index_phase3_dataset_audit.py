@@ -239,7 +239,7 @@ def main() -> None:
     parser.add_argument("dataset_root", type=Path)
     parser.add_argument("--sector-reference", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("output/sector_index_phase3_dataset_audit.json"))
-    parser.add_argument("--deep", action="store_true", help="stream and validate daily price/share observations from mapped workbooks")
+    parser.add_argument("--deep", action="store_true", help="stream every mapped workbook and validate daily close/share observations")
     args = parser.parse_args()
     report = audit_dataset(args.dataset_root, args.sector_reference)
     if args.deep:
