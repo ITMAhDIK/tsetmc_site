@@ -353,6 +353,7 @@ def build_co_investment_relationships(
         shared_dates_all: set[date] = set()
         weighted_common_mass = 0.0
         pair_confidence_values: list[float] = []
+        pair_identity_statuses: list[str] = []
 
         for company_key in sorted(common_keys):
             dates_by_investor = company_date_members[company_key]
@@ -366,15 +367,18 @@ def build_co_investment_relationships(
             shared_dates_all.update(shared_dates)
             weight = rarity.get(company_key, 0.0)
             weighted_common_mass += weight
-            pair_confidence_values.extend(
-                [
+            for observed in shared_dates:
+                member_a = dates_by_investor[observed][investor_a]
+                member_b = dates_by_investor[observed][investor_b]
+                pair_confidence_values.append(
                     min(
-                        dates_by_investor[observed][investor_a]["identity_confidence"],
-                        dates_by_investor[observed][investor_b]["identity_confidence"],
+                        member_a["identity_confidence"],
+                        member_b["identity_confidence"],
                     )
-                    for observed in shared_dates
-                ]
-            )
+                )
+                pair_identity_statuses.extend(
+                    [member_a["identity_status"], member_b["identity_status"]]
+                )
             codes = sorted(
                 {
                     code
@@ -529,10 +533,12 @@ def build_co_investment_relationships(
                 "common_sector_codes": common_sectors,
                 "sector_jaccard": sector_jaccard,
                 "verified_or_direct_identity_evidence_count": sum(
-                    1 for value in pair_confidence_values if value >= 0.999
+                    1 for status in pair_identity_statuses
+                    if status in {"stable_source_share_id", "verified_same_source_row"}
                 ),
                 "inferred_identity_evidence_count": sum(
-                    1 for value in pair_confidence_values if value < 0.999
+                    1 for status in pair_identity_statuses
+                    if status == "inferred_exact_match"
                 ),
                 "evidence": company_evidence,
             }
