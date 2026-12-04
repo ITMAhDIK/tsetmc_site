@@ -19,6 +19,7 @@ def test_identity_mapping_uses_csecval_not_cgrvalcot(monkeypatch):
             "cgrValCot": "N1",
             "zTitad": 123456789,
             "baseVol": 25000,
+            "kAjCapValCpsIdx": "36",
         }
     }
     monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
@@ -34,6 +35,8 @@ def test_identity_mapping_uses_csecval_not_cgrvalcot(monkeypatch):
     assert record["sector_code"] != record["market_group_code"]
     assert record["shares_outstanding"] == 123456789.0
     assert record["base_volume"] == 25000.0
+    assert record["free_float_pct"] == 36.0
+    assert record["instrument_info_status"] == "ok"
 
 
 def test_official_index_catalogue_maps_numeric_sector_prefix(monkeypatch):
@@ -183,3 +186,20 @@ def test_phase4_cap_weight_uses_identity_share_counts_when_index_payload_shares_
     assert rows[0]["cap_weight_status"] == "compared"
     assert rows[0]["cap_weighting_basis"] == "current_total_shares_from_instrument_identity"
     assert rows[0]["cap_weight_matching_sessions"] == 2
+
+
+def test_phase4_cap_weight_prefers_free_float_adjusted_shares():
+    history = [
+        {"insCode": "A", "dEven": 20260101, "pClosing": 100},
+        {"insCode": "B", "dEven": 20260101, "pClosing": 200},
+        {"insCode": "A", "dEven": 20260102, "pClosing": 110},
+        {"insCode": "B", "dEven": 20260102, "pClosing": 180},
+    ]
+    result = independent.calculate_member_price_index(
+        history,
+        ["A", "B"],
+        shares_outstanding={"A": 100, "B": 300},
+        free_float_factors={"A": 0.5, "B": 0.25},
+    )
+    assert result["weighting_basis"] == "static_free_float_adjusted_market_value"
+    assert result["series"]["2026-01-02"] == pytest.approx(980.0)
