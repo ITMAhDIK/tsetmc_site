@@ -297,8 +297,28 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
 
 
     def test_phase0_phase1_phase2_pipeline_persists_all_four_series_and_daily_weights_atomically(self):
+        source = sqlite3.connect(self.db_path)
+        source.execute("UPDATE equity_universe SET cSecVal='20' WHERE ins_code='A'")
+        source.executescript("""
+            CREATE TABLE sector_index_constituents (
+                index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
+                valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
+                adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
+                exclusion_reason TEXT, source_reference TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(index_id, ins_code, valid_from)
+            );
+            INSERT INTO sector_index_constituents
+                (index_id, ins_code, group_code, valid_from, valid_to, initial_weight, adjustment_factor)
+            VALUES
+                ('sector:10','A','10','2026-01-01','2026-01-02',0.5,1.0),
+                ('sector:10','B','10','2026-01-01',NULL,0.5,1.0);
+        """)
+        source.commit()
+        source.close()
         audit = audit_database(str(self.db_path), str(self.reference_path))
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+        self.assertEqual(inputs.membership_basis, "effective_dated_history")
 
         db = sqlite3.connect(":memory:")
         index_repository = IndexRepository(db)
@@ -324,7 +344,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
                 SELECT COUNT(*), COUNT(DISTINCT date), COUNT(DISTINCT ins_code)
                 FROM sector_index_constituent_weights WHERE index_id=?
             """, (f"sector:10:{code}",)).fetchone()
-            self.assertEqual(tuple(weights), (6, 3, 2))
+            self.assertEqual(tuple(weights), (5, 3, 2))
             for point in series.points:
                 saved = constituent_repository.weights_on(f"sector:10:{code}", point.date)
                 self.assertEqual(set(saved), set(point.metadata["active_constituents"]))
