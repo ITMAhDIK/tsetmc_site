@@ -214,3 +214,37 @@ def test_daily_calculation_keeps_legacy_single_group_return_shape(tmp_path):
     )
     assert result["status"] == "success"
     assert "series" in result and "G1:sector_cap_price" in result["series"]
+
+
+def test_phase2_suspension_policy_flows_through_phase4_engine_and_phase3_writer(tmp_path):
+    management = SectorIndexManagementService(tmp_path / "management.sqlite")
+    suspension = SectorIndexEvent(
+        event_id="SUSP-A", ins_code="A",
+        event_type=SectorIndexEventType.TRADING_SUSPENSION,
+        effective_date="2026-01-02", source_id="fixture-exchange",
+        source_reference="fixture://official-suspension/A/2026-01-02",
+        status=EventStatus.VALIDATED, confidence=DataConfidence.VERIFIED,
+    )
+    management.ingest_event(suspension)
+    policy = management.trading_observation_policy("A", "2026-01-02")
+    observations = [
+        PriceObservation("2026-01-01", "A", 100, 900, "G1"),
+        PriceObservation("2026-01-01", "B", 100, 100, "G1"),
+        PriceObservation(
+            "2026-01-02", "A", 100, 900, "G1",
+            trading_status=policy["trading_status"],
+            trading_status_source_ref=policy["source_reference"],
+        ),
+        PriceObservation("2026-01-02", "B", 110, 100, "G1"),
+    ]
+    repository = IndexRepository(tmp_path / "published.sqlite")
+    result = run_backfill_groups(repository, {"G1": {
+        "observations": observations,
+        "constituents": [Constituent("A", "G1", "2026-01-01"),
+                         Constituent("B", "G1", "2026-01-01")],
+        "base_date": "2026-01-01",
+    }})
+    series = result["G1"]["series"]
+    assert series["G1:sector_cap_price"][-1].daily_return == pytest.approx(0.01)
+    assert series["G1:sector_equal_price"][-1].daily_return == pytest.approx(0.05)
+    assert repository.history("G1:sector_cap_price")[-1]["value"] == pytest.approx(1010)
