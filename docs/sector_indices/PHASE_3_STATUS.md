@@ -8,6 +8,7 @@
 - `sector_index_service/engine/incremental_calculator.py` calculates a single trading session from a persisted prior state. The state contains the previous session's closes and issued shares, active constituents, index level, constituent weights, and equal-weight rebalance key.
 - `sector_index_service/repositories/backfill_checkpoint_repository.py` stores per-group/per-series/per-date checkpoints and an idempotent error ledger.
 - `sector_index_service/jobs/checkpointed_backfill.py` runs the four series one trading date at a time.
+- `sector_index_service/adapters/workbook_dataset_adapter.py` reads the designated XLSX dataset in read-only mode, deduplicates repeated same-day prices, requires `price_date == date_gregorian`, reconciles exact-date issued shares, rejects conflicting values, and does not forward-fill missing prices or shares. It labels the available group map as a current snapshot, not historical membership.
 - Each date's four index points, four constituent-weight snapshots, and four checkpoint states are persisted in one `BEGIN IMMEDIATE` transaction. A failure rolls back the complete date bundle.
 - A cumulative input fingerprint is stored at every checkpoint. Appending later dates preserves the existing prefix fingerprint and resumes after the last completed date.
 - A changed historical prefix is rejected by default. A caller must supply `rebuild_from_date`; the runner verifies that the prefix before that date is unchanged before deleting/rebuilding the affected suffix.
@@ -16,12 +17,15 @@
 
 ## CI verification
 
-Latest Phase 3 workflow: [run 47426314559](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47426314559) — success.
+Latest Phase 3 workflow: [run 47427027415](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47427027415) — success.
 
 - Phase 1 engine regression: 19 tests passed.
 - Phase 0→Phase 2 integration regression: 20 tests passed.
 - Phase 2 membership/events: 13 tests passed.
-- Phase 3 checkpoint/resume: 9 tests passed.
+- Phase 3 checkpoint/resume: 10 tests passed.
+- Phase 3 workbook adapter: 5 tests passed.
+
+Total in the Phase 3 workflow: 67 tests passed.
 - Compile step passed.
 
 The Phase 3 tests cover idempotent reruns, append-only continuation, changed historical input rejection, controlled suffix rebuild, preservation of an unchanged prefix, algorithm-version gating, missing-member error logging, all-series transaction rollback, legacy points without checkpoints, and source-readiness gates.
@@ -30,7 +34,7 @@ The Phase 3 tests cover idempotent reruns, append-only continuation, changed his
 
 The audit was run against the exact repository `ITMAhDIK/tsetmc-affinity-test-data`, checked out by the dedicated GitHub Actions workflow.
 
-Dataset audit workflow: [run 47426159343](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47426159343) — success.
+Structural dataset audit: [run 47426159343](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47426159343) — success. A deeper streaming validation using the workbook adapter is running separately; its result will supersede metadata-only estimates when complete.
 
 | Audit item | Result |
 |---|---:|
@@ -57,6 +61,6 @@ The workbook metadata reports 473,734 price records and 520,099 issued-share dat
 
 ## Next implementation gate
 
-Build and test the streaming workbook adapter for the designated dataset. It must preserve the raw workbook files, derive one validated close and one as-of issued-share count per instrument/date, and output an exception register. It must not infer missing dividends or historical group membership. Only after the missing historical membership and dividend inputs are supplied or explicitly scoped out through a documented methodology decision can the full four-series historical backfill be started.
+The workbook adapter and checkpoint engine are implemented and covered by synthetic tests. The full four-series historical backfill must remain blocked until the designated dataset provides effective-dated group membership and a complete verified cash-dividend-per-share history, and until the 70 unmatched instruments are reconciled. The current snapshot map must not be used as if it were historical membership. Once those inputs are added to the designated dataset, run the deep audit, then start the all-group backfill with the checkpointed runner.
 
 **Do not mark Phase 3 complete or publish historical sector indices on the basis of the synthetic checkpoint tests or current-sector snapshot mapping.**
