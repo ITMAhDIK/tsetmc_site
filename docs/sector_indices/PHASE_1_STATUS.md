@@ -1,7 +1,7 @@
-# Phase 1 — Calculation Engine and Integration Status
+# Phase 1 — Calculation Engine and Phase 0/1/2 Integration Status
 
 **Branch:** `own_index`  
-**Status:** Core engine and Phase 0 handoff implemented; isolated CI tests pass.  
+**Status:** Core engine and Phase 0/1/2 integration tested; production data acceptance remains deferred.  
 **Production database validation:** Deferred for later joint review.
 
 ## Implemented
@@ -15,12 +15,12 @@
 - Reference-only instruments are not added to the live calculation universe.
 - Missing price history, duplicate prices, missing historical shares, ambiguous share-count actions, unmapped action types, and incomplete dividend source contracts fail closed.
 - Separate `dividends` / `cash_dividends` sources are supported when amount, effective/ex-date, and verification fields are available.
-- Daily calculation rebuilds from the common base date and atomically replaces the stored series; it no longer resets the base on a short daily window.
+- Daily calculation rebuilds from the common base date, rejects empty history, and no longer resets the base on a short daily window.\n- `run_loaded_calculation()` persists all four index series and all daily constituent-weight snapshots in one explicit SQLite transaction; rollback is tested in autocommit mode.
 - SQLite reads use read-only mode and preserve access to committed WAL data.
 
 ## Latest test evidence
 
-[Phase 1 + integration workflow — run 47415915326](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47415915326)
+[Phase 0/1/2 integration workflow — run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616)
 
 - Phase 0 audit tests: **5 passed**
 - Phase 1 engine/repository tests: **16 passed**
