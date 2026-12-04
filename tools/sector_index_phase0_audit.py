@@ -114,6 +114,28 @@ def _coverage_for_table(conn, table, columns):
             "WHERE %s IS NOT NULL GROUP BY %s, %s HAVING COUNT(*)>1)" %
             (qid, qdate, qtable, qdate, qid, qdate)
         ).fetchone()[0]
+    close_col = _pick(cols, FIELD_HINTS["close"])
+    if close_col:
+        qclose = '"' + close_col + '"'
+        result["value_column"] = close_col
+        result["null_value_rows"] = conn.execute(
+            "SELECT COUNT(*) FROM %s WHERE %s IS NULL" % (qtable, qclose)
+        ).fetchone()[0]
+        result["nonpositive_value_rows"] = conn.execute(
+            "SELECT COUNT(*) FROM %s WHERE %s IS NOT NULL AND CAST(%s AS REAL)<=0" %
+            (qtable, qclose, qclose)
+        ).fetchone()[0]
+    shares_col = _pick(cols, FIELD_HINTS["shares"])
+    if shares_col:
+        qshares = '"' + shares_col + '"'
+        result["shares_column"] = shares_col
+        result["null_shares_rows"] = conn.execute(
+            "SELECT COUNT(*) FROM %s WHERE %s IS NULL" % (qtable, qshares)
+        ).fetchone()[0]
+        result["negative_shares_rows"] = conn.execute(
+            "SELECT COUNT(*) FROM %s WHERE %s IS NOT NULL AND CAST(%s AS REAL)<0" %
+            (qtable, qshares, qshares)
+        ).fetchone()[0]
     return result
 
 def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
@@ -140,7 +162,8 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
             group_col = _pick(cols, FIELD_HINTS["group_code"])
             group_name_col = _pick(cols, FIELD_HINTS["group_name"])
             market_col = _pick(cols, FIELD_HINTS["market"])
-            selected = [id_col] + [c for c in (symbol_col, group_col, group_name_col, market_col) if c and c != id_col]
+            status_col = _pick(cols, ("status", "instrument_status", "ins_state", "state", "is_active", "active"))
+            selected = [id_col] + [c for c in (symbol_col, group_col, group_name_col, market_col, status_col) if c and c != id_col]
             for row in _rows(conn, table, selected):
                 ins = _norm(row[id_col])
                 if not ins:
@@ -148,7 +171,8 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
                 item = universe.setdefault(ins, {"ins_code": ins, "symbol": None,
                     "cSecVal": None, "lSecVal": None, "market": None, "sources": []})
                 for field, col in (("symbol", symbol_col), ("cSecVal", group_col),
-                                   ("lSecVal", group_name_col), ("market", market_col)):
+                                   ("lSecVal", group_name_col), ("market", market_col),
+                                   ("status", status_col)):
                     if col and _norm(row[col]) is not None:
                         item[field] = _norm(row[col])
                 provenance[ins].add(table)
@@ -212,10 +236,18 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
         ):
             present = [name for name in candidates if name in tables or
                        (name == "instrument_sectors.json" and reference_meta["present"])]
+            status = "missing_or_external"
+            if present:
+                status = "present_requires_completeness_validation"
+            if field == "cash dividends" and present == ["corporate_actions"]:
+                status = "candidate_source_requires_action_type_validation"
             field_sources.append({"field": field, "candidate_sources": list(candidates),
-                "available_tables_or_files": present, "status": "present" if present else "missing_or_external"})
+                "available_tables_or_files": present, "status": status})
         market_counts = Counter(
             item["market"] or "UNKNOWN" for item in universe.values()
+        )
+        status_counts = Counter(
+            item["status"] or "UNKNOWN" for item in universe.values()
         )
         action_summary = {}
         if "corporate_actions" in tables:
@@ -251,6 +283,7 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
                 "group_conflicts": group_conflicts,
             },
             "market_counts": dict(sorted(market_counts.items())),
+            "instrument_status_counts": dict(sorted(status_counts.items())),
             "table_coverage": table_coverage,
             "field_source_matrix": field_sources,
             "corporate_action_types": action_summary,
