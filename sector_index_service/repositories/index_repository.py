@@ -35,7 +35,10 @@ class IndexRepository:
         """)
         # Migrate Phase 1's old group-agnostic keys (e.g. sector_cap_price)
         # to a stable per-group identity without losing stored point history.
-        with self.connection:
+        if self.connection.in_transaction:
+            raise RuntimeError("index repository initialization requires no active transaction")
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
             legacy_rows = self.connection.execute("""
                 SELECT * FROM sector_index_definitions
             """).fetchall()
@@ -71,6 +74,10 @@ class IndexRepository:
                 self.connection.execute(
                     "DELETE FROM sector_index_definitions WHERE code=?", (old_code,)
                 )
+            self.connection.commit()
+        except BaseException:
+            self.connection.rollback()
+            raise
 
     def _write_series(self, series: IndexSeries) -> None:
         d = series.definition
