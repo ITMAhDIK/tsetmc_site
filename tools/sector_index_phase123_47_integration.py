@@ -68,15 +68,35 @@ def compare_series(expected, actual, group_code: str, series_code: str) -> list[
         issues.append({"group": group_code, "series": series_code, "issue": "point_count_mismatch", "expected": len(left), "actual": len(right)})
         return issues
     for a, b in zip(left, right):
-        if a.date != b.date or not math.isclose(a.value, b.value, rel_tol=1e-10, abs_tol=1e-8):
+        if a.date != b.date:
+            issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "date_mismatch", "actual": b.date})
+            continue
+        if not math.isclose(a.value, b.value, rel_tol=1e-10, abs_tol=1e-8):
             issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "index_value_mismatch", "expected": a.value, "actual": b.value})
         if a.daily_return is None or b.daily_return is None:
             if a.daily_return != b.daily_return:
                 issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "daily_return_null_mismatch"})
         elif not math.isclose(a.daily_return, b.daily_return, rel_tol=1e-10, abs_tol=1e-10):
             issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "daily_return_mismatch", "expected": a.daily_return, "actual": b.daily_return})
+        if a.divisor is None or b.divisor is None:
+            if a.divisor != b.divisor:
+                issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "divisor_null_mismatch"})
+        elif not math.isclose(a.divisor, b.divisor, rel_tol=1e-10, abs_tol=1e-10):
+            issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "divisor_mismatch"})
+        if a.constituent_count != b.constituent_count:
+            issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "constituent_count_mismatch"})
+        for field in ("weights", "applied_weights"):
+            expected_weights = dict(a.metadata.get(field) or {})
+            actual_weights = dict(b.metadata.get(field) or {})
+            if set(expected_weights) != set(actual_weights):
+                issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": f"{field}_constituents_mismatch"})
+                continue
+            for symbol in sorted(expected_weights):
+                if not math.isclose(float(expected_weights[symbol]), float(actual_weights[symbol]), rel_tol=1e-10, abs_tol=1e-10):
+                    issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": f"{field}_value_mismatch", "symbol": symbol})
+        if sorted(a.metadata.get("active_constituents") or []) != sorted(b.metadata.get("active_constituents") or []):
+            issues.append({"group": group_code, "series": series_code, "date": a.date, "issue": "active_constituents_mismatch"})
     return issues
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -160,9 +180,38 @@ def main():
             "phase2_persistence_and_adapter": "not_run",
             "phase3_checkpointed_backfill": "not_run",
             "four_series_compared": False,
+            "four_series_prefix_compared": False,
             "idempotent_rerun": False,
         }
         report["group_results"][group_code] = group_report
+        coverage_rows: dict[str, set[str]] = {}
+        for observation in inputs.observations:
+            coverage_rows.setdefault(observation.date, set()).add(observation.instrument_id)
+        coverage_gaps = []
+        missing_by_symbol = Counter()
+        complete_sessions = 0
+        for day, observed_ids in sorted(coverage_rows.items()):
+            active_ids = {
+                member.instrument_id for member in inputs.constituents
+                if member.active_on(day)
+            }
+            missing_ids = sorted(active_ids - observed_ids)
+            if missing_ids:
+                coverage_gaps.append({"date": day, "missing_instrument_ids": missing_ids})
+                for instrument_id in missing_ids:
+                    missing_by_symbol[instrument_id] += 1
+            else:
+                complete_sessions += 1
+        total_sessions = len(coverage_rows)
+        group_report["price_coverage"] = {
+            "calendar_sessions_in_union": total_sessions,
+            "complete_sessions": complete_sessions,
+            "incomplete_sessions": len(coverage_gaps),
+            "complete_session_pct": round(100.0 * complete_sessions / total_sessions, 4) if total_sessions else 0.0,
+            "missing_observations_by_symbol": dict(sorted(missing_by_symbol.items())),
+            "first_gaps": coverage_gaps[:20],
+            "policy": "No forward-filled or fabricated prices; an active constituent gap blocks the affected index history",
+        }
         if not inputs.constituents or not inputs.observations:
             group_report["phase1_full_engine"] = "blocked_no_common_group_base_date"
             group_report["phase2_persistence_and_adapter"] = "blocked_no_constituents"
@@ -278,6 +327,12 @@ def main():
                 if not match:
                     raise RuntimeError(f"group {group_code}: Phase 3 error has no parseable date") from exc
                 error_date = match.group(1)
+                if not coverage_gaps or coverage_gaps[0]["date"] != error_date:
+                    raise RuntimeError(
+                        f"group {group_code}: engine failure date {error_date} does not match "
+                        f"the first audited price-coverage gap "
+                        f"{coverage_gaps[0]['date'] if coverage_gaps else None}"
+                    ) from exc
                 error_rows = checkpoint_repo.errors(group_code)
                 if not any(
                     row["error_date"] == error_date
@@ -429,6 +484,36 @@ def main():
                     "phase1_error": str(phase1_error) if phase1_error else None,
                     "phase3_error": str(phase3_error) if phase3_error else None,
                 })
+            else:
+                # Compare the complete valid prefix before the first source gap.
+                # This verifies Phase 1 and Phase 3 calculations on real multi-symbol
+                # histories even when the full series must correctly fail closed.
+                error_date = group_report["phase3_error_date"]
+                prefix_observations = tuple(
+                    row for row in phase2_observations if row.date < error_date
+                )
+                phase1_prefix = build_four_indices(
+                    group_code, prefix_observations, persisted_members, phase2_actions
+                )
+                prefix_issues = []
+                prefix_counts = {}
+                for code in phase1_prefix:
+                    phase3_prefix = index_repo.load_series(code, group_code=group_code)
+                    if phase3_prefix is None:
+                        prefix_issues.append({
+                            "group": group_code, "series": code,
+                            "issue": "phase3_prefix_series_missing",
+                        })
+                        continue
+                    prefix_counts[code] = len(phase3_prefix.points)
+                    prefix_issues.extend(
+                        compare_series(phase1_prefix[code], phase3_prefix, group_code, code)
+                    )
+                if prefix_issues:
+                    report["integration_errors"].extend(prefix_issues)
+                else:
+                    group_report["four_series_prefix_compared"] = True
+                    group_report["phase1_phase3_prefix_points"] = prefix_counts
         except Exception as exc:
             group_report["error"] = f"{type(exc).__name__}: {exc}"
             report["integration_errors"].append({
@@ -444,6 +529,13 @@ def main():
         and value["phase2_persistence_and_adapter"] == "passed"
         and value["phase3_checkpointed_backfill"] == "passed"
         and value["four_series_compared"] and value["idempotent_rerun"]
+    )
+    report["prefix_compared_groups"] = sum(
+        1 for value in report["group_results"].values()
+        if value["four_series_prefix_compared"]
+    )
+    report["integration_verified_groups"] = (
+        report["successful_groups"] + report["prefix_compared_groups"]
     )
     report["blocked_groups"] = sum(
         1 for value in report["group_results"].values()
@@ -472,6 +564,8 @@ def main():
         "unmapped_files": len(unmapped),
         "groups_loaded": len(groups),
         "successful_groups": report["successful_groups"],
+        "prefix_compared_groups": report["prefix_compared_groups"],
+        "integration_verified_groups": report["integration_verified_groups"],
         "blocked_groups": report["blocked_groups"],
         "structural_failures": len(structural_failures),
         "file_integrity_errors": len(integrity_errors),
