@@ -1,10 +1,19 @@
 from __future__ import annotations
+
+import json
 import sqlite3
+from datetime import date
+
 from ..models.constituent import Constituent, ConstituentChange
+from ..models.constituent_history import IndexConstituent, IndexEvent
+
 
 class ConstituentRepository:
+    """Persist effective-dated membership, daily weights and auditable index events."""
+
     def __init__(self, connection: sqlite3.Connection):
         self.connection = connection
+        self.connection.row_factory = sqlite3.Row
 
     def initialize(self) -> None:
         self.connection.executescript("""
@@ -19,24 +28,193 @@ class ConstituentRepository:
             PRIMARY KEY(instrument_id, effective_date, action)
         );
         """)
+        columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(sector_index_constituents)")}
+        if "index_id" not in columns:
+            self.connection.execute("ALTER TABLE sector_index_constituents ADD COLUMN index_id TEXT")
+        if "initial_weight" not in columns:
+            self.connection.execute("ALTER TABLE sector_index_constituents ADD COLUMN initial_weight REAL")
+        if "adjustment_factor" not in columns:
+            self.connection.execute("ALTER TABLE sector_index_constituents ADD COLUMN adjustment_factor REAL NOT NULL DEFAULT 1.0")
+        self.connection.executescript("""
+            CREATE TABLE IF NOT EXISTS sector_index_constituent_history (
+                index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
+                valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
+                adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
+                exclusion_reason TEXT, source_reference TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(index_id, ins_code, valid_from),
+                CHECK(valid_to IS NULL OR valid_to >= valid_from),
+                CHECK(initial_weight IS NULL OR (initial_weight >= 0 AND initial_weight <= 1)),
+                CHECK(adjustment_factor > 0),
+                CHECK(eligible = 1 OR exclusion_reason IS NOT NULL)
+            );
+            CREATE INDEX IF NOT EXISTS idx_sector_constituent_asof
+                ON sector_index_constituent_history(index_id, valid_from, valid_to);
+            CREATE TABLE IF NOT EXISTS sector_index_constituent_weights (
+                index_id TEXT NOT NULL, ins_code TEXT NOT NULL, date TEXT NOT NULL,
+                weight REAL NOT NULL, weight_type TEXT NOT NULL DEFAULT 'actual',
+                source_reference TEXT, PRIMARY KEY(index_id, ins_code, date, weight_type),
+                CHECK(weight >= 0 AND weight <= 1)
+            );
+            CREATE INDEX IF NOT EXISTS idx_sector_constituent_weights_date
+                ON sector_index_constituent_weights(index_id, date);
+            CREATE TABLE IF NOT EXISTS sector_index_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT, index_id TEXT NOT NULL,
+                ins_code TEXT NOT NULL, event_type TEXT NOT NULL, effective_date TEXT NOT NULL,
+                adjustment_factor REAL NOT NULL DEFAULT 1.0, source_reference TEXT,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(index_id, ins_code, event_type, effective_date, source_reference),
+                CHECK(adjustment_factor > 0)
+            );
+            CREATE INDEX IF NOT EXISTS idx_sector_index_events_date
+                ON sector_index_events(index_id, effective_date, ins_code);
+        """)
+        self.connection.execute("""
+            INSERT OR IGNORE INTO sector_index_constituent_history
+                (index_id, ins_code, group_code, valid_from, valid_to, adjustment_factor,
+                 eligible, exclusion_reason, source_reference)
+            SELECT 'sector:' || group_code, instrument_id, group_code, effective_from, effective_to,
+                   COALESCE(adjustment_factor, 1.0), eligible, exclusion_reason, 'phase1_legacy'
+            FROM sector_index_constituents
+        """)
+        self.connection.execute("""
+            UPDATE sector_index_constituents
+            SET index_id='sector:' || group_code, adjustment_factor=COALESCE(adjustment_factor, 1.0)
+            WHERE index_id IS NULL OR index_id=''
+        """)
+        self.connection.commit()
 
+    @staticmethod
+    def _overlap(a_from: str, a_to: str | None, b_from: str, b_to: str | None) -> bool:
+        return (a_to is None or b_from <= a_to) and (b_to is None or a_from <= b_to)
+
+    def add_membership(self, item: IndexConstituent, source_reference: str | None = None) -> None:
+        with self.connection:
+            rows = self.connection.execute(
+                "SELECT valid_from, valid_to FROM sector_index_constituent_history WHERE index_id=? AND ins_code=?",
+                (item.index_id, item.ins_code)).fetchall()
+            for row in rows:
+                if self._overlap(item.valid_from, item.valid_to, row["valid_from"], row["valid_to"]):
+                    raise ValueError(f"overlapping membership interval for {item.index_id}/{item.ins_code}")
+            self.connection.execute("""
+                INSERT INTO sector_index_constituent_history
+                (index_id, ins_code, group_code, valid_from, valid_to, initial_weight,
+                 adjustment_factor, eligible, exclusion_reason, source_reference)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (item.index_id, item.ins_code, item.group_code, item.valid_from, item.valid_to,
+                  item.initial_weight, item.adjustment_factor, int(item.eligible), item.exclusion_reason, source_reference))
+
+    def close_membership(self, index_id: str, ins_code: str, valid_to: str) -> None:
+        date.fromisoformat(valid_to)
+        with self.connection:
+            rows = self.connection.execute("""
+                SELECT valid_from FROM sector_index_constituent_history
+                WHERE index_id=? AND ins_code=? AND valid_to IS NULL ORDER BY valid_from DESC
+            """, (index_id, ins_code)).fetchall()
+            if len(rows) != 1:
+                raise ValueError(f"expected exactly one open membership for {index_id}/{ins_code}")
+            if valid_to < rows[0]["valid_from"]:
+                raise ValueError("valid_to cannot precede valid_from")
+            self.connection.execute("""
+                UPDATE sector_index_constituent_history SET valid_to=?
+                WHERE index_id=? AND ins_code=? AND valid_from=?
+            """, (valid_to, index_id, ins_code, rows[0]["valid_from"]))
+
+    def constituents_on(self, index_id: str, day: str) -> tuple[IndexConstituent, ...]:
+        date.fromisoformat(day)
+        rows = self.connection.execute("""
+            SELECT * FROM sector_index_constituent_history
+            WHERE index_id=? AND eligible=1 AND valid_from<=?
+              AND (valid_to IS NULL OR valid_to>=?) ORDER BY ins_code
+        """, (index_id, day, day)).fetchall()
+        return tuple(IndexConstituent(r["index_id"], r["ins_code"], r["group_code"], r["valid_from"],
+            r["valid_to"], r["initial_weight"], r["adjustment_factor"], bool(r["eligible"]), r["exclusion_reason"])
+            for r in rows)
+
+    def record_weights(self, index_id: str, day: str, weights: dict[str, float],
+                       weight_type: str = "actual", source_reference: str | None = None) -> None:
+        date.fromisoformat(day)
+        if not index_id or weight_type not in {"actual", "initial", "rebalance"}:
+            raise ValueError("index_id and a supported weight_type are required")
+        if any(not isinstance(w, (int, float)) or w < 0 or w > 1 for w in weights.values()):
+            raise ValueError("weights must be between 0 and 1")
+        if weights and abs(sum(weights.values()) - 1.0) > 1e-6:
+            raise ValueError("constituent weights must sum to 1")
+        active = {item.ins_code for item in self.constituents_on(index_id, day)}
+        if set(weights) != active:
+            raise ValueError("weight symbols must exactly match active constituents on the requested date")
+        with self.connection:
+            self.connection.execute("DELETE FROM sector_index_constituent_weights WHERE index_id=? AND date=? AND weight_type=?",
+                                    (index_id, day, weight_type))
+            self.connection.executemany("""
+                INSERT INTO sector_index_constituent_weights
+                (index_id, ins_code, date, weight, weight_type, source_reference) VALUES (?, ?, ?, ?, ?, ?)
+            """, [(index_id, code, day, float(weight), weight_type, source_reference)
+                  for code, weight in sorted(weights.items())])
+
+    def weights_on(self, index_id: str, day: str, weight_type: str = "actual") -> dict[str, float]:
+        rows = self.connection.execute("""
+            SELECT ins_code, weight FROM sector_index_constituent_weights
+            WHERE index_id=? AND date=? AND weight_type=? ORDER BY ins_code
+        """, (index_id, day, weight_type)).fetchall()
+        return {r["ins_code"]: r["weight"] for r in rows}
+
+    def append_event(self, event: IndexEvent) -> int:
+        with self.connection:
+            cur = self.connection.execute("""
+                INSERT INTO sector_index_events
+                (index_id, ins_code, event_type, effective_date, adjustment_factor, source_reference, metadata_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (event.index_id, event.ins_code, event.event_type, event.effective_date,
+                  event.adjustment_factor, event.source_reference,
+                  json.dumps(event.metadata or {}, ensure_ascii=False, sort_keys=True)))
+            return int(cur.lastrowid)
+
+    def events_on(self, index_id: str, day: str) -> tuple[IndexEvent, ...]:
+        rows = self.connection.execute("""
+            SELECT * FROM sector_index_events WHERE index_id=? AND effective_date=? ORDER BY event_id
+        """, (index_id, day)).fetchall()
+        return tuple(IndexEvent(r["ins_code"], r["event_type"], r["effective_date"], r["index_id"],
+            r["adjustment_factor"], r["source_reference"], json.loads(r["metadata_json"])) for r in rows)
+
+    def is_suspended(self, index_id: str, ins_code: str, day: str) -> bool:
+        rows = self.connection.execute("""
+            SELECT event_type FROM sector_index_events
+            WHERE index_id=? AND ins_code=? AND effective_date<=?
+              AND event_type IN ('suspension', 'resumption') ORDER BY effective_date, event_id
+        """, (index_id, ins_code, day)).fetchall()
+        suspended = False
+        for row in rows:
+            suspended = row["event_type"] == "suspension"
+        return suspended
+
+    # Phase 1 compatibility: these methods never infer historical membership from a current snapshot.
     def replace_group(self, group_code: str, constituents: list[Constituent]) -> None:
         if any(c.group_code != group_code for c in constituents):
             raise ValueError("all constituents must belong to the requested group")
-        # Upsert only supplied effective-dated rows. Never erase older membership
-        # history merely because a caller is refreshing the current group snapshot.
-        with self.connection:
-            self.connection.executemany("""INSERT INTO sector_index_constituents
-            (instrument_id, group_code, effective_from, effective_to, eligible, exclusion_reason)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(instrument_id, group_code, effective_from) DO UPDATE SET
-            effective_to=excluded.effective_to, eligible=excluded.eligible,
-            exclusion_reason=excluded.exclusion_reason""", [(c.instrument_id, c.group_code, c.effective_from, c.effective_to,
-                int(c.eligible), c.exclusion_reason) for c in constituents])
+        for c in constituents:
+            item = IndexConstituent(f"sector:{group_code}", c.instrument_id, group_code, c.effective_from,
+                c.effective_to, None, 1.0, c.eligible, c.exclusion_reason)
+            with self.connection:
+                self.connection.execute("""
+                    INSERT INTO sector_index_constituent_history
+                    (index_id, ins_code, group_code, valid_from, valid_to, initial_weight,
+                     adjustment_factor, eligible, exclusion_reason, source_reference)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(index_id, ins_code, valid_from) DO UPDATE SET
+                    valid_to=excluded.valid_to, eligible=excluded.eligible, exclusion_reason=excluded.exclusion_reason
+                """, (item.index_id, item.ins_code, item.group_code, item.valid_from, item.valid_to,
+                      item.initial_weight, item.adjustment_factor, int(item.eligible), item.exclusion_reason,
+                      "phase1_compatibility"))
 
     def list_group(self, group_code: str) -> tuple[Constituent, ...]:
-        rows = self.connection.execute("SELECT * FROM sector_index_constituents WHERE group_code=? ORDER BY effective_from, instrument_id", (group_code,)).fetchall()
-        return tuple(Constituent(r["instrument_id"], r["group_code"], r["effective_from"], r["effective_to"], bool(r["eligible"]), r["exclusion_reason"]) for r in rows)
+        rows = self.connection.execute("""
+            SELECT ins_code, group_code, valid_from, valid_to, eligible, exclusion_reason
+            FROM sector_index_constituent_history WHERE group_code=? ORDER BY valid_from, ins_code
+        """, (group_code,)).fetchall()
+        return tuple(Constituent(r["ins_code"], r["group_code"], r["valid_from"], r["valid_to"],
+            bool(r["eligible"]), r["exclusion_reason"]) for r in rows)
 
     def append_change(self, change: ConstituentChange) -> None:
         with self.connection:
