@@ -12,6 +12,10 @@ from sector_index_service.validation.independent import (
     independent_equal_weight_return,
     independent_weighted_return,
 )
+from sector_index_service.validation.methodology import (
+    METHODOLOGY_FIELDS,
+    assess_methodology_alignment,
+)
 
 
 def test_independent_market_cap_and_equal_weight_reference_returns():
@@ -150,3 +154,60 @@ def test_phase4_independent_benchmark_requires_two_synchronous_member_sessions()
             history, ["A", "B"], shares_outstanding={"A": 1, "B": 1}
         )
 
+
+
+def _methodology_manifest(**overrides):
+    values = {
+        "index_type": "industry_price",
+        "base_date": "2020-01-01",
+        "base_value": 1000,
+        "return_basis": "price_return",
+        "dividend_policy": "excluded",
+        "member_universe": "effective_dated_official_members",
+        "shares_basis": "issued_shares",
+        "weighting_method": "market_cap",
+        "adjustment_method": "official_divisor",
+        "corporate_action_policy": "verified_exchange_actions",
+        "suspension_policy": "official_previous_close_carry_forward",
+        "price_basis": "official_exchange_close",
+        "trading_calendar": "official_exchange_sessions",
+        "source_reference": "https://official.example/methodology",
+        "verified": True,
+    }
+    values.update(overrides)
+    return values
+
+
+def test_phase4_methodology_gate_accepts_only_complete_verified_identical_manifests():
+    calculated = _methodology_manifest(source_reference="internal://engine/method-v1")
+    official = _methodology_manifest()
+    report = assess_methodology_alignment(calculated, official)
+    assert report["status"] == "aligned"
+    assert report["mismatches"] == []
+    assert set(METHODOLOGY_FIELDS).issubset(calculated)
+
+
+def test_phase4_methodology_gate_reports_type_base_dividend_member_and_adjustment_mismatches():
+    calculated = _methodology_manifest(source_reference="internal://engine/method-v1")
+    official = _methodology_manifest(
+        index_type="industry_total_return",
+        base_date="2010-01-01",
+        dividend_policy="reinvested_net",
+        member_universe="current_snapshot",
+        adjustment_method="no_divisor",
+    )
+    report = assess_methodology_alignment(calculated, official)
+    assert report["status"] == "mismatch"
+    assert {item["field"] for item in report["mismatches"]} == {
+        "index_type", "base_date", "dividend_policy", "member_universe", "adjustment_method"
+    }
+
+
+def test_phase4_methodology_gate_never_treats_missing_or_unverified_official_data_as_aligned():
+    calculated = _methodology_manifest(source_reference="internal://engine/method-v1")
+    official = _methodology_manifest(verified=False, source_reference="")
+    official.pop("base_date")
+    report = assess_methodology_alignment(calculated, official)
+    assert report["status"] == "unverified"
+    assert "base_date" in report["official_missing_fields"]
+    assert report["official_evidence_verified"] is False
