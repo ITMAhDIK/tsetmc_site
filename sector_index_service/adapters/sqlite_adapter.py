@@ -159,6 +159,24 @@ def load_group_inputs(
         if not all((share_id, share_date, share_value)):
             raise DataAdapterError("company_daily must expose instrument ID, date, and total company shares")
 
+        # Reference-only IDs are reconciliation findings, not live constituents.
+        # Apply reference classification only to instruments that exist in source
+        # tables; never expand the calculation universe from the reference snapshot.
+        database_ids: set[str] = set()
+        for source_table in ("companies", "equity_universe", "trading_days", "company_daily"):
+            if source_table not in tables:
+                continue
+            source_cols = _columns(conn, source_table)
+            source_id = _choose(source_cols, ("ins_code", "instrument_id"))
+            if source_id:
+                table_q = '"' + source_table.replace('"', '""') + '"'
+                id_q = '"' + source_id.replace('"', '""') + '"'
+                database_ids.update(
+                    str(row[0]).strip() for row in conn.execute(
+                        f"SELECT DISTINCT {id_q} FROM {table_q} WHERE {id_q} IS NOT NULL"
+                    ) if str(row[0]).strip()
+                )
+
         sector_by_id: dict[str, str] = {}
         sector_source = None
         if "equity_universe" in tables:
@@ -171,7 +189,8 @@ def load_group_inputs(
                         sector_by_id[str(row[id_col]).strip()] = str(row[group_col]).strip()
                 sector_source = "equity_universe"
         for instrument_id, row in reference.items():
-            sector_by_id.setdefault(instrument_id, row["cSecVal"])
+            if instrument_id in database_ids and row["cSecVal"]:
+                sector_by_id.setdefault(instrument_id, row["cSecVal"])
         selected_ids = {instrument_id for instrument_id, code in sector_by_id.items() if code == str(group_code)}
         if not selected_ids:
             raise DataAdapterError(f"no instruments found for group {group_code}")
