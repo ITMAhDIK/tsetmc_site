@@ -99,6 +99,12 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     }
     classification_path = tmp_path / "official-classification.json"
     classification_path.write_text(json.dumps(industry_data, ensure_ascii=False), encoding="utf-8")
+    audit_path = tmp_path / "phase0-audit.json"
+    audit_path.write_text(json.dumps(audit, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(
+        runner, "audit_dataset",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Phase 0 audit should be reused")),
+    )
 
     result = runner.build_reports(
         tmp_path / "dataset",
@@ -106,6 +112,7 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
         "dataset-revision",
         classification_path,
         "fixture-tree-sha",
+        audit_path,
     )
 
     assert result["group_count"] == 3
