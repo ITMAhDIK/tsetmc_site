@@ -775,7 +775,7 @@ def build_reports(
         f"- Repository workbooks outside eligible classification: {len(reconciliation['selected_workbooks_not_in_eligible_classification'])}",
         "",
         "## Interpretation", "",
-        "Every instrument workbook in the pinned repository is audited. Official industry index membership, 30-day constituent price histories and published index levels are collected from TSETMC. Independent equal-weight and available market-cap-weighted diagnostics are calculated against those official levels. The Phase 4 gate remains blocked until historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment are methodologically aligned. No missing observations are fabricated or imputed.",
+        "Every instrument workbook in the pinned repository is audited. Official industry index membership, 30-day constituent price histories and published index levels are collected from TSETMC. Independent equal-weight and available market-cap-weighted diagnostics are calculated against those official levels. The Phase 4 gate remains blocked until historical membership, official share-count/free-float basis, dividend policy, divisor adjustments, corporate actions and trading-state treatment are methodologically aligned. No missing observations are fabricated or imputed.",
         "",
         "## Required next inputs", "",
         "1. Official weighting/share-count basis (issued shares versus free float) and divisor adjustment rules for each market and industry index.",
