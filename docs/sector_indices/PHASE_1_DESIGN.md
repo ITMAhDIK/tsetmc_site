@@ -21,7 +21,7 @@ All series default to a base value of 1000. The API builds four distinct definit
 - Cash dividends enter only total-return calculations. Price-return and total-return outputs remain separate.
 - Stock splits/bonus share multipliers normalize the prior close for comparable price returns. Corporate actions are rejected unless verified by default.
 - Active constituents are effective-dated. Missing observations, stale prices, duplicate symbol/date rows, and complete constituent turnover fail closed rather than silently dropping data.
-- A new constituent starts contributing from its first observed close; its first return is measured from the next session.
+- A new constituent starts contributing from its first observed close; its first return is measured from the next session. Effective membership changes trigger a one-off equal-weight reset so the next session reflects the new member set; scheduled monthly/quarterly resets remain in force.
 - Divisor helpers expose continuity math. Full transition policy for IPOs, removals, rights issues, and other exceptional events remains an explicit follow-on refinement and is not inferred from unverified labels.
 
 ## Components
