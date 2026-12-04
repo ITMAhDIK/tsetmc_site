@@ -330,7 +330,11 @@ def reconstruct_dated_share_history(
     event_counts = {}
     for code in codes:
         dates = sorted(price_dates[code])
-        current = _finite_decimal(current_shares.get(code), f"current_shares[{code}]")
+        try:
+            current = _finite_decimal(current_shares.get(code), f"current_shares[{code}]")
+        except ValidationInputError:
+            rejected[code] = "missing_current_shares_or_member_price_dates"
+            continue
         if current <= 0 or not dates:
             rejected[code] = "missing_current_shares_or_member_price_dates"
             continue
@@ -343,8 +347,11 @@ def reconstruct_dated_share_history(
         seen = set()
         for event in source.get("events", []):
             day = _normalise_day(event.get("dEven"))
-            old = _finite_decimal(event.get("numberOfShareOld"), f"{code}.old_shares")
-            new = _finite_decimal(event.get("numberOfShareNew"), f"{code}.new_shares")
+            try:
+                old = _finite_decimal(event.get("numberOfShareOld"), f"{code}.old_shares")
+                new = _finite_decimal(event.get("numberOfShareNew"), f"{code}.new_shares")
+            except ValidationInputError:
+                continue
             if not day or old <= 0 or new <= 0:
                 continue
             key = (day, old, new)
