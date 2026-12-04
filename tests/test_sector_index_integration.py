@@ -8,6 +8,9 @@ from pathlib import Path
 from tools.sector_index_phase0_audit import audit_database
 from sector_index_service.adapters.sqlite_adapter import DataAdapterError, calculate_loaded_indices, load_group_inputs
 from sector_index_service.repositories.index_repository import IndexRepository
+from sector_index_service.repositories.constituent_repository import ConstituentRepository
+from sector_index_service.models.constituent_history import IndexConstituent
+from sector_index_service.jobs.daily_calculation import run_loaded_calculation
 
 
 class Phase0Phase1IntegrationTests(unittest.TestCase):
@@ -273,6 +276,71 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertFalse(states["2026-01-01"])
         self.assertTrue(states["2026-01-02"])
         self.assertFalse(states["2026-01-03"])
+
+
+
+    def test_phase0_phase1_phase2_pipeline_persists_all_four_series_and_daily_weights_atomically(self):
+        audit = audit_database(str(self.db_path), str(self.reference_path))
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+
+        db = sqlite3.connect(":memory:")
+        index_repository = IndexRepository(db)
+        constituent_repository = ConstituentRepository(db)
+        index_repository.initialize()
+        constituent_repository.initialize()
+        for item in inputs.constituents:
+            constituent_repository.add_membership(IndexConstituent(
+                index_id="sector:10",
+                ins_code=item.instrument_id,
+                group_code=item.group_code,
+                valid_from=item.effective_from,
+                valid_to=item.effective_to,
+                eligible=item.eligible,
+                exclusion_reason=item.exclusion_reason,
+            ))
+
+        result = run_loaded_calculation(inputs, index_repository, constituent_repository)
+        self.assertEqual(len(result), 4)
+        for code, series in result.items():
+            self.assertEqual(index_repository.load_series(code), series)
+            weights = db.execute("""
+                SELECT COUNT(*), COUNT(DISTINCT date), COUNT(DISTINCT ins_code)
+                FROM sector_index_constituent_weights WHERE index_id=?
+            """, (f"sector:10:{code}",)).fetchone()
+            self.assertEqual(weights, (6, 3, 2))
+            for point in series.points:
+                saved = constituent_repository.weights_on(f"sector:10:{code}", point.date)
+                self.assertEqual(set(saved), set(point.metadata["active_constituents"]))
+                self.assertAlmostEqual(sum(saved.values()), 1.0)
+        db.close()
+
+    def test_phase0_phase1_phase2_bundle_rolls_back_all_series_when_weight_write_fails(self):
+        audit = audit_database(str(self.db_path), str(self.reference_path))
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+
+        db = sqlite3.connect(":memory:")
+        index_repository = IndexRepository(db)
+        constituent_repository = ConstituentRepository(db)
+        index_repository.initialize()
+        constituent_repository.initialize()
+        for item in inputs.constituents:
+            constituent_repository.add_membership(IndexConstituent(
+                index_id="sector:10", ins_code=item.instrument_id, group_code=item.group_code,
+                valid_from=item.effective_from, valid_to=item.effective_to,
+            ))
+        db.execute("""
+            CREATE TRIGGER reject_phase2_weights BEFORE INSERT ON sector_index_constituent_weights
+            WHEN NEW.index_id='sector:10:sector_equal_price'
+            BEGIN SELECT RAISE(ABORT, 'forced weight persistence failure'); END
+        """)
+        db.commit()
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "forced weight persistence failure"):
+            run_loaded_calculation(inputs, index_repository, constituent_repository)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sector_index_points").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sector_index_definitions").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sector_index_constituent_weights").fetchone()[0], 0)
+        db.close()
 
 
 if __name__ == "__main__":
