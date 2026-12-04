@@ -1,0 +1,113 @@
+name: Backend Phases 0-3 Integration
+on:
+  push:
+    branches:
+      - fix/backend-stabilization
+    paths:
+      - 'site_api/**'
+      - 'market_data_service/**'
+      - 'identity_service/**'
+      - 'commerce_service/**'
+      - 'tests/architecture/test_phase_0_1_2_integration.py'
+      - 'tests/architecture/test_phase_1_2_3_integration.py'
+      - 'tests/architecture/test_api_contract.py'
+      - 'tests/architecture/test_http_handler_contract.py'
+      - 'tests/architecture/test_market_data_microservice.py'
+      - 'tests/architecture/test_refresh_worker.py'
+      - 'tests/market_data/**'
+      - 'tests/test_market_service.py'
+      - 'tests/test_dispatch_api_golden.py'
+      - 'tests/test_legacy_route_characterization.py'
+      - '.github/workflows/backend-phases-0-3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-phases-0-3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: tloomberg_saas_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tloomberg_saas_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      SAAS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_saas_test
+      SAAS_TEST_DATABASE_NAME: tloomberg_saas_test
+      SAAS_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_saas_test
+      SAAS_EXPECTED_DATABASE_NAME: tloomberg_saas_test
+      IDENTITY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_identity_test
+      IDENTITY_TEST_DATABASE_NAME: tloomberg_identity_test
+      IDENTITY_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_identity_test
+      IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity_test
+      COMMERCE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_commerce_test
+      COMMERCE_TEST_DATABASE_NAME: tloomberg_commerce_test
+      COMMERCE_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_commerce_test
+      COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install focused backend dependencies
+        run: |
+          python -m pip install -r requirements-saas.txt
+          python -m pip install -r requirements-market-data.txt
+          python -m pip install pytest openpyxl
+      - name: Apply SaaS database migrations
+        run: |
+          python scripts/manage_saas_migrations.py --apply
+          python scripts/manage_saas_migrations.py --check
+      - name: Create isolated Identity database
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres", autocommit=True) as conn:
+              conn.execute("CREATE DATABASE tloomberg_identity_test")
+          PY
+      - name: Apply Identity migrations
+        run: |
+          python scripts/manage_identity_migrations.py --apply
+          python scripts/manage_identity_migrations.py --check
+      - name: Create isolated Commerce database
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres", autocommit=True) as conn:
+              conn.execute("CREATE DATABASE tloomberg_commerce_test")
+          PY
+      - name: Apply Commerce migrations
+        run: |
+          python scripts/manage_commerce_migrations.py --apply
+          python scripts/manage_commerce_migrations.py --check
+      - name: Phase 0-2 contract, HTTP and worker integration
+        run: |
+          python -m pytest -q \
+            tests/architecture/test_api_contract.py \
+            tests/architecture/test_http_handler_contract.py \
+            tests/architecture/test_refresh_worker.py \
+            tests/architecture/test_phase_0_1_2_integration.py \
+            tests/test_dispatch_api_golden.py \
+            tests/test_legacy_route_characterization.py
+      - name: Phase 3 Market Data and three-service integration
+        run: |
+          python -m pytest -q \
+            tests/market_data \
+            tests/architecture/test_market_data_microservice.py \
+            tests/architecture/test_phase_1_2_3_integration.py \
+            tests/test_market_service.py
