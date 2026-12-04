@@ -88,3 +88,6 @@ For the explicitly requested `وسپهر3` workbook alone, the sample contains 1
 ### Remaining Phase 0 blockers
 
 **Acceptance remains NOT PASSED.** This workbook sample is not a substitute for the live Tloomberg database audit. It does not establish the complete instrument universe or TSE/IFB/ETF/commodity/energy coverage, complete daily adjusted price history, point-in-time shares for every instrument/date, historical group membership, or complete verified cash-dividend history. The real SQLite audit and its reconciliation/coverage evidence are still required before Phase 0 can pass or any index formulas can be implemented.
+
+
+**Pinned-source rerun:** The workbook downloader now pins dataset source commit `679ecac29ecf182da00c64c2400ef84664947ab2` rather than following the moving `main` branch. The complete workflow passed again in GitHub Actions run **47410528430** on project commit `253cefdf1ee5ee12df1139ebee7a8a6f5825a53c`.
