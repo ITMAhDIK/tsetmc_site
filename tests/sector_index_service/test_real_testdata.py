@@ -393,7 +393,10 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
             price = _number(row.get("pClosing"))
             if code not in prices_by_code or not day or price is None or price <= 0:
                 continue
-            day = day[:10]
+            if len(day) == 8 and day.isdigit():
+                day = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+            else:
+                day = day[:10]
             previous = prices_by_code[code].get(day)
             if previous is not None and abs(previous - price) > max(0.01, abs(previous) * 1e-8):
                 conflict = True
