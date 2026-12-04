@@ -64,3 +64,44 @@ The workbook metadata reports 473,734 price records and 520,099 issued-share dat
 The workbook adapter and checkpoint engine are implemented and covered by synthetic tests. The full four-series historical backfill must remain blocked until the designated dataset provides effective-dated group membership and a complete verified cash-dividend-per-share history, and until the 70 unmatched instruments are reconciled. The current snapshot map must not be used as if it were historical membership. Once those inputs are added to the designated dataset, run the deep audit, then start the all-group backfill with the checkpointed runner.
 
 **Do not mark Phase 3 complete or publish historical sector indices on the basis of the synthetic checkpoint tests or current-sector snapshot mapping.**
+
+
+## Targeted integration test on the 47 smallest newly uploaded workbooks
+
+Latest run: [GitHub Actions run 47437483034](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47437483034) — workflow succeeded. The machine-readable report is published as the `sector-index-phase123-47-real-data-report` artifact.
+
+The manifest pins the 47 smallest XLSX files (by Git blob size) among the 102 XLSX files added in dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`. Total selected size: 651,422,876 bytes. All 47 Git blob hashes and workbook structures passed validation.
+
+| Measure | Result |
+|---|---:|
+| Selected workbooks | 47 / 47 |
+| File-integrity failures | 0 |
+| Workbook-structure failures | 0 |
+| Workbooks mapped to a current sector code | 26 |
+| Workbooks still missing a sector-code mapping | 21 |
+| Sector groups exercised | 14 |
+| Groups with all four complete series | 6 |
+| Groups with Phase 1/Phase 3 valid-prefix equality | 8 |
+| Groups with verified Phase 1–3 integration behavior | 14 |
+| Unexpected integration errors | 0 |
+
+For all 14 mapped groups, Phase 2 membership persistence and event adaptation passed. In the six groups with complete daily coverage, all four Phase 1 series matched the checkpointed Phase 3 series, including values, daily returns, divisors, weights, and active constituents; an exact rerun was idempotent.
+
+The other eight groups contain sparse daily-price gaps. Phase 1 and Phase 3 stop at the same first gap. Phase 3 logs the error, writes no partial point for the failed date, does not advance the checkpoint, and resumes to the same failure without changing the committed prefix. The four series in the valid prefix were independently compared between Phase 1 and Phase 3 and matched in all eight groups.
+
+| Group | First blocking date | Missing active instrument IDs |
+|---|---|---|
+| 27 | 2022-05-01 | `35445515321658835` |
+| 31 | 2017-10-15 | `39481233087768672` |
+| 32 | 2022-05-01 | `45641540066710190` |
+| 34 | 2024-06-18 | `50185721305191887` |
+| 44 | 2022-05-01 | `50039238182430288` |
+| 56 | 2017-10-15 | `505807179...; 536862...` |
+| 66 | 2019-01-30 | `63600824877528094` |
+| 70 | 2019-01-30 | `328458442...; 336916...` |
+
+The exact IDs and every incomplete session are recorded in the JSON artifact. No price was forward-filled or fabricated to force a pass.
+
+The separate `instrument_classification.xlsx` file provides market/board classification (for example `cgrValCot`) but does not contain the industry group field `cSecVal`; therefore the 21 unmatched workbooks remain unresolved rather than being assigned guessed sectors. The run status is `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`: software integration was verified for all 14 mapped groups, but complete index histories cannot be produced from this subset until missing price observations and the 21 sector mappings are reconciled.
+
+This targeted test does not certify historical group membership or complete cash-dividend coverage. The production gates below remain in force.
