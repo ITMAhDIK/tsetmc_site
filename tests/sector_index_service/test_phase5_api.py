@@ -649,3 +649,66 @@ def test_phase5_api_quality_filter_uses_validation_status(tmp_path, monkeypatch)
     finally:
         api.app.dependency_overrides.clear()
 
+def test_phase5_sector_names_are_persisted_and_returned_by_api(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "sector-metadata.sqlite"
+    _seed(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO sector_metadata
+            (group_code,sector_name,source,source_as_of,updated_at)
+            VALUES(?,?,?,?,?)""",
+            ("G1", "فلزات اساسی", "official-industry-classification",
+             "2026-01-03", "2026-01-03T16:00:00Z"),
+        )
+    client = _client(path, monkeypatch)
+    try:
+        listed = client.get("/api/v1/sector-indices")
+        row = next(x for x in listed.json()["data"] if x["sector_code"] == "G1")
+        assert row["sector_name"] == "فلزات اساسی"
+
+        detail = client.get("/api/v1/sector-indices/G1")
+        assert detail.json()["data"]["sector_name"] == "فلزات اساسی"
+
+        ranking = client.get(
+            "/api/v1/sector-indices/rankings",
+            params={"index_type": "sector_cap_price", "period": "daily"},
+        )
+        ranked = next(x for x in ranking.json()["data"] if x["sector_code"] == "G1")
+        assert ranked["sector_name"] == "فلزات اساسی"
+    finally:
+        api.app.dependency_overrides.clear()
+
+
+def test_phase5_sector_metadata_is_written_by_publication_transaction(tmp_path):
+    from sector_index_service.models.index import IndexDefinition, IndexValue, IndexVariant
+    from sector_index_service.repositories.index_repository import IndexRepository
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+
+    path = tmp_path / "publish-sector-metadata.sqlite"
+    repository = IndexRepository(path)
+    definition = IndexDefinition(
+        "G7:sector_cap_price", "G7", IndexVariant.SECTOR_CAP_PRICE,
+        base_date="2026-01-01",
+    )
+    repository.save_definition(definition)
+    repository.start_run("metadata-run", "2026-01-03T16:00:00Z",
+                         "2026-01-01", "2026-01-01", "fingerprint")
+    value = IndexValue(
+        definition.index_id, "2026-01-01", 1000.0, None, 1.0, 10000.0, 1
+    )
+    repository.save_stage_batch_and_checkpoint(
+        "metadata-run", [value], "2026-01-01", 1, "checksum",
+        "2026-01-03T16:00:00Z",
+    )
+    repository.promote_run(
+        "metadata-run", [definition], "2026-01-03T16:00:00Z",
+        sector_metadata=[{
+            "group_code": "G7", "sector_name": "خودرو",
+            "source": "official-industry-classification",
+            "source_as_of": "2026-01-03",
+        }],
+    )
+    metadata = SectorIndexReadRepository(str(path)).sector_metadata(["G7"])
+    assert metadata["G7"]["sector_name"] == "خودرو"
+
