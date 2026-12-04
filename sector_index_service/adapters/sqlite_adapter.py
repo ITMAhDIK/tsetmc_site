@@ -199,10 +199,10 @@ def load_group_inputs(
             history_rows = list(conn.execute("""
                 SELECT ins_code, group_code, valid_from, valid_to, eligible, exclusion_reason
                 FROM sector_index_constituents
-                WHERE group_code=? AND valid_from<=?
+                WHERE index_id=? AND group_code=? AND valid_from<=?
                   AND (valid_to IS NULL OR valid_to>=?)
                 ORDER BY valid_from, ins_code
-            """, (str(group_code), end_date or "9999-12-31", start_date or "0001-01-01")))
+            """, (f"sector:{group_code}", str(group_code), end_date or "9999-12-31", start_date or "0001-01-01")))
             history_count = conn.execute(
                 "SELECT COUNT(*) FROM sector_index_constituents"
             ).fetchone()[0]
