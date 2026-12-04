@@ -164,6 +164,37 @@ class ConstituentRepository:
         """, (index_id, day, weight_type)).fetchall()
         return {r["ins_code"]: r["weight"] for r in rows}
 
+    def record_series_weights(self, series, weight_type: str = "actual",
+                               source_reference: str | None = None) -> None:
+        """Persist the applied constituent weights carried by each calculated index point."""
+        index_id = series.definition.code
+        pending = []
+        for point in series.points:
+            weights = point.metadata.get("weights")
+            if weights is None:
+                raise ValueError(f"index point {point.date} has no constituent weight snapshot")
+            pending.append((point.date, dict(weights)))
+        # Validate and persist all dates as one transaction; do not leave partial history.
+        with self.connection:
+            for day, weights in pending:
+                if any(not isinstance(w, (int, float)) or w < 0 or w > 1 for w in weights.values()):
+                    raise ValueError(f"invalid constituent weight on {day}")
+                if weights and abs(sum(weights.values()) - 1.0) > 1e-6:
+                    raise ValueError(f"constituent weights do not sum to 1 on {day}")
+                active = {item.ins_code for item in self.constituents_on(index_id, day)}
+                if set(weights) != active:
+                    raise ValueError(f"weights do not match active membership on {day}")
+                self.connection.execute("""
+                    DELETE FROM sector_index_constituent_weights
+                    WHERE index_id=? AND date=? AND weight_type=?
+                """, (index_id, day, weight_type))
+                self.connection.executemany("""
+                    INSERT INTO sector_index_constituent_weights
+                    (index_id, ins_code, date, weight, weight_type, source_reference)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, [(index_id, code, day, float(weight), weight_type, source_reference)
+                      for code, weight in sorted(weights.items())])
+
     def append_event(self, event: IndexEvent) -> int:
         if event.event_type == "cash_dividend" and "total_return" not in event.index_id:
             raise ValueError("cash_dividend events must be attached to a total_return index")
