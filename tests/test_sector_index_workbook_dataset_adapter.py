@@ -139,5 +139,20 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         self.assertTrue(any("no common base session" in warning for warning in group.warnings))
 
 
+    def test_verified_share_action_with_valid_ratio_is_preserved(self):
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 100), ("2026-01-02", 110)],
+            action_status="verified",
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2026-01-01", 200), ("2026-01-02", 210)],
+        )
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        self.assertEqual(len(group.actions), 1)
+        self.assertEqual(group.actions[0].instrument_id, self.ids[0])
+        self.assertEqual(group.actions[0].share_multiplier, 1.5)
+
 if __name__ == "__main__":
     unittest.main()
