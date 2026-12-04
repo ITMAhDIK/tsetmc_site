@@ -40,11 +40,12 @@ The independent examples verify:
 - Equal weighting of the same returns => +5%.
 - Equal-weighted response to a small constituent move is larger than the
   market-cap-weighted response when the large constituent is unchanged.
-- A halted constituent represented by its last official close carried forward
-  contributes zero return while retaining its prior weight; the engine's
-  current `PriceObservation` contract does not include an explicit
-  `trading_state` flag, so halt-state provenance and stale-price detection
-  remain a blocker.
+- A missing member-price row is not evidence of a suspension. Independent
+  benchmark diagnostics use only synchronous dates on which every supplied
+  member has an observed close; they do not forward-fill missing prices.
+  The production engine's `PriceObservation` contract still has no explicit
+  `trading_state` or source-certified carry-forward flag, so official
+  suspension treatment remains a publication blocker.
 - Identical constituent returns produce identical cap/equal weighted returns.
 - Benchmark comparisons rebase at the first common date and report unmatched
   sessions, daily return MAE/RMSE, correlation, maximum return difference,
@@ -54,9 +55,14 @@ The independent examples verify:
 
 The test-data repository is pinned to
 `ITMAhDIK/tsetmc-affinity-test-data@d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`. These are official TSETMC-published instrument/workbook records curated into a selected research sample; the sample provenance is official, while its coverage is not exchange-wide.
-The Phase 0 audit inventory describes 147 instrument workbooks plus one
-classification workbook (148 XLSX files total). This is a selected research
-sample, not the exchange-wide universe.
+The current full-dataset validation workflow audits 249 instrument workbooks
+from the pinned dataset revision
+`679ecac29ecf182da00c64c2400ef84664947ab2`. The latest audit found 1,173
+eligible classified instruments, 197 eligible identities matched to the
+repository workbooks, 976 eligible identities absent from that repository
+sample, and 52 workbooks outside the eligible classification. The sample is
+therefore not the exchange-wide universe, even though its source records are
+official TSETMC workbooks.
 
 The Phase 4 job regenerates machine-readable reports from the selected sample. The immutable dataset Git tree is `f158113e0324ff587152972042927a776ca151a2`, pinned by commit `d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`:
 `group_coverage.csv`, `universe_reconciliation.csv`, `data_quality.csv`,
@@ -79,8 +85,9 @@ Important limitations are retained:
 - No complete expected trading calendar is supplied, so calendar-session
   completeness is not inferred from date gaps.
 - The production `PriceObservation` contract has no explicit trading-state
-  field. A carried-forward close scenario is numerically tested, but halt
-  provenance and stale-price exposure are not certifiable.
+  field. Independent benchmark diagnostics exclude non-synchronous price
+  observations rather than carrying them forward; official halt/resumption
+  provenance and the exchange's carry-forward treatment remain unverified.
 
 Consequently, all sample group price series are marked `incomplete` and total
 return series `not_supported`; automated math tests do not upgrade these
@@ -103,10 +110,13 @@ The Phase 4 fetcher now uses the TSETMC CDN routes:
 The independent validation runner uses the official membership count as the
 group denominator and reports selected-sample coverage against that count.
 It also builds a fixed-current-membership 30-day diagnostic price index:
-equal-weighted for all groups with complete member closes, and cap-weighted
-where dated shares or current share counts are available. The comparison
-rebases both series to the first common date and records matched sessions,
-return correlation, daily-return MAE/RMSE and cumulative divergence.
+equal-weighted for groups with at least two synchronous member-price dates,
+and cap-weighted where dated shares or current share counts are available.
+A session is included only when every supplied official member has an
+observed close on that date; missing rows are not silently treated as
+suspensions or stale closes. The comparison rebases both series to the first
+common date and records matched sessions, return correlation, daily-return
+MAE/RMSE and cumulative divergence.
 
 The report status is intentionally descriptive:
 - `diagnostic_comparison_available`: at least one group has a computable
@@ -132,9 +142,9 @@ reinvestment methodology are available.
 
 | Evidence category | Status |
 |---|---|
-| Independent mathematical reference tests | passed; 9 tests in dedicated CI run 47186809195 |
+| Independent mathematical reference tests | passed, including synchronous-session/no-forward-fill regressions in the current branch validation workflow |
 | Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47186809195 |
-| Official TSETMC selected-source inventory / data quality | selected 147-instrument-workbook sample audited; not the exchange-wide universe |
+| Official TSETMC selected-source inventory / data quality | 249 instrument workbooks audited; 197 eligible identities matched; still not the exchange-wide universe |
 | Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, free-float weights or divisor treatment |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |

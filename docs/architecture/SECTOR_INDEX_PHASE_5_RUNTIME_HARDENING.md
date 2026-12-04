@@ -35,7 +35,7 @@ The production Compose configuration provisions a private Redis service with aut
 
 ## Cache and publication invalidation
 
-Repository read models use Redis cache-aside. Cache keys include a SHA-256 digest of the method and parameters plus the committed `index_publication_state.generation`. The writer increments that generation in the same SQLite transaction that promotes a complete calculation. After commit it removes old Sector Index cache keys. If Redis cleanup fails, the new generation still makes old cache entries unreachable. Cache failures bypass Redis and fall back to SQLite; cache is never a correctness dependency.
+Repository read models use Redis cache-aside. Cache keys include the resolved database-file identity, a SHA-256 digest of the method and parameters, and the committed `index_publication_state.generation`. Including the database identity prevents two independent SQLite files with the same publication generation from sharing cached results through Redis. The writer increments that generation in the same SQLite transaction that promotes a complete calculation. After commit it removes old Sector Index cache keys. If Redis cleanup fails, the new generation still makes old cache entries unreachable. Cache failures bypass Redis and fall back to SQLite; cache is never a correctness dependency.
 
 ## Schema extensions
 
