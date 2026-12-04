@@ -47,7 +47,7 @@ jobs:
           PYTHONPATH: .
         run: |
           python -m pytest -q tests/sector_index_phase0
-          python -m pytest -q tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tests/sector_index_service/test_phase4_report.py
+          python -m pytest -q tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tests/sector_index_service/test_phase4_report.py tests/sector_index_service/test_phase4_market_benchmarks.py
       - name: Audit every workbook in the current repository snapshot
         run: |
           mkdir -p output reports/sector_index_validation
@@ -97,6 +97,7 @@ jobs:
                   assert row["official_index_history_status"] == "not_published", row
           assert metrics["status"] == "diagnostic_comparison_available", metrics["status"]
           assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
+          assert set(metrics["market_index_comparisons"]) == {"tedpix", "equal_weight"}
           assert provenance["input_dataset_revision"] == "679ecac29ecf182da00c64c2400ef84664947ab2"
           assert provenance["input_dataset_tree_sha"] == "6fc39b547f0527f8e64defd2f9b4e979c42b9c69"
           assert provenance["production_database_touched"] is False
