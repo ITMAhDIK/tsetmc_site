@@ -712,3 +712,36 @@ def test_phase5_sector_metadata_is_written_by_publication_transaction(tmp_path):
     metadata = SectorIndexReadRepository(str(path)).sector_metadata(["G7"])
     assert metadata["G7"]["sector_name"] == "خودرو"
 
+def test_phase5_redis_cache_is_scoped_to_the_database_path(tmp_path, monkeypatch):
+    import sqlite3
+    from sector_index_service.repositories.index_repository import IndexRepository
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+
+    class MemoryRedis:
+        def __init__(self):
+            self.values = {}
+
+        def get(self, key):
+            return self.values.get(key)
+
+        def setex(self, key, _ttl, value):
+            self.values[key] = value
+
+    cache = MemoryRedis()
+    monkeypatch.setattr("sector_index_service.read_cache.redis_client", lambda: cache)
+    outputs = []
+    for label in ("database-one", "database-two"):
+        path = tmp_path / f"{label}.sqlite"
+        IndexRepository(path)
+        with sqlite3.connect(path) as connection:
+            connection.execute(
+                """INSERT INTO sector_metadata
+                (group_code,sector_name,source,source_as_of,updated_at)
+                VALUES(?,?,?,?,?)""",
+                ("G1", label, "test-fixture", None, "2026-01-01T00:00:00Z"),
+            )
+        outputs.append(SectorIndexReadRepository(str(path)).sector_metadata(["G1"]))
+    assert outputs[0]["G1"]["sector_name"] == "database-one"
+    assert outputs[1]["G1"]["sector_name"] == "database-two"
+    assert len(cache.values) == 2
+
