@@ -1,27 +1,21 @@
-name: Sector Index Phase 0 Audit
-
+name: Sector Index Phase 0
 on:
   push:
-    branches:
-      - own_index
+    branches: [own_index]
     paths:
       - "tools/sector_index_phase0_audit.py"
+      - "tools/sector_index_phase0_workbook_audit.py"
       - "tests/test_sector_index_phase0_audit.py"
+      - "tests/test_sector_index_phase0_workbooks.py"
+      - "tests/fixtures/sector_index_phase0_workbooks.tsv"
       - ".github/workflows/sector-index-phase0.yml"
-  pull_request:
-    branches:
-      - own_index
-    paths:
-      - "tools/sector_index_phase0_audit.py"
-      - "tests/test_sector_index_phase0_audit.py"
-      - ".github/workflows/sector-index-phase0.yml"
-
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  phase0-audit-tests:
+  phase0:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,7 +23,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run Phase 0 audit tests
+      - name: Install workbook reader
+        run: python -m pip install --upgrade pip openpyxl
+      - name: Compile audit modules
+        run: python -m py_compile tools/sector_index_phase0_audit.py tools/sector_index_phase0_workbook_audit.py
+      - name: Run synthetic SQLite audit tests
         run: python -m unittest discover -s tests -p "test_sector_index_phase0_audit.py" -v
-      - name: Compile audit module
-        run: python -m py_compile tools/sector_index_phase0_audit.py
+      - name: Audit 48 selected real workbooks
+        run: python tools/sector_index_phase0_workbook_audit.py --manifest tests/fixtures/sector_index_phase0_workbooks.tsv --output output/sector_index_phase0/workbook_sample_audit.json
+      - name: Upload workbook audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-index-phase0-workbook-audit
+          path: output/sector_index_phase0/workbook_sample_audit.json
+          if-no-files-found: warn
