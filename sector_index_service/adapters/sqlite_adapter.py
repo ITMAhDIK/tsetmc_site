@@ -12,6 +12,8 @@ from bisect import bisect_right
 from typing import Any
 
 from ..engine.index_calculator import DailyObservation
+from ..api import calculate_sector_indices
+from ..models.index import IndexSeries
 from ..models.constituent import Constituent
 from ..models.corporate_action import CorporateAction, CorporateActionType
 
@@ -28,6 +30,8 @@ class LoadedIndexInputs:
     actions: tuple[CorporateAction, ...]
     warnings: tuple[str, ...]
     membership_basis: str = "current_snapshot"
+    total_return_ready: bool = False
+    unmapped_action_count: int = 0
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -254,6 +258,7 @@ def load_group_inputs(
 
         actions: list[CorporateAction] = []
         unmapped_actions = 0
+        total_return_ready = False
         if "corporate_actions" in tables:
             cols = _columns(conn, "corporate_actions")
             id_col = _choose(cols, ("ins_code", "instrument_id"))
@@ -263,6 +268,7 @@ def load_group_inputs(
             old_col = _choose(cols, ("old_total_shares", "old_shares"))
             new_col = _choose(cols, ("new_total_shares", "new_shares"))
             cash_col = _choose(cols, ("cash_per_share", "dividend_per_share"))
+            total_return_ready = bool(id_col and date_col and type_col and verify_col and cash_col)
             if id_col and date_col and type_col:
                 query = f'SELECT * FROM "corporate_actions" ORDER BY "{date_col}"'
                 for row in conn.execute(query):
@@ -299,8 +305,20 @@ def load_group_inputs(
                     ))
         if unmapped_actions:
             warnings.append(f"{unmapped_actions} corporate-action rows have unrecognized types and were not mapped.")
-        if "corporate_actions" not in tables:
-            warnings.append("No corporate_actions table is available; no corporate actions were loaded.")
-        return LoadedIndexInputs(str(group_code), tuple(observations), constituents, tuple(actions), tuple(warnings))
+        if not total_return_ready:
+            warnings.append("Total-return inputs are not structurally complete: corporate_actions must provide action type, verification status, and cash_per_share.")
+        return LoadedIndexInputs(str(group_code), tuple(observations), constituents, tuple(actions),
+                                 tuple(warnings), "current_snapshot", total_return_ready, unmapped_actions)
     finally:
         conn.close()
+
+
+def calculate_loaded_indices(inputs: LoadedIndexInputs) -> dict[str, IndexSeries]:
+    """Calculate all four series only when the source contract can support total return."""
+    if not inputs.total_return_ready:
+        raise DataAdapterError("total-return source contract is incomplete; refusing to publish four-series output")
+    if inputs.unmapped_action_count:
+        raise DataAdapterError(
+            f"{inputs.unmapped_action_count} corporate-action rows are unmapped; refusing to omit possible return events"
+        )
+    return calculate_sector_indices(inputs.group_code, inputs.observations, inputs.constituents, inputs.actions)
