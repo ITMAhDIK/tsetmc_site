@@ -27,7 +27,7 @@ jobs:
         run: python -m pip install openpyxl
       - name: Audit the designated dataset for index inputs
         run: |
-          python tools/sector_index_phase3_dataset_audit.py designated-dataset \
+          python tools/sector_index_phase3_dataset_audit.py designated-dataset --deep \
             --sector-reference data/instrument_sectors.json \
             --output output/sector_index_phase3_dataset_audit.json
       - uses: actions/upload-artifact@v4
