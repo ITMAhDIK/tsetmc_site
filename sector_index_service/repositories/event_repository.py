@@ -431,14 +431,24 @@ class EventRepository:
                 (f"; {note}",request_id))
             return cursor.rowcount==1
 
-    def is_suspended(self,ins_code,day):
+    def active_suspension_event(self,ins_code,day):
         rows=self.events(ins_code=ins_code,end_date=day,statuses=[
             EventStatus.VALIDATED,EventStatus.SCHEDULED,EventStatus.APPLIED])
-        active=False
+        rows.sort(key=lambda event: (
+            event.effective_date or "",
+            0 if event.event_type==SectorIndexEventType.TRADING_SUSPENSION else 1,
+            event.event_id,
+        ))
+        active=None
         for event in rows:
-            if event.event_type==SectorIndexEventType.TRADING_SUSPENSION: active=True
-            elif event.event_type==SectorIndexEventType.TRADING_RESUMPTION: active=False
+            if event.event_type==SectorIndexEventType.TRADING_SUSPENSION:
+                active=event
+            elif event.event_type==SectorIndexEventType.TRADING_RESUMPTION:
+                active=None
         return active
+
+    def is_suspended(self,ins_code,day):
+        return self.active_suspension_event(ins_code,day) is not None
 
     def data_quality_report(self):
         with self.connect() as connection:
