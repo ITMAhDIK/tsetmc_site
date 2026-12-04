@@ -1,23 +1,76 @@
 from __future__ import annotations
+
 from typing import Iterable
+
 from ..api import calculate_sector_indices
+from ..adapters.sqlite_adapter import LoadedIndexInputs, calculate_loaded_indices
 from ..engine.index_calculator import DailyObservation
 from ..models.constituent import Constituent
 from ..models.corporate_action import CorporateAction
 from ..models.index import IndexSeries
+from ..repositories.constituent_repository import ConstituentRepository
 from ..repositories.index_repository import IndexRepository
 
-def run_daily_calculation(group_code: str, observations: Iterable[DailyObservation],
-    constituents: Iterable[Constituent], actions: Iterable[CorporateAction],
-    repository: IndexRepository) -> dict[str, IndexSeries]:
+
+def _persist_complete_bundle(
+    result: dict[str, IndexSeries],
+    index_repository: IndexRepository,
+    constituent_repository: ConstituentRepository,
+) -> None:
+    connection = index_repository.connection
+    if constituent_repository.connection is not connection:
+        raise ValueError("index and constituent repositories must share the same SQLite connection")
+    # All four index series and all daily weights commit or roll back together.
+    with connection:
+        for series in result.values():
+            connection.execute(
+                "DELETE FROM sector_index_points WHERE index_code=?",
+                (series.definition.code,),
+            )
+            index_repository._write_series(series)
+            constituent_repository._write_series_weights(series, replace=True)
+
+
+def run_loaded_calculation(
+    inputs: LoadedIndexInputs,
+    index_repository: IndexRepository,
+    constituent_repository: ConstituentRepository,
+) -> dict[str, IndexSeries]:
+    """Phase 0/1/2 end-to-end calculation and atomic persistence entry point."""
+    result = calculate_loaded_indices(inputs)
+    expected = {
+        "sector_cap_price",
+        "sector_equal_price",
+        "sector_cap_total_return",
+        "sector_equal_total_return",
+    }
+    if set(result) != expected:
+        raise ValueError("calculation did not produce the complete four-series bundle")
+    _persist_complete_bundle(result, index_repository, constituent_repository)
+    return result
+
+
+def run_daily_calculation(
+    group_code: str,
+    observations: Iterable[DailyObservation],
+    constituents: Iterable[Constituent],
+    actions: Iterable[CorporateAction],
+    repository: IndexRepository,
+    constituent_repository: ConstituentRepository | None = None,
+) -> dict[str, IndexSeries]:
     """Recalculate from the common base date through the latest session.
 
     The engine is path-based and does not persist portfolio weights/state sufficient
     for a one-day incremental update. Therefore callers must supply the complete
-    history from the common base date; the result atomically replaces the stored
-    series so the base is never accidentally reset to 1000 on each daily run.
+    history from the common base date. When a constituent repository is supplied,
+    all four series and all their weight snapshots are replaced atomically.
     """
-    result = calculate_sector_indices(group_code, tuple(observations), tuple(constituents), tuple(actions))
-    for series in result.values():
-        repository.replace_series(series)
+    result = calculate_sector_indices(
+        group_code, tuple(observations), tuple(constituents), tuple(actions)
+    )
+    if constituent_repository is not None:
+        _persist_complete_bundle(result, repository, constituent_repository)
+    else:
+        for series in result.values():
+            repository.replace_series(series)
     return result
