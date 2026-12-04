@@ -20,8 +20,12 @@ def _persist_complete_bundle(
     connection = index_repository.connection
     if constituent_repository.connection is not connection:
         raise ValueError("index and constituent repositories must share the same SQLite connection")
-    # All four index series and all daily weights commit or roll back together.
-    with connection:
+    # Explicit BEGIN makes the bundle atomic even for connections configured
+    # with isolation_level=None (autocommit mode).
+    if connection.in_transaction:
+        raise ValueError("calculation persistence requires a connection with no active transaction")
+    connection.execute("BEGIN IMMEDIATE")
+    try:
         for series in result.values():
             connection.execute(
                 "DELETE FROM sector_index_points WHERE index_code=?",
@@ -29,6 +33,10 @@ def _persist_complete_bundle(
             )
             index_repository._write_series(series)
             constituent_repository._write_series_weights(series, replace=True)
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 def run_loaded_calculation(
