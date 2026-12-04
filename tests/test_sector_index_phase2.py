@@ -1,0 +1,92 @@
+import sqlite3
+import unittest
+
+from sector_index_service.models.constituent import Constituent
+from sector_index_service.models.constituent_history import IndexConstituent, IndexEvent
+from sector_index_service.repositories.constituent_repository import ConstituentRepository
+
+
+class SectorIndexPhase2Tests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.repo = ConstituentRepository(self.db)
+        self.repo.initialize()
+
+    def tearDown(self):
+        self.db.close()
+
+    def member(self, index_id="sector:10:cap_price", code="A", group="10",
+               start="2026-01-01", end=None, weight=1.0, factor=1.0):
+        return IndexConstituent(index_id, code, group, start, end, weight, factor)
+
+    def test_membership_is_index_scoped_and_asof(self):
+        self.repo.add_membership(self.member(end="2026-01-31"))
+        self.repo.add_membership(self.member(index_id="sector:10:eq_price", end=None))
+        self.assertEqual([x.ins_code for x in self.repo.constituents_on("sector:10:cap_price", "2026-01-15")], ["A"])
+        self.assertEqual(self.repo.constituents_on("sector:10:cap_price", "2026-02-01"), ())
+        self.assertEqual(len(self.repo.constituents_on("sector:10:eq_price", "2026-02-01")), 1)
+
+    def test_rejects_overlapping_membership_periods(self):
+        self.repo.add_membership(self.member(end="2026-02-01"))
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            self.repo.add_membership(self.member(start="2026-02-01"))
+
+    def test_close_membership_is_effective_dated_and_validated(self):
+        self.repo.add_membership(self.member())
+        with self.assertRaisesRegex(ValueError, "precede"):
+            self.repo.close_membership("sector:10:cap_price", "A", "2025-12-31")
+        self.repo.close_membership("sector:10:cap_price", "A", "2026-01-20")
+        self.assertEqual(len(self.repo.constituents_on("sector:10:cap_price", "2026-01-20")), 1)
+        self.assertEqual(self.repo.constituents_on("sector:10:cap_price", "2026-01-21"), ())
+
+    def test_weights_are_date_scoped_sum_to_one_and_match_membership(self):
+        self.repo.add_membership(self.member())
+        self.repo.add_membership(self.member(code="B", weight=0.0))
+        self.repo.record_weights("sector:10:cap_price", "2026-01-01", {"A": 0.7, "B": 0.3})
+        self.assertEqual(self.repo.weights_on("sector:10:cap_price", "2026-01-01"), {"A": 0.7, "B": 0.3})
+        with self.assertRaisesRegex(ValueError, "sum to 1"):
+            self.repo.record_weights("sector:10:cap_price", "2026-01-02", {"A": 0.6, "B": 0.3})
+        with self.assertRaisesRegex(ValueError, "exactly match"):
+            self.repo.record_weights("sector:10:cap_price", "2026-01-02", {"A": 1.0})
+
+    def test_event_log_tracks_capital_dividend_and_source_reference(self):
+        event = IndexEvent("A", "capital_increase", "2026-01-15", "sector:10:cap_price",
+                           adjustment_factor=1.5, source_reference="CODAL-123",
+                           metadata={"old_shares": 100, "new_shares": 150})
+        event_id = self.repo.append_event(event)
+        loaded = self.repo.events_on("sector:10:cap_price", "2026-01-15")[0]
+        self.assertGreater(event_id, 0)
+        self.assertEqual(loaded.adjustment_factor, 1.5)
+        self.assertEqual(loaded.source_reference, "CODAL-123")
+        self.assertEqual(loaded.metadata["new_shares"], 150)
+
+    def test_cash_dividend_is_explicitly_series_scoped(self):
+        event = IndexEvent("A", "cash_dividend", "2026-01-15", "sector:10:cap_total_return",
+                           source_reference="DIV-1", metadata={"cash_per_share": 25})
+        self.repo.append_event(event)
+        self.assertEqual(self.repo.events_on("sector:10:cap_price", "2026-01-15"), ())
+        self.assertEqual(len(self.repo.events_on("sector:10:cap_total_return", "2026-01-15")), 1)
+
+    def test_suspension_state_persists_until_resumption(self):
+        self.repo.append_event(IndexEvent("A", "suspension", "2026-01-10", "sector:10:cap_price"))
+        self.assertFalse(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-09"))
+        self.assertTrue(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-10"))
+        self.repo.append_event(IndexEvent("A", "resumption", "2026-01-15", "sector:10:cap_price"))
+        self.assertTrue(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-14"))
+        self.assertFalse(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-15"))
+
+    def test_legacy_phase1_group_rows_are_preserved(self):
+        self.repo.replace_group("10", [Constituent("OLD", "10", "2025-01-01", "2025-12-31")])
+        self.assertEqual(len(self.repo.list_group("10")), 1)
+        self.repo.initialize()
+        self.assertEqual(len(self.repo.list_group("10")), 1)
+
+    def test_invalid_event_and_factor_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            IndexEvent("A", "mystery", "2026-01-01", "idx")
+        with self.assertRaisesRegex(ValueError, "non-unit"):
+            IndexEvent("A", "capital_increase", "2026-01-01", "idx")
+
+
+if __name__ == "__main__":
+    unittest.main()
