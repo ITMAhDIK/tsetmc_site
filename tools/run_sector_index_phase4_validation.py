@@ -689,7 +689,14 @@ def build_reports(
         "equal_methodology_alignment_status", "cap_methodology_alignment_status",
         "comparison_status", "reason",
     ]
-    write_csv(output_dir / "benchmark_comparison.csv", benchmark_comparisons, benchmark_fields)
+    benchmark_csv_rows = [
+        row | {
+            "equal_methodology_alignment_status": row.get("equal_methodology_alignment", {}).get("status", "unverified"),
+            "cap_methodology_alignment_status": row.get("cap_methodology_alignment", {}).get("status", "unverified"),
+        }
+        for row in benchmark_comparisons
+    ]
+    write_csv(output_dir / "benchmark_comparison.csv", benchmark_csv_rows, benchmark_fields)
     market_benchmark_fields = [
         "index_key", "index_name", "official_index_code", "weighting_method",
         "official_index_members", "member_history_rows", "official_index_history_rows",
@@ -698,9 +705,15 @@ def build_reports(
         "maximum_absolute_cumulative_return_divergence", "first_common_date",
         "last_common_date", "methodology_alignment_status", "reason",
     ]
+    market_benchmark_csv_rows = [
+        row | {
+            "methodology_alignment_status": row.get("methodology_alignment", {}).get("status", "unverified")
+        }
+        for row in market_benchmark_comparisons
+    ]
     write_csv(
         output_dir / "market_benchmark_comparison.csv",
-        market_benchmark_comparisons, market_benchmark_fields,
+        market_benchmark_csv_rows, market_benchmark_fields,
     )
     write_csv(output_dir / "anomaly_register.csv", anomalies, ["anomaly_id", "classification", "severity", "evidence", "affected_scope", "resolution"])
     (output_dir / "benchmark_metrics.json").write_text(json.dumps(benchmark, ensure_ascii=False, indent=2), encoding="utf-8")
