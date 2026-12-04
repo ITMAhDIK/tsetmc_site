@@ -48,7 +48,7 @@ class IndexEvent:
 
     ALLOWED_TYPES: ClassVar[frozenset[str]] = frozenset({
         "membership_added", "membership_removed", "group_changed",
-        "capital_increase", "stock_split", "rights_issue", "cash_dividend",
+        "capital_increase", "stock_split", "bonus_issue", "rights_issue", "share_count_change", "cash_dividend",
         "suspension", "resumption", "weight_rebalance", "price_adjustment",
     })
 
@@ -60,7 +60,7 @@ class IndexEvent:
         date.fromisoformat(self.effective_date)
         if not isfinite(self.adjustment_factor) or self.adjustment_factor <= 0:
             raise ValueError("adjustment_factor must be finite and positive")
-        if self.event_type in {"capital_increase", "stock_split", "rights_issue"} and self.adjustment_factor == 1:
+        if self.event_type in {"capital_increase", "stock_split", "bonus_issue", "rights_issue", "share_count_change"} and self.adjustment_factor == 1:
             raise ValueError("share-changing events require an explicit non-unit adjustment_factor")
         if self.event_type == "cash_dividend" and self.adjustment_factor != 1:
             raise ValueError("cash dividends are applied to total-return series; adjustment_factor must remain 1")
