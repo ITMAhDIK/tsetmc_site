@@ -14,6 +14,7 @@ from sector_index_service.validation.independent import (
     ValidationInputError,
     calculate_member_price_index,
     compare_index_series,
+    reconstruct_dated_share_history,
 )
 
 
@@ -112,8 +113,29 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
             for item in member_history
             if _positive_number(item.get("zTitad") or item.get("shares_outstanding")) is not None
         }
+        share_changes_by_code = industry_data.get("official_member_share_changes", {})
+        dated_share_rows, share_reconstruction = reconstruct_dated_share_history(
+            member_history, unique_codes, share_changes_by_code, shares
+        )
+        row.update({
+            "share_change_event_count": share_reconstruction["event_count"],
+            "dated_share_member_coverage_pct": round(
+                share_reconstruction["coverage_ratio"] * 100, 4
+            ),
+            "share_history_reconstruction_status": (
+                "complete" if share_reconstruction["complete"] else "incomplete"
+            ),
+            "share_history_rejected_member_count": len(
+                share_reconstruction["rejected_members"]
+            ),
+        })
         try:
-            if set(unique_codes).issubset(share_codes):
+            if share_reconstruction["complete"]:
+                cap_result = calculate_member_price_index(
+                    member_history, unique_codes, share_history=dated_share_rows
+                )
+                cap_basis = "dated_issued_shares_from_official_share_change_events"
+            elif set(unique_codes).issubset(share_codes):
                 cap_result = calculate_member_price_index(
                     member_history, unique_codes, share_history=member_history
                 )
@@ -121,6 +143,15 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
             elif set(unique_codes).issubset(shares):
                 # Industry price indices use issued-share market value; free-float
                 # is a separate published index family and is not substituted here.
+                cap_result = calculate_member_price_index(
+                    member_history, unique_codes, shares_outstanding=shares
+                )
+                cap_basis = (
+                    "current_total_shares_from_instrument_identity"
+                    if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
+                    else "current_total_shares_from_indexCompany"
+                )
+            elif set(unique_codes).issubset(shares):
                 cap_result = calculate_member_price_index(
                     member_history, unique_codes, shares_outstanding=shares
                 )
@@ -402,6 +433,12 @@ def build_reports(
     benchmark = {
         "status": benchmark_status,
         "official_reference_observations": official_reference_observations,
+        "official_member_share_change_event_count": industry_data.get("official_member_share_change_event_count", 0),
+        "official_member_share_change_fetch_success_count": industry_data.get("official_member_share_change_fetch_success_count", 0),
+        "groups_with_complete_dated_share_reconstruction": sum(
+            row.get("share_history_reconstruction_status") == "complete"
+            for row in benchmark_comparisons
+        ),
         "official_member_instrument_detail_count": industry_data.get("official_member_instrument_detail_count", 0),
         "official_member_share_count_coverage": industry_data.get("official_member_share_count_coverage", 0),
         "official_member_free_float_coverage": sum(
@@ -458,7 +495,9 @@ def build_reports(
     write_csv(output_dir / "corporate_action_validation.csv", action_rows, ["action_type", "row_count", "dataset_global_verification_status_counts", "normalized_financial_semantics", "calculation_eligibility"])
     benchmark_fields = [
         "group_code", "official_index_code", "official_index_members", "member_history_rows",
-        "official_index_history_rows", "equal_weight_status", "equal_weight_matching_sessions",
+        "official_index_history_rows", "share_change_event_count",
+        "dated_share_member_coverage_pct", "share_history_reconstruction_status",
+        "share_history_rejected_member_count", "equal_weight_status", "equal_weight_matching_sessions",
         "equal_weight_daily_return_correlation", "equal_weight_daily_return_mae",
         "equal_weight_max_cumulative_divergence", "cap_weight_status", "cap_weighting_basis",
         "cap_weight_matching_sessions", "cap_weight_daily_return_correlation",
