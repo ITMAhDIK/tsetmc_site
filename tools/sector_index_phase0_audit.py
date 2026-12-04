@@ -142,7 +142,7 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
     absolute = os.path.abspath(db_path)
     if not os.path.isfile(absolute):
         raise FileNotFoundError(absolute)
-    uri = Path(absolute).as_uri() + "?mode=ro&immutable=1"
+    uri = Path(absolute).as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     try:
