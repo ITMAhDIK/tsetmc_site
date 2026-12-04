@@ -307,7 +307,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
                 SELECT COUNT(*), COUNT(DISTINCT date), COUNT(DISTINCT ins_code)
                 FROM sector_index_constituent_weights WHERE index_id=?
             """, (f"sector:10:{code}",)).fetchone()
-            self.assertEqual(weights, (6, 3, 2))
+            self.assertEqual(tuple(weights), (6, 3, 2))
             for point in series.points:
                 saved = constituent_repository.weights_on(f"sector:10:{code}", point.date)
                 self.assertEqual(set(saved), set(point.metadata["active_constituents"]))
