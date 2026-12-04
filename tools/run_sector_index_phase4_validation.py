@@ -112,6 +112,12 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
             for item in member_history
             if _positive_number(item.get("zTitad") or item.get("shares_outstanding")) is not None
         }
+        free_float_factors = {
+            code: _positive_number(member_details.get(code, {}).get("free_float_pct")) / 100.0
+            for code in unique_codes
+            if _positive_number(member_details.get(code, {}).get("free_float_pct")) is not None
+            and _positive_number(member_details.get(code, {}).get("free_float_pct")) <= 100
+        }
         try:
             if set(unique_codes).issubset(share_codes):
                 cap_result = calculate_member_price_index(
@@ -119,14 +125,21 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
                 )
                 cap_basis = "dated_shares_from_member_history"
             elif set(unique_codes).issubset(shares):
-                cap_result = calculate_member_price_index(
-                    member_history, unique_codes, shares_outstanding=shares
-                )
-                cap_basis = (
-                    "current_total_shares_from_instrument_identity"
-                    if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
-                    else "current_total_shares_from_indexCompany"
-                )
+                if set(unique_codes).issubset(free_float_factors):
+                    cap_result = calculate_member_price_index(
+                        member_history, unique_codes, shares_outstanding=shares,
+                        free_float_factors=free_float_factors,
+                    )
+                    cap_basis = "current_free_float_adjusted_market_value_from_instrument_info"
+                else:
+                    cap_result = calculate_member_price_index(
+                        member_history, unique_codes, shares_outstanding=shares
+                    )
+                    cap_basis = (
+                        "current_total_shares_from_instrument_identity"
+                        if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
+                        else "current_total_shares_from_indexCompany"
+                    )
             else:
                 cap_result = None
                 cap_basis = "unavailable"
