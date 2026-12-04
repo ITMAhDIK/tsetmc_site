@@ -167,7 +167,8 @@ class ConstituentRepository:
     def record_series_weights(self, series, weight_type: str = "actual",
                                source_reference: str | None = None) -> None:
         """Persist the applied constituent weights carried by each calculated index point."""
-        index_id = series.definition.code
+        membership_index_id = f"sector:{series.definition.group_code}"
+        index_id = f"{membership_index_id}:{series.definition.code}"
         pending = []
         for point in series.points:
             weights = point.metadata.get("weights")
@@ -181,7 +182,7 @@ class ConstituentRepository:
                     raise ValueError(f"invalid constituent weight on {day}")
                 if weights and abs(sum(weights.values()) - 1.0) > 1e-6:
                     raise ValueError(f"constituent weights do not sum to 1 on {day}")
-                active = {item.ins_code for item in self.constituents_on(index_id, day)}
+                active = {item.ins_code for item in self.constituents_on(membership_index_id, day)}
                 if set(weights) != active:
                     raise ValueError(f"weights do not match active membership on {day}")
                 self.connection.execute("""
