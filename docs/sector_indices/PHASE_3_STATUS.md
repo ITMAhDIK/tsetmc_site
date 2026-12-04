@@ -96,9 +96,9 @@ The other eight groups contain sparse daily-price gaps. Phase 1 and Phase 3 stop
 | 32 | 2022-05-01 | `45641540066710190` |
 | 34 | 2024-06-18 | `50185721305191887` |
 | 44 | 2022-05-01 | `50039238182430288` |
-| 56 | 2017-10-15 | `505807179...; 536862...` |
+| 56 | 2017-10-15 | `50580753680043015`; `53686258677793038` |
 | 66 | 2019-01-30 | `63600824877528094` |
-| 70 | 2019-01-30 | `328458442...; 336916...` |
+| 70 | 2019-01-30 | `32845891587040106`; `33691604510941113` |
 
 The exact IDs and every incomplete session are recorded in the JSON artifact. No price was forward-filled or fabricated to force a pass.
 
