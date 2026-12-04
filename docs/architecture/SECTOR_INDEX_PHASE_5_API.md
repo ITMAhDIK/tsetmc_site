@@ -61,19 +61,30 @@ sector code ascending. All dates use Gregorian ISO-8601 `YYYY-MM-DD`.
 
 ## Data and known limitations
 
-The current index schema does not persist:
-- expected trading-session counts or a completeness denominator;
-- sector display names or instrument symbols/descriptions;
-- actual per-session constituent weights (only optional initial weights);
-- calculation completion timestamps.
+The Sector Index schema persists:
+- sector display names and their source/as-of provenance in `sector_metadata`;
+- instrument symbols, names and market labels in `instrument_metadata`;
+- actual per-session constituent weights in `constituent_weight_history`;
+- expected/observed constituent counts, coverage ratio, missing observations,
+  validation status and calculation timestamp in `index_data_quality`.
 
-Those fields are returned as null or explicitly described as unavailable.
-The API does not infer completeness, current weights, market names, or
-calculation timestamps. The `market` filter returns 422 because market membership is not owned by
-this database. Minimum-completeness ranking is supported when persisted
-quality coverage exists; rows without a coverage denominator are excluded. Constituents expose instrument codes and membership provenance;
-descriptive fields remain null rather than joining a second database and
-creating a cross-service source-of-truth dependency.
+Sector metadata is promoted in the same SQLite transaction as the index
+generation and included in the calculation fingerprint. List, detail, ranking
+and comparison responses read sector names only from this persisted table.
+Instrument descriptive fields are returned only when present in the
+Sector-Index-owned `instrument_metadata` table.
+
+Calculation validity and data coverage are separate concepts. The daily
+calculation row's `quality_status` is exposed as `calculation_status`.
+The latest `index_data_quality.quality_status` is exposed as
+`validation_status`. If no defensible membership denominator exists, the
+writer persists `coverage_unknown`, not `valid`; the API returns a null
+`data_completeness`. When a denominator is present, the writer validates
+that observed/expected counts, missing count and coverage ratio reconcile,
+and derives `complete` or `incomplete` rather than trusting a caller-supplied
+status. Minimum-completeness ranking excludes rows with unknown coverage.
+The `market` filter returns 422 because market membership is not owned by
+this database.
 
 Total-return series are listed as supported methodology types but only
 returned numerically when persisted by a worker after validated corporate
