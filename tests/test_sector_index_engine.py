@@ -46,6 +46,16 @@ class SectorIndexEngineTests(unittest.TestCase):
         series = calculate_index(IndexDefinition("p", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.PRICE), rows, self.members(("A",)), [event])
         self.assertAlmostEqual(series.points[-1].value, 1000)
 
+    def test_equal_weights_drift_between_monthly_rebalances(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("B", "2026-01-01", 100, 10),
+                DailyObservation("A", "2026-01-02", 200, 10), DailyObservation("B", "2026-01-02", 100, 10),
+                DailyObservation("A", "2026-01-03", 200, 10), DailyObservation("B", "2026-01-03", 200, 10)]
+        series = calculate_index(IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+                                 rows, self.members())
+        # Day 2 return is +50%; weights then drift to 2/3 A and 1/3 B.
+        # Day 3 return is therefore +1/3, not +1/2 (which daily rebalance would give).
+        self.assertAlmostEqual(series.points[-1].value, 2000.0, places=6)
+
     def test_equal_weight_rebalance_frequency_keys(self):
         self.assertEqual(equal_weights(["B", "A"]), {"A": .5, "B": .5})
         self.assertEqual(rebalance_key("2026-04-15", "monthly"), "2026-04")
