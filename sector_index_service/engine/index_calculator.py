@@ -1,5 +1,7 @@
 from __future__ import annotations
 from collections import defaultdict
+from datetime import date as date_type
+from math import isfinite
 from dataclasses import dataclass
 from typing import Iterable
 from .market_cap import market_cap, capitalization_weights
@@ -21,10 +23,11 @@ class DailyObservation:
     stale: bool = False
 
     def __post_init__(self) -> None:
-        if self.close <= 0 or self.shares <= 0:
-            raise ValueError("close and shares must be positive")
+        if not isfinite(self.close) or not isfinite(self.shares) or self.close <= 0 or self.shares <= 0:
+            raise ValueError("close and shares must be finite and positive")
         if not self.instrument_id or not self.date:
             raise ValueError("instrument_id and date are required")
+        date_type.fromisoformat(self.date)
 
 class IndexCalculationError(ValueError):
     pass
@@ -111,7 +114,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             # The divisor implied by the observed market value preserves continuity
             # across share-count changes and composition transitions.
             aggregate = sum(current_caps.values())
-            divisor = aggregate / (values * (1.0 + daily)) if aggregate > 0 else None
+            divisor = (aggregate / (values * (1.0 + daily)) if aggregate > 0 else None) if definition.return_method == ReturnMethod.PRICE else None
             rebalance = None
         else:
             key = rebalance_key(date, definition.rebalance_frequency)
