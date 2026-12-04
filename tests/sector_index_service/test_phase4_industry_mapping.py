@@ -228,3 +228,51 @@ def test_official_share_change_events_are_deduplicated_and_validated(monkeypatch
         {"insCode": "ABC", "dEven": 20260101, "numberOfShareOld": 100.0, "numberOfShareNew": 200.0},
         {"insCode": "ABC", "dEven": 20260201, "numberOfShareOld": 200.0, "numberOfShareNew": 400.0},
     ]
+
+
+def test_reconstruct_dated_shares_from_official_share_change_events():
+    member_history = [
+        {"insCode": "A", "dEven": 20260101, "pClosing": 100},
+        {"insCode": "A", "dEven": 20260102, "pClosing": 50},
+        {"insCode": "B", "dEven": 20260101, "pClosing": 200},
+        {"insCode": "B", "dEven": 20260102, "pClosing": 210},
+    ]
+    events = {
+        "A": {
+            "status": "ok",
+            "events": [
+                {"dEven": 20260102, "numberOfShareOld": 100, "numberOfShareNew": 200},
+            ],
+        },
+        "B": {"status": "ok", "events": []},
+    }
+    rows, report = independent.reconstruct_dated_share_history(
+        member_history, ["A", "B"], events, {"A": 200, "B": 300}
+    )
+    by_code_day = {(r["insCode"], r["dEven"]): r["zTitad"] for r in rows}
+    assert by_code_day[("A", 20260101)] == 100
+    assert by_code_day[("A", 20260102)] == 200
+    assert by_code_day[("B", 20260101)] == 300
+    assert by_code_day[("B", 20260102)] == 300
+    assert report["complete"] is True
+    assert report["coverage_ratio"] == 1.0
+
+
+def test_reconstruct_dated_shares_rejects_event_chain_not_reconciled_to_identity():
+    member_history = [{"insCode": "A", "dEven": 20260101, "pClosing": 100}]
+    events = {
+        "A": {
+            "status": "ok",
+            "events": [
+                {"dEven": 20250101, "numberOfShareOld": 100, "numberOfShareNew": 200},
+            ],
+        }
+    }
+    rows, report = independent.reconstruct_dated_share_history(
+        member_history, ["A"], events, {"A": 300}
+    )
+    assert rows == []
+    assert report["complete"] is False
+    assert report["rejected_members"]["A"] == (
+        "latest_share_change_does_not_reconcile_to_current_identity"
+    )
