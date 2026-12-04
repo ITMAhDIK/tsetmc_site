@@ -18,7 +18,9 @@
 10. Applies suspension/resumption events and verifies that the fail-closed stale-price policy blocks calculation during a halt.
 11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.
 
-The Phase 0 audit report now also exposes structural readiness for Phase 2 membership history, event log, and daily weight tables; incomplete Phase 2 table schemas are rejected before calculations.\n\n## Problems found and fixed
+The Phase 0 audit report now also exposes structural readiness for Phase 2 membership history, event log, and daily weight tables; incomplete Phase 2 table schemas are rejected before calculations.
+
+## Problems found and fixed
 
 - Reference-only IDs could have been included as index constituents. The adapter now uses the reference only to classify IDs already present in source tables.
 - Share-count matching could be ambiguous. The adapter now uses the latest dated total-share record on or before each price date; it never looks forward.
