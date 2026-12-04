@@ -144,7 +144,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn.close()
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
         with self.assertRaisesRegex(ValueError, "unverified"):
-            calculate_sector_indices("10", inputs.observations, inputs.constituents, inputs.actions)
+            calculate_loaded_indices(inputs)
 
 
 if __name__ == "__main__":
