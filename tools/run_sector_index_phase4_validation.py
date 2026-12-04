@@ -125,21 +125,16 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
                 )
                 cap_basis = "dated_shares_from_member_history"
             elif set(unique_codes).issubset(shares):
-                if set(unique_codes).issubset(free_float_factors):
-                    cap_result = calculate_member_price_index(
-                        member_history, unique_codes, shares_outstanding=shares,
-                        free_float_factors=free_float_factors,
-                    )
-                    cap_basis = "current_free_float_adjusted_market_value_from_instrument_info"
-                else:
-                    cap_result = calculate_member_price_index(
-                        member_history, unique_codes, shares_outstanding=shares
-                    )
-                    cap_basis = (
-                        "current_total_shares_from_instrument_identity"
-                        if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
-                        else "current_total_shares_from_indexCompany"
-                    )
+                # Industry price indices use issued-share market value; free-float
+                # is a separate published index family and is not substituted here.
+                cap_result = calculate_member_price_index(
+                    member_history, unique_codes, shares_outstanding=shares
+                )
+                cap_basis = (
+                    "current_total_shares_from_instrument_identity"
+                    if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
+                    else "current_total_shares_from_indexCompany"
+                )
             else:
                 cap_result = None
                 cap_basis = "unavailable"
@@ -415,7 +410,7 @@ def build_reports(
         "official_reference_observations": official_reference_observations,
         "source_dataset_status": "official_tsetmc_index_membership_member_history_and_index_history",
         "phase4_implementation_gate": "blocked_pending_methodology_alignment",
-        "reason": "Official TSETMC industry index membership, 30-day member price histories and published index levels are collected through ClosingPrice/GetIndexCompany. Independent equal-weight and, where share counts are present, market-cap-weighted chain-linked diagnostics are calculated. This is not yet a certification because historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment must be aligned with the exchange methodology.",
+        "reason": "Official TSETMC industry index membership, 30-day member price histories and published index levels are collected through ClosingPrice/GetIndexCompany. Independent equal-weight and, where share counts are present, market-cap-weighted chain-linked diagnostics are calculated. This is not yet a certification because effective-dated historical membership, historical issued-share series, official divisor adjustments, corporate actions and trading-state treatment must be aligned with the exchange methodology.",
         "benchmark_targets": [
             {"key": "industry", "name": "Official TSETMC industry indices", "index_count": len(official_catalogue)},
             {"key": "tedpix", "name": "TSETMC main market index", "index_code": "32097828799138957"},
@@ -450,7 +445,7 @@ def build_reports(
             {"source": "TSETMC CDN Instrument Identity API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{ins_code}", "use": "Official sector.cSecVal/lSecVal industry classification; cgrValCot is a market group code."},
         ],
         "methodology_gate": "not_passed",
-        "required_alignment": ["historical membership", "official share/free-float weights", "divisor adjustments", "corporate actions", "price adjustment basis", "trading calendar", "suspension treatment"],
+        "required_alignment": ["effective-dated historical membership", "historical issued-share series", "official divisor adjustments", "corporate actions", "price adjustment basis", "trading calendar", "suspension treatment"],
     }
 
     output_dir.mkdir(parents=True, exist_ok=True)
