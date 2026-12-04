@@ -25,7 +25,7 @@ Membership intervals are scoped to an index namespace and instrument. Overlappin
 
 ### `sector_index_constituent_weights`
 
-Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes both applied weights and closing weights in each index point; `record_series_weights()` persists closing snapshots under `sector:{group_code}:{series_code}`, including entrants on their admission date.
+Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes applied weights and closing weights in each index point; `record_series_weights()` persists closing snapshots under `sector:{group_code}:{series_code}`, including entrants on their admission date. Closing weights are the reported daily constituent weights; applied weights are retained separately for audit.
 
 ### `sector_index_events`
 
@@ -63,7 +63,7 @@ A passing CI run proves the synthetic SQLite contract and controlled scenarios o
 
 1. Existing Phase 1 rows are migrated as `phase1_legacy`; they are not backfilled with true historical dates unless a reliable source provides them.
 2. Current group snapshots remain a fallback only when no Phase 2 history has been recorded for any group. That fallback is explicitly labelled and is not acceptable as historical production truth.
-3. Event records require trusted source references and verification metadata. This code does not independently retrieve or verify Codal announcements.
+3. Corporate-action and suspension events require a source reference. Share-changing events additionally require verified metadata, old/new share counts, and an adjustment factor equal to new_shares / old_shares; cash dividends require a verified positive cash_per_share and a total-return index ID. This code does not independently retrieve or verify Codal announcements.
 4. The Phase 1 divisor methodology for IPOs, complete basket turnover, rights issues and complex capital actions still requires separate methodology approval and tests. Phase 2 records the event and factor but does not claim that every corporate-action valuation rule is solved.
 5. Suspension handling is fail-closed. A configurable stale-price carry-forward / removal policy remains open.
 6. Daily weights can be persisted from calculated series through `record_series_weights()`; the production scheduler still needs to call this method alongside index-series persistence.
