@@ -253,6 +253,13 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
                 "observations": observations,
                 "constituents": [Constituent(code, test_group, aligned[0])],
                 "base_date": aligned[0],
+                "sector_metadata": [{
+                    "group_code": test_group,
+                    "sector_name": _text(industry_data.get("instruments", {}).get(code, {}).get("sector_name"))
+                    or f"گروه {source_group}",
+                    "source": "TSETMC:Instrument/GetInstrumentIdentity",
+                    "source_as_of": industry_data.get("instruments", {}).get(code, {}).get("sector_source_date"),
+                }],
                 "instrument_metadata": [{
                     "ins_code": code,
                     "symbol": _text(metadata.get("symbol")) or None,
@@ -380,6 +387,11 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
     variants = ("sector_cap_price", "sector_equal_price")
     skipped_groups = {}
     total_constituents = 0
+    official_sector_names = {
+        _text(item.get("sector_code")): _text(item.get("sector_name_official"))
+        for item in industry_data.get("official_index_catalogue", [])
+        if _text(item.get("sector_code")) and _text(item.get("sector_name_official"))
+    }
 
     for group_code, member_rows in sorted(members_by_group.items()):
         member_codes = sorted({
@@ -492,6 +504,12 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
             "observations": observations,
             "constituents": constituents,
             "base_date": common_dates[0],
+            "sector_metadata": ([{
+                "group_code": group_code,
+                "sector_name": official_sector_names[group_code],
+                "source": "TSETMC:Index/GetIndexB1",
+                "source_as_of": None,
+            }] if group_code in official_sector_names else []),
             "instrument_metadata": metadata,
         }
         total_constituents += len(member_codes)
