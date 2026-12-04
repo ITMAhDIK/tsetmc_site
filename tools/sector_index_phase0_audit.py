@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only Phase 0 audit for sector-index data readiness.
 
-The source SQLite database is opened in immutable/read-only mode. This tool
+The source SQLite database is opened in read-only mode. This tool
 never creates tables, updates rows, or writes to the source database.
 """
 from __future__ import annotations
