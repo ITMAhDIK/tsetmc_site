@@ -29,7 +29,7 @@ def _persist_complete_bundle(
         for series in result.values():
             connection.execute(
                 "DELETE FROM sector_index_points WHERE index_code=?",
-                (series.definition.code,),
+                (index_repository.storage_code(series.definition),),
             )
             index_repository._write_series(series)
             constituent_repository._write_series_weights(series, replace=True)
