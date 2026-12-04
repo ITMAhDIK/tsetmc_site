@@ -75,6 +75,7 @@ class SectorIndexEngineTests(unittest.TestCase):
         self.assertAlmostEqual(series.points[1].value, 1100.0)
         self.assertAlmostEqual(series.points[2].value, 1155.0)
         self.assertEqual(series.points[1].metadata["entrants"], ["B"])
+        self.assertEqual(series.points[1].constituent_count, 2)
 
     def test_missing_active_member_is_not_silently_dropped(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("B", "2026-01-01", 100, 10),
@@ -107,6 +108,19 @@ class SectorIndexEngineTests(unittest.TestCase):
         divisor = adjust_divisor(1000, 120000)
         self.assertEqual(divisor, 120)
         self.assertEqual(index_level(120000, divisor), 1000)
+
+    def test_backfill_replacement_rolls_back_on_insert_failure(self):
+        db = sqlite3.connect(":memory:")
+        repository = IndexRepository(db)
+        repository.initialize()
+        original = calculate_sector_indices("10", self.observations(), self.members())["sector_cap_price"]
+        repository.save_series(original)
+        db.execute("""CREATE TRIGGER reject_second_day BEFORE INSERT ON sector_index_points
+                      WHEN NEW.date='2026-01-02' BEGIN SELECT RAISE(ABORT, 'forced failure'); END""")
+        db.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            repository.replace_series(original)
+        self.assertEqual(repository.load_series("sector_cap_price"), original)
 
     def test_sqlite_repositories_round_trip(self):
         db = sqlite3.connect(":memory:")
