@@ -335,3 +335,233 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
     assert quality["membership_records"] == 114 * len(variants)
     assert quality["non_calculation_confidence"] == 114 * len(variants)
     assert quality["overlaps"] == []
+
+
+def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tmp_path):
+    """Build real multi-constituent group indices from the official 30-day member feed.
+
+    Membership is a current official snapshot, so the test deliberately stores
+    historical membership as inferred. This validates the Phase 1-3 pipeline
+    and Phase 5 API data path without claiming a certified historical universe.
+    """
+    from sector_index_service.engine.index_calculator import PriceObservation
+    from sector_index_service.jobs.worker import run_backfill_groups
+    from sector_index_service.models.constituent import (
+        Constituent,
+        MembershipConfidence,
+        SectorIndexConstituent,
+    )
+    from sector_index_service.repositories.index_repository import IndexRepository
+    from sector_index_service.services.management import SectorIndexManagementService
+    from sector_index_service.validation.independent import reconstruct_dated_share_history
+
+    classification_path = os.getenv("SECTOR_INDEX_OFFICIAL_CLASSIFICATION_PATH")
+    if not classification_path:
+        pytest.skip("official TSETMC membership and member-history artifact is required")
+    industry_data = json.loads(Path(classification_path).read_text(encoding="utf-8"))
+    if industry_data.get("status") != "pass":
+        pytest.fail("official TSETMC classification and index collection did not pass")
+
+    members_by_group = industry_data.get("official_sector_members", {})
+    history_by_group = industry_data.get("related_company_thirty_day_history", {})
+    details = industry_data.get("official_member_instrument_details", {})
+    share_changes = industry_data.get("official_member_share_changes", {})
+    jobs = {}
+    membership_service = SectorIndexManagementService(
+        tmp_path / "official-sector-index-integration.sqlite"
+    )
+    variants = ("sector_cap_price", "sector_equal_price")
+    skipped_groups = {}
+    total_constituents = 0
+
+    for group_code, member_rows in sorted(members_by_group.items()):
+        member_codes = sorted({
+            _text((row.get("instrument") or row).get("insCode") or row.get("insCode"))
+            for row in member_rows
+            if _text((row.get("instrument") or row).get("insCode") or row.get("insCode"))
+        })
+        if not member_codes:
+            skipped_groups[group_code] = "empty_official_membership_snapshot"
+            continue
+
+        history = history_by_group.get(group_code, [])
+        prices_by_code = {code: {} for code in member_codes}
+        conflict = False
+        for row in history:
+            code = _text(row.get("insCode") or row.get("ins_code"))
+            day = _text(row.get("dEven"))
+            price = _number(row.get("pClosing"))
+            if code not in prices_by_code or not day or price is None or price <= 0:
+                continue
+            day = day[:10]
+            previous = prices_by_code[code].get(day)
+            if previous is not None and abs(previous - price) > max(0.01, abs(previous) * 1e-8):
+                conflict = True
+                break
+            prices_by_code[code][day] = price
+        if conflict or any(not values for values in prices_by_code.values()):
+            skipped_groups[group_code] = "conflicting_or_missing_member_prices"
+            continue
+
+        common_dates = sorted(set.intersection(*(
+            set(values) for values in prices_by_code.values()
+        )))
+        if len(common_dates) < 2:
+            skipped_groups[group_code] = "fewer_than_two_common_member_sessions"
+            continue
+
+        current_shares = {
+            code: _number(details.get(code, {}).get("shares_outstanding"))
+            for code in member_codes
+        }
+        share_rows, share_report = reconstruct_dated_share_history(
+            history, member_codes, share_changes, current_shares
+        )
+        if not share_report["complete"]:
+            skipped_groups[group_code] = (
+                "issued_share_history_incomplete:"
+                + str(share_report["rejected_members"])
+            )
+            continue
+        shares_by_code_day = {
+            (row["insCode"], str(row["dEven"])): _number(row["zTitad"])
+            for row in share_rows
+        }
+
+        observations = []
+        for day in common_dates:
+            for code in member_codes:
+                share_count = shares_by_code_day.get((code, day.replace("-", "")))
+                if share_count is None or share_count <= 0:
+                    conflict = True
+                    break
+                observations.append(PriceObservation(
+                    day, code, prices_by_code[code][day], share_count, group_code
+                ))
+            if conflict:
+                break
+        if conflict:
+            skipped_groups[group_code] = "reconstructed_share_observation_missing"
+            continue
+
+        constituents = [
+            Constituent(code, group_code, common_dates[0])
+            for code in member_codes
+        ]
+        for variant in variants:
+            membership = SectorIndexConstituent(
+                index_id=f"{group_code}:{variant}",
+                sector_code=group_code,
+                ins_code=code,
+                valid_from=common_dates[0],
+                membership_source=(
+                    f"https://cdn.tsetmc.com/api/ClosingPrice/GetIndexCompany/"
+                    f"{next((item.get('index_code') for item in industry_data.get('official_index_catalogue', []) if item.get('sector_code') == group_code), '')}"
+                    "#current-membership-snapshot"
+                ),
+                membership_confidence=MembershipConfidence.INFERRED,
+            )
+            for code in member_codes:
+                membership = SectorIndexConstituent(
+                    index_id=f"{group_code}:{variant}",
+                    sector_code=group_code,
+                    ins_code=code,
+                    valid_from=common_dates[0],
+                    membership_source=(
+                        "TSETMC:GetIndexCompany/current-membership-snapshot"
+                    ),
+                    membership_confidence=MembershipConfidence.INFERRED,
+                )
+                assert membership_service.memberships.save_membership(membership) is True
+
+        metadata = []
+        member_instrument_by_code = {
+            _text((row.get("instrument") or row).get("insCode") or row.get("insCode")):
+                (row.get("instrument") or row)
+            for row in member_rows
+        }
+        for code in member_codes:
+            instrument = member_instrument_by_code.get(code, {})
+            metadata.append({
+                "ins_code": code,
+                "symbol": _text(instrument.get("lVal18AFC")) or details.get(code, {}).get("symbol"),
+                "instrument_name": _text(instrument.get("lVal30")),
+                "market": _text(instrument.get("flowTitle")),
+                "source": "TSETMC:GetIndexCompany/current-membership-snapshot",
+                "source_as_of": None,
+            })
+        jobs[group_code] = {
+            "observations": observations,
+            "constituents": constituents,
+            "base_date": common_dates[0],
+            "instrument_metadata": metadata,
+        }
+        total_constituents += len(member_codes)
+
+    assert len(jobs) >= 30, (
+        f"expected at least 30 complete official industry groups, built {len(jobs)}; "
+        f"skipped={skipped_groups}"
+    )
+    assert total_constituents >= 250, (
+        f"expected at least 250 official members, built {total_constituents}; "
+        f"skipped={skipped_groups}"
+    )
+
+    repository = IndexRepository(tmp_path / "official-sector-index-integration.sqlite")
+    results = run_backfill_groups(
+        repository, jobs, max_workers=4, batch_size=20, writer_queue_size=8
+    )
+    assert len(results) == len(jobs)
+    assert all(result["status"] == "success" for result in results.values())
+
+    for group_code, job in jobs.items():
+        expected_dates = len({row.date for row in job["observations"]})
+        expected_members = len(job["constituents"])
+        definitions = repository.definitions(group_code)
+        assert {item["variant"] for item in definitions} == set(variants)
+        for variant in variants:
+            history_rows = repository.history(f"{group_code}:{variant}")
+            assert len(history_rows) == expected_dates
+            assert history_rows[0]["value"] == pytest.approx(1000)
+            assert all(row["value"] > 0 for row in history_rows)
+            assert all(row["constituent_count"] == expected_members for row in history_rows)
+
+    with repository.connect() as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM constituent_weight_history"
+        ).fetchone()[0] > 0
+        assert connection.execute(
+            "SELECT COUNT(*) FROM instrument_metadata"
+        ).fetchone()[0] == total_constituents
+        invalid_weight_sets = connection.execute(
+            """SELECT COUNT(*) FROM (
+            SELECT index_id,valid_from,SUM(weight) AS total_weight
+            FROM constituent_weight_history GROUP BY index_id,valid_from
+            HAVING ABS(total_weight-1.0)>0.00000001
+            )"""
+        ).fetchone()[0]
+        assert invalid_weight_sets == 0
+
+    quality = membership_service.quality_report()["membership"]
+    assert quality["membership_records"] == total_constituents * len(variants)
+    assert quality["non_calculation_confidence"] == total_constituents * len(variants)
+
+    benchmark_db = os.getenv("SECTOR_INDEX_BENCHMARK_DB_PATH")
+    if benchmark_db:
+        destination = Path(benchmark_db)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        import sqlite3
+        with sqlite3.connect(tmp_path / "official-sector-index-integration.sqlite") as connection:
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        shutil.copy2(tmp_path / "official-sector-index-integration.sqlite", destination)
+    print(json.dumps({
+        "official_groups_built": len(jobs),
+        "official_constituents_built": total_constituents,
+        "skipped_groups": skipped_groups,
+        "common_sessions_by_group": {
+            group: len({row.date for row in job["observations"]})
+            for group, job in jobs.items()
+        },
+        "membership_confidence": "inferred_current_snapshot_not_historical_certification",
+        "total_return": "not_calculated_without_validated_dividend_ledger",
+    }, ensure_ascii=False, indent=2))
