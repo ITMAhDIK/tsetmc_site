@@ -361,6 +361,20 @@ def main():
                     for code in checkpoints_before
                 ):
                     raise RuntimeError(f"group {group_code}: resume changed the last valid checkpoint")
+                if counts_after != counts_before:
+                    raise RuntimeError(
+                        f"group {group_code}: resume changed committed point counts "
+                        f"({counts_before} -> {counts_after})"
+                    )
+                checkpoint_dates = {
+                    (item or {}).get("checkpoint_date")
+                    for item in checkpoints_after.values()
+                }
+                if len(checkpoint_dates) != 1:
+                    raise RuntimeError(
+                        f"group {group_code}: four series checkpoints are not aligned after resume: "
+                        f"{sorted(str(value) for value in checkpoint_dates)}"
+                    )
                 group_report["resume_after_gap_idempotent"] = True
                 group_report["phase3_points_before_gap"] = counts_before
                 group_report["phase3_points_after_resume"] = counts_after
