@@ -9,7 +9,6 @@ on:
       - 'tests/test_sector_index_phase2.py'
       - 'tests/test_sector_index_phase3_checkpoint.py'
       - 'tests/test_sector_index_workbook_dataset_adapter.py'
-      - 'tests/test_sector_index_workbook_dataset_adapter.py'
       - '.github/workflows/sector-index-phase3.yml'
   pull_request:
     branches: [own_index]
@@ -19,6 +18,7 @@ on:
       - 'tests/test_sector_index_integration.py'
       - 'tests/test_sector_index_phase2.py'
       - 'tests/test_sector_index_phase3_checkpoint.py'
+      - 'tests/test_sector_index_workbook_dataset_adapter.py'
   workflow_dispatch:
 jobs:
   sector-index-phase3:
