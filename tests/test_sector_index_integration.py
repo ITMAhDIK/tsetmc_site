@@ -6,8 +6,7 @@ import unittest
 from pathlib import Path
 
 from tools.sector_index_phase0_audit import audit_database
-from sector_index_service.adapters.sqlite_adapter import DataAdapterError, load_group_inputs
-from sector_index_service.api import calculate_sector_indices
+from sector_index_service.adapters.sqlite_adapter import DataAdapterError, calculate_loaded_indices, load_group_inputs
 from sector_index_service.repositories.index_repository import IndexRepository
 
 
@@ -66,9 +65,10 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertEqual(len(inputs.observations), 6)
         self.assertEqual(len(inputs.actions), 1)
         self.assertEqual(inputs.actions[0].verified, True)
+        self.assertTrue(inputs.total_return_ready)
         self.assertIn("current sector snapshot", inputs.warnings[0])
 
-        series = calculate_sector_indices("10", inputs.observations, inputs.constituents, inputs.actions)
+        series = calculate_loaded_indices(inputs)
         self.assertEqual(set(series), {
             "sector_cap_price", "sector_equal_price",
             "sector_cap_total_return", "sector_equal_total_return",
@@ -106,6 +106,20 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn.close()
         with self.assertRaisesRegex(DataAdapterError, "no point-in-time share count"):
             load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+
+    def test_incomplete_dividend_source_blocks_four_series(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("ALTER TABLE corporate_actions RENAME TO corporate_actions_old")
+        conn.execute("""CREATE TABLE corporate_actions (
+            ins_code TEXT, effective_date TEXT, action_type TEXT,
+            old_total_shares INTEGER, new_total_shares INTEGER, verification_status TEXT
+        )""")
+        conn.commit()
+        conn.close()
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        self.assertFalse(inputs.total_return_ready)
+        with self.assertRaisesRegex(DataAdapterError, "total-return source contract is incomplete"):
+            calculate_loaded_indices(inputs)
 
     def test_group_member_without_price_history_is_not_silently_omitted(self):
         conn = sqlite3.connect(self.db_path)
