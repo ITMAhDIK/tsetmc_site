@@ -15,7 +15,7 @@ and compares them with the official index levels.
 
 These are useful short-window diagnostics, not a certification. Membership is
 fixed to the current official snapshot for the comparison window, and the
-available 30-day history does not establish historical membership, free-float
+available 30-day history does not establish historical membership, issued-share/free-float
 weights, divisor adjustments, corporate-action treatment or trading-state
 semantics across the full published index history. The runner intentionally
 exits non-zero while those methodology gates remain open.
