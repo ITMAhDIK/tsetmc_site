@@ -41,7 +41,7 @@ python -m compileall -q sector_index_service
 python -m unittest tests.test_sector_index_engine -v
 ```
 
-The 13 tests cover all four series, base value, cap/equal weighting, weight drift, membership transitions, dividend treatment, split/share-count normalization, rejection of unverified actions, stale/missing data, divisor continuity, and SQLite round trips. No production dataset was loaded by these tests.
+The 14 tests cover all four series, base value, cap/equal weighting, weight drift, membership transitions, dividend treatment, split/share-count normalization, rejection of unverified actions, stale/missing data, divisor continuity, and SQLite round trips. No production dataset was loaded by these tests.
 
 ## Known limitations before production use
 
