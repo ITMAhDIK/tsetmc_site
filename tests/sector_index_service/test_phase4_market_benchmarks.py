@@ -23,10 +23,14 @@ def _market_data(*, include_free_float=True):
     members = {
         "tedpix": [{"insCode": "LARGE"}, {"insCode": "SMALL"}],
         "equal_weight": [{"insCode": "LARGE"}, {"insCode": "SMALL"}],
+        "price_weighted": [{"insCode": "LARGE"}, {"insCode": "SMALL"}],
+        "price_equal_weight": [{"insCode": "LARGE"}, {"insCode": "SMALL"}],
     }
     histories = {
         "tedpix": _member_history(),
         "equal_weight": _member_history(),
+        "price_weighted": _member_history(),
+        "price_equal_weight": _member_history(),
     }
     official = {
         "tedpix": {
@@ -34,11 +38,27 @@ def _market_data(*, include_free_float=True):
             "observation_count": 2,
             "series": [
                 {"date": "2026-01-01", "close": 1000},
-                {"date": "2026-01-02", "close": 1090},
+                {"date": "2026-01-02", "close": 1100},
             ],
         },
         "equal_weight": {
             "index_code": "67130298613737946",
+            "observation_count": 2,
+            "series": [
+                {"date": "2026-01-01", "close": 1000},
+                {"date": "2026-01-02", "close": 1060},
+            ],
+        },
+        "price_weighted": {
+            "index_code": "5798407779416661",
+            "observation_count": 2,
+            "series": [
+                {"date": "2026-01-01", "close": 1000},
+                {"date": "2026-01-02", "close": 1090},
+            ],
+        },
+        "price_equal_weight": {
+            "index_code": "8384385859414435",
             "observation_count": 2,
             "series": [
                 {"date": "2026-01-01", "close": 1000},
@@ -75,23 +95,32 @@ def test_market_benchmarks_use_official_member_endpoint_and_known_index_codes(mo
     assert calls == [
         ("tedpix", fetcher.MAIN_INDEX_CODE, 4.5),
         ("equal_weight", fetcher.EQUAL_WEIGHT_INDEX_CODE, 4.5),
+        ("price_weighted", fetcher.PRICE_WEIGHTED_INDEX_CODE, 4.5),
+        ("price_equal_weight", fetcher.PRICE_EQUAL_WEIGHT_INDEX_CODE, 4.5),
     ]
     assert result["tedpix"]["membership_status"] == "ok"
     assert result["equal_weight"]["membership_status"] == "ok"
     assert result["tedpix"]["members"] == [{"insCode": "tedpix-A"}]
 
 
-def test_phase4_compares_tedpix_against_issued_share_and_free_float_candidates():
+def test_phase4_compares_price_indices_and_never_uses_price_returns_for_total_return_indices():
     result = runner._compare_official_market_indices(_market_data())
     by_key = {row["index_key"]: row for row in result}
 
     assert set(by_key) == {
-        "tedpix_issued_shares", "tedpix_free_float_candidate", "equal_weight"
+        "tedpix_total_return",
+        "equal_weight_total_return",
+        "price_weighted_issued_shares",
+        "price_weighted_free_float_candidate",
+        "price_equal_weight",
     }
-    issued = by_key["tedpix_issued_shares"]
-    free_float = by_key["tedpix_free_float_candidate"]
-    equal = by_key["equal_weight"]
+    assert by_key["tedpix_total_return"]["comparison_status"] == "not_compared_missing_dividend_ledger"
+    assert by_key["equal_weight_total_return"]["comparison_status"] == "not_compared_missing_dividend_ledger"
+    assert "price-only diagnostic is not comparable" in by_key["tedpix_total_return"]["reason"]
 
+    issued = by_key["price_weighted_issued_shares"]
+    free_float = by_key["price_weighted_free_float_candidate"]
+    equal = by_key["price_equal_weight"]
     assert issued["comparison_status"] == "diagnostic_compared_fixed_current_membership"
     assert issued["weighting_basis"] == "static_shares_market_value"
     assert issued["daily_return_mae"] == pytest.approx(0.00090909090909091)
@@ -104,7 +133,19 @@ def test_phase4_compares_tedpix_against_issued_share_and_free_float_candidates()
     assert issued["methodology_alignment"]["status"] == "unverified"
     assert free_float["methodology_alignment"]["status"] == "unverified"
     assert equal["methodology_alignment"]["status"] == "unverified"
-    assert "base_date" in issued["methodology_alignment"]["calculated_missing_fields"]
+
+
+def test_phase4_issued_share_price_index_candidate_does_not_require_free_float_data():
+    result = runner._compare_official_market_indices(_market_data(include_free_float=False))
+    by_key = {row["index_key"]: row for row in result}
+
+    assert by_key["price_weighted_issued_shares"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
+    assert by_key["price_weighted_issued_shares"]["weighting_basis"] == "static_shares_market_value"
+    assert by_key["price_weighted_free_float_candidate"]["comparison_status"] == "insufficient_data"
+    assert by_key["price_weighted_free_float_candidate"]["weighting_status"] == "not_available"
+    assert "free-float market value unavailable" in by_key["price_weighted_free_float_candidate"]["reason"]
+    assert by_key["price_equal_weight"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
+    assert by_key["tedpix_total_return"]["comparison_status"] == "not_compared_missing_dividend_ledger"
 
 
 def test_phase4_issued_share_tedpix_candidate_does_not_require_free_float_data():
