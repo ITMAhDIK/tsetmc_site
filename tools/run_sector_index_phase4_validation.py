@@ -158,8 +158,14 @@ def build_reports(
     dataset_revision: str,
     industry_classification_path: Path | None = None,
     dataset_tree_sha: str | None = None,
+    audit_report_path: Path | None = None,
 ) -> dict:
-    audit = audit_dataset(dataset_dir, minimum_workbooks=240)
+    # Reuse the exact Phase 0 artifact produced earlier in the same CI job.
+    # This avoids reopening and parsing every XLSX workbook a second time.
+    if audit_report_path is not None:
+        audit = json.loads(audit_report_path.read_text(encoding="utf-8"))
+    else:
+        audit = audit_dataset(dataset_dir, minimum_workbooks=240)
     if not audit["acceptance"]["phase0_dataset_gate_pass"]:
         raise SystemExit("Phase 0 selected-dataset audit failed; Phase 4 report not certified")
     if industry_classification_path is None or not industry_classification_path.is_file():
@@ -470,7 +476,7 @@ def build_reports(
         "Every instrument workbook in the pinned repository is audited. Official industry index membership, 30-day constituent price histories and published index levels are collected from TSETMC. Independent equal-weight and available market-cap-weighted diagnostics are calculated against those official levels. The Phase 4 gate remains blocked until historical membership, free-float weights, divisor adjustments, corporate actions and trading-state treatment are methodologically aligned. No missing observations are fabricated or imputed.",
         "",
         "## Required next inputs", "",
-        "1. Official index weighting/free-float fields and divisor adjustment rules for each industry index."
+        "1. Official index weighting/free-float fields and divisor adjustment rules for each industry index.",
         "2. Effective-dated index membership beyond the 30-day member-history window, plus historical share counts and free-float factors for the full comparison window.",
         "3. Verified corporate-action adjustment factors and cash-dividend ledger for total-return validation.",
         "4. Effective-dated trading-state/suspension intervals and official halt/resumption treatment.",
@@ -486,10 +492,11 @@ def main():
     parser.add_argument("--dataset-revision", default="d6ea5a653bdb33725631d3c1e3aa4f3810ec8667")
     parser.add_argument("--industry-classification", required=True)
     parser.add_argument("--dataset-tree-sha", required=True)
+    parser.add_argument("--audit-report", type=Path)
     args = parser.parse_args()
     result = build_reports(
         Path(args.dataset_dir), Path(args.output), args.dataset_revision,
-        Path(args.industry_classification), args.dataset_tree_sha,
+        Path(args.industry_classification), args.dataset_tree_sha, args.audit_report,
     )
     print(json.dumps({
         "group_count": result["group_count"],
