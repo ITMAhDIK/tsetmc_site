@@ -54,7 +54,7 @@ class SectorIndexPhase2Tests(unittest.TestCase):
     def test_event_log_tracks_capital_dividend_and_source_reference(self):
         event = IndexEvent("A", "capital_increase", "2026-01-15", "sector:10:cap_price",
                            adjustment_factor=1.5, source_reference="CODAL-123",
-                           metadata={"old_shares": 100, "new_shares": 150})
+                           metadata={"old_shares": 100, "new_shares": 150, "verified": True})
         event_id = self.repo.append_event(event)
         loaded = self.repo.events_on("sector:10:cap_price", "2026-01-15")[0]
         self.assertGreater(event_id, 0)
@@ -70,10 +70,10 @@ class SectorIndexPhase2Tests(unittest.TestCase):
         self.assertEqual(len(self.repo.events_on("sector:10:cap_total_return", "2026-01-15")), 1)
 
     def test_suspension_state_persists_until_resumption(self):
-        self.repo.append_event(IndexEvent("A", "suspension", "2026-01-10", "sector:10:cap_price"))
+        self.repo.append_event(IndexEvent("A", "suspension", "2026-01-10", "sector:10:cap_price", source_reference="HALT-10"))
         self.assertFalse(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-09"))
         self.assertTrue(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-10"))
-        self.repo.append_event(IndexEvent("A", "resumption", "2026-01-15", "sector:10:cap_price"))
+        self.repo.append_event(IndexEvent("A", "resumption", "2026-01-15", "sector:10:cap_price", source_reference="RESUME-15"))
         self.assertTrue(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-14"))
         self.assertFalse(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-15"))
 
