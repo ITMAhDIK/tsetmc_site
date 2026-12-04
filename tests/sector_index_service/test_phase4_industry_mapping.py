@@ -16,6 +16,8 @@ def test_identity_mapping_uses_csecval_not_cgrvalcot(monkeypatch):
             "sector": {"dEven": 0, "cSecVal": "27 ", "lSecVal": "فلزات اساسي"},
             "subSector": {"cSoSecVal": 2720, "lSoSecVal": "فلزات گرانبها"},
             "cgrValCot": "N1",
+            "zTitad": 123456789,
+            "baseVol": 25000,
         }
     }
     monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
@@ -29,6 +31,8 @@ def test_identity_mapping_uses_csecval_not_cgrvalcot(monkeypatch):
     assert record["sector_name"] == "فلزات اساسي"
     assert record["market_group_code"] == "N1"
     assert record["sector_code"] != record["market_group_code"]
+    assert record["shares_outstanding"] == 123456789.0
+    assert record["base_volume"] == 25000.0
 
 
 def test_official_index_catalogue_maps_numeric_sector_prefix(monkeypatch):
@@ -133,3 +137,10 @@ def test_csecval_group_without_published_index_is_reported_but_does_not_block_fe
     assert source.classification_fetch_status(
         1.0, [], [], True, classification_only=True,
     ) == "pass"
+
+
+def test_payload_number_rejects_zero_and_non_finite_values():
+    assert source.payload_number(123.0) == 123.0
+    assert source.payload_number(0) is None
+    assert source.payload_number(None) is None
+    assert source.payload_number("NaN") is None
