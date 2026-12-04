@@ -319,6 +319,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         audit = audit_database(str(self.db_path), str(self.reference_path))
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
         self.assertEqual(inputs.membership_basis, "effective_dated_history")
+        self.assertTrue(audit["phase2_input_contract"]["membership_history"]["ready"])
 
         db = sqlite3.connect(":memory:")
         index_repository = IndexRepository(db)
@@ -420,6 +421,24 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertFalse(inputs.total_return_ready)
         with self.assertRaisesRegex(DataAdapterError, "total-return source contract is incomplete"):
             calculate_loaded_indices(inputs)
+
+
+
+    def test_incomplete_phase2_membership_schema_fails_closed(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE sector_index_constituents (index_id TEXT, ins_code TEXT)")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(DataAdapterError, "missing required Phase 2 columns"):
+            load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+
+    def test_incomplete_phase2_event_schema_fails_closed(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE sector_index_events (event_id INTEGER, index_id TEXT)")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(ValueError, "missing required Phase 2 columns"):
+            load_group_inputs(str(self.db_path), "10", str(self.reference_path))
 
 
 if __name__ == "__main__":
