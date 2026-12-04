@@ -18,6 +18,8 @@ class IndexRepository:
         return f"sector:{definition.group_code}:{definition.code}"
 
     def initialize(self) -> None:
+        if self.connection.in_transaction:
+            raise RuntimeError("index repository initialization requires no active transaction")
         self.connection.executescript("""
         CREATE TABLE IF NOT EXISTS sector_index_definitions (
             code TEXT PRIMARY KEY, group_code TEXT NOT NULL, weighting TEXT NOT NULL,
