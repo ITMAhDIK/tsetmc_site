@@ -239,8 +239,40 @@ def main() -> None:
     parser.add_argument("dataset_root", type=Path)
     parser.add_argument("--sector-reference", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("output/sector_index_phase3_dataset_audit.json"))
+    parser.add_argument("--deep", action="store_true", help="stream and validate daily price/share observations from mapped workbooks")
     args = parser.parse_args()
     report = audit_dataset(args.dataset_root, args.sector_reference)
+    if args.deep:
+        from sector_index_service.adapters.workbook_dataset_adapter import load_workbook_dataset
+        groups = load_workbook_dataset(args.dataset_root, args.sector_reference)
+        group_summary = {}
+        warning_count = 0
+        observation_count = 0
+        action_count = 0
+        for group_code, group in sorted(groups.items()):
+            warning_count += len(group.warnings)
+            observation_count += len(group.observations)
+            action_count += len(group.actions)
+            group_summary[group_code] = {
+                "constituent_count": len(group.constituents),
+                "observation_count": len(group.observations),
+                "action_count": len(group.actions),
+                "common_base_date": min((item.effective_from for item in group.constituents), default=None),
+                "warning_count": len(group.warnings),
+                "warning_examples": list(group.warnings[:10]),
+                "membership_basis": group.membership_basis,
+                "historical_membership_ready": group.historical_membership_ready,
+                "total_return_ready": group.total_return_ready,
+            }
+        report["deep_daily_data_validation"] = {
+            "group_count_loaded": len(groups),
+            "total_constituents_loaded": sum(x["constituent_count"] for x in group_summary.values()),
+            "total_daily_observations": observation_count,
+            "verified_corporate_actions_loaded": action_count,
+            "warning_count": warning_count,
+            "groups": group_summary,
+            "calculation_gate": "blocked: historical membership and complete verified dividend history are not certified",
+        }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({
@@ -254,6 +286,8 @@ def main() -> None:
             "workbook_errors",
         )
     }, ensure_ascii=False, indent=2))
+    if args.deep:
+        print(json.dumps(report["deep_daily_data_validation"], ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
