@@ -487,3 +487,115 @@ def test_phase5_not_calculated_filter_returns_definitions_without_observations(t
         assert row["trading_date"] is None
     finally:
         api.app.dependency_overrides.clear()
+
+def test_phase5_unknown_coverage_is_not_reported_as_valid(tmp_path):
+    """A valid calculation with no membership denominator is not validated coverage."""
+    from sector_index_service.models.index import IndexDefinition, IndexValue, IndexVariant
+    from sector_index_service.repositories.index_repository import IndexRepository
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+
+    path = tmp_path / "unknown-coverage.sqlite"
+    repository = IndexRepository(path)
+    definition = IndexDefinition(
+        "G9:sector_cap_price", "G9", IndexVariant.SECTOR_CAP_PRICE,
+        base_date="2026-01-01",
+    )
+    repository.save_definition(definition)
+    repository.start_run("unknown-run", "2026-01-03T16:00:00Z",
+                         "2026-01-01", "2026-01-01", "fingerprint")
+    value = IndexValue(
+        definition.index_id, "2026-01-01", 1000.0, None, 1.0, 10000.0, 2
+    )
+    repository.save_stage_batch_and_checkpoint(
+        "unknown-run", [value], "2026-01-01", 1, "checksum",
+        "2026-01-03T16:00:00Z",
+    )
+    repository.promote_run(
+        "unknown-run", [definition], "2026-01-03T16:00:00Z"
+    )
+    quality = SectorIndexReadRepository(str(path)).latest_quality_rows(
+        [definition.index_id]
+    )[definition.index_id]
+    assert quality["coverage_ratio"] is None
+    assert quality["expected_constituents"] is None
+    assert quality["quality_status"] == "coverage_unknown"
+
+
+def test_phase5_inconsistent_quality_payload_is_rejected_atomically(tmp_path):
+    """Coverage status must agree with the persisted numerator and denominator."""
+    from sector_index_service.models.index import IndexDefinition, IndexValue, IndexVariant
+    from sector_index_service.repositories.index_repository import IndexRepository
+    import sqlite3
+
+    path = tmp_path / "invalid-quality.sqlite"
+    repository = IndexRepository(path)
+    definition = IndexDefinition(
+        "G8:sector_cap_price", "G8", IndexVariant.SECTOR_CAP_PRICE,
+        base_date="2026-01-01",
+    )
+    repository.save_definition(definition)
+    repository.start_run("invalid-run", "2026-01-03T16:00:00Z",
+                         "2026-01-01", "2026-01-01", "fingerprint")
+    value = IndexValue(
+        definition.index_id, "2026-01-01", 1000.0, None, 1.0, 10000.0, 3
+    )
+    repository.save_stage_batch_and_checkpoint(
+        "invalid-run", [value], "2026-01-01", 1, "checksum",
+        "2026-01-03T16:00:00Z",
+    )
+    with pytest.raises(ValueError, match="coverage"):
+        repository.promote_run(
+            "invalid-run", [definition], "2026-01-03T16:00:00Z",
+            data_quality=[{
+                "index_id": definition.index_id, "date": "2026-01-01",
+                "expected_constituents": 4, "observed_constituents": 3,
+                "coverage_ratio": 1.0, "missing_observations": 1,
+                "quality_status": "valid",
+            }],
+        )
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM index_daily_values WHERE index_id=?",
+            (definition.index_id,),
+        ).fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT COUNT(*) FROM index_data_quality WHERE index_id=?",
+            (definition.index_id,),
+        ).fetchone()[0] == 0
+
+
+def test_phase5_filter_uses_latest_data_quality_not_calculation_status(tmp_path):
+    from sector_index_service.models.index import IndexDefinition, IndexValue, IndexVariant
+    from sector_index_service.repositories.index_repository import IndexRepository
+    from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+    import sqlite3
+
+    path = tmp_path / "quality-filter.sqlite"
+    repository = IndexRepository(path)
+    for code in ("G1", "G2"):
+        definition = IndexDefinition(
+            f"{code}:sector_cap_price", code, IndexVariant.SECTOR_CAP_PRICE,
+            base_date="2026-01-01",
+        )
+        repository.save_definition(definition)
+        repository.save_values([
+            IndexValue(definition.index_id, "2026-01-01", 1000.0, None, 1.0, 10000.0, 3)
+        ])
+    with sqlite3.connect(path) as connection:
+        connection.executemany(
+            """INSERT INTO index_data_quality
+            (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+             missing_observations,quality_status,calculated_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            [
+                ("G1:sector_cap_price", "2026-01-01", None, 3, None, None,
+                 "coverage_unknown", "2026-01-01T16:00:00Z"),
+                ("G2:sector_cap_price", "2026-01-01", 4, 3, 0.75, 1,
+                 "incomplete", "2026-01-01T16:00:00Z"),
+            ],
+        )
+    reader = SectorIndexReadRepository(str(path))
+    rows, total = reader.filtered_definitions(quality_status="incomplete")
+    assert total == 1
+    assert [row["group_code"] for row in rows] == ["G2"]
+
