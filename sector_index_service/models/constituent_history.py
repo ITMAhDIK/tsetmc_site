@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from math import isfinite
+from typing import ClassVar
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class IndexEvent:
     source_reference: str | None = None
     metadata: dict[str, object] | None = None
 
-    ALLOWED_TYPES = frozenset({
+    ALLOWED_TYPES: ClassVar[frozenset[str]] = frozenset({
         "membership_added", "membership_removed", "group_changed",
         "capital_increase", "stock_split", "rights_issue", "cash_dividend",
         "suspension", "resumption", "weight_rebalance", "price_adjustment",
