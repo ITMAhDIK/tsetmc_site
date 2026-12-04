@@ -301,8 +301,11 @@ class IndexRepository:
             code = str(item.get("group_code") or "").strip()
             name = str(item.get("sector_name") or "").strip()
             source = str(item.get("source") or "").strip()
-            if not code or not name or not source or code in seen_sector_codes:
-                raise ValueError("sector metadata requires unique group codes, names and provenance")
+            if (
+                not code or not name or not source or code in seen_sector_codes
+                or code != definitions[0].group_code
+            ):
+                raise ValueError("sector metadata requires the published group code, a unique name and provenance")
             seen_sector_codes.add(code)
         data_quality = list(data_quality or ())
         normalized_quality = []
@@ -311,6 +314,8 @@ class IndexRepository:
             observed = int(item["observed_constituents"])
             supplied_ratio = item.get("coverage_ratio")
             supplied_missing = item.get("missing_observations")
+            if observed < 0:
+                raise ValueError("observed constituent count cannot be negative")
             if expected is None:
                 if supplied_ratio is not None or supplied_missing is not None:
                     raise ValueError("coverage ratio and missing count require an expected constituent denominator")
@@ -349,6 +354,24 @@ class IndexRepository:
             ).fetchone()["n"]
             if staged == 0:
                 raise ValueError("cannot promote an empty calculation run")
+            staged_counts = {
+                (row["index_id"], row["date"]): int(row["constituent_count"])
+                for row in c.execute(
+                    "SELECT index_id,date,constituent_count FROM index_daily_values_staging "
+                    "WHERE run_id=? AND index_id IN (" + selected_placeholders + ")",
+                    [run_id, *index_ids],
+                )
+            }
+            seen_quality_keys = set()
+            for item in data_quality:
+                key = (item["index_id"], item["date"])
+                if key in seen_quality_keys:
+                    raise ValueError("duplicate data quality row for index/date")
+                seen_quality_keys.add(key)
+                if key not in staged_counts:
+                    raise ValueError("data quality row has no matching staged index observation")
+                if int(item["observed_constituents"]) != staged_counts[key]:
+                    raise ValueError("data quality observed count does not match calculated constituents")
             c.execute("UPDATE index_definitions SET active=0 WHERE group_code=?", (group_code,))
             c.execute(f"DELETE FROM index_daily_values WHERE index_id IN ({placeholders})", all_index_ids)
             self._upsert_definitions(c, definition_rows)
@@ -429,15 +452,14 @@ class IndexRepository:
                       x.get("missing_observations"),x["quality_status"],
                       x.get("calculated_at",completed_at)) for x in data_quality],
                 )
-            if not data_quality:
-                c.execute(
-                    f"""INSERT INTO index_data_quality
-                    (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
-                     missing_observations,quality_status,calculated_at)
-                    SELECT index_id,date,NULL,constituent_count,NULL,NULL,'coverage_unknown',?
-                    FROM index_daily_values WHERE index_id IN ({selected_placeholders})""",
-                    [completed_at, *index_ids],
-                )
+            c.execute(
+                f"""INSERT OR IGNORE INTO index_data_quality
+                (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+                 missing_observations,quality_status,calculated_at)
+                SELECT index_id,date,NULL,constituent_count,NULL,NULL,'coverage_unknown',?
+                FROM index_daily_values WHERE index_id IN ({selected_placeholders})""",
+                [completed_at, *index_ids],
+            )
             c.execute(
                 "UPDATE calculation_runs SET status='success',completed_at=?,error_summary=NULL WHERE run_id=?",
                 (completed_at, run_id),
