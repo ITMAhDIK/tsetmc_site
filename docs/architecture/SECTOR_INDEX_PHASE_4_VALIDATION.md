@@ -37,6 +37,17 @@ of `sector_index_service.engine`. It includes Decimal reference calculations
 for one-period cap-weighted and equal-weighted returns, index row invariant
 checks, and normalized benchmark-series comparison metrics.
 
+The official methodology gate is implemented in
+`sector_index_service.validation.methodology.assess_methodology_alignment`.
+It compares index type, base date/value, price-vs-total-return basis, dividend
+policy, member universe, shares/free-float basis, weighting method, divisor
+adjustment, corporate-action policy, suspension policy, price basis and trading
+calendar. It requires a verified official manifest with a source reference.
+Missing fields are reported as `unverified`; differing fields are reported as
+`mismatch`. The current TSETMC fetcher does not supply an authoritative
+methodology manifest, and the 30-day diagnostic does not establish the
+official historical base date/value, so these checks intentionally do not pass.
+
 The independent examples verify:
 - 900/100 prior market values with +10%/0% returns => cap-weighted +9%.
 - Equal weighting of the same returns => +5%.
@@ -204,7 +215,7 @@ calculation window are aligned.
 | Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, free-float weights or divisor treatment |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
-| Official market and equal-weight benchmark | current membership and 30-day member-price diagnostics are compared when available; historical membership and full methodology alignment are not certified |
+| Official market and equal-weight benchmark | current membership and 30-day member-price diagnostics are compared when available; the strict methodology manifest gate remains unverified |
 | Official industry benchmarks | 30-day equal/cap-weight diagnostics are calculated where inputs permit; methodology alignment remains blocked |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
 | Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
