@@ -60,6 +60,8 @@ def _diagnostic_methodology(
         "member_universe": "fixed_current_official_membership_snapshot",
         "shares_basis": (
             "not_applicable" if weighting_method == "equal_weight"
+            else "issued_shares" if weighting_method == "issued_share_market_cap"
+            else "issued_shares_x_free_float_factor" if weighting_method == "free_float_market_cap"
             else diagnostic["weighting_basis"]
         ),
         "weighting_method": weighting_method,
@@ -233,31 +235,34 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
 
 
 def _compare_official_market_indices(industry_data: dict) -> list[dict]:
-    """Compare official market indices with independent member-level diagnostics.
+    """Compare separate weighting hypotheses against the official market series.
 
-    TEDPIX is compared only with free-float-adjusted market-cap weights. The
-    official equal-weight index is compared only with equal constituent weights.
-    Current membership and the 30-day member feed remain diagnostic snapshots,
-    never a substitute for effective-dated historical membership.
+    TEDPIX is not assumed to be free-float weighted. Both issued-share and
+    free-float candidates are emitted against the same official series until
+    the exchange's current methodology is supplied as verified evidence.
+    The equal-weight benchmark is calculated with equal constituent weights.
     """
     members_by_index = industry_data.get("official_market_index_members", {})
     history_by_index = industry_data.get("related_market_index_thirty_day_history", {})
     official_histories = industry_data.get("official_market_index_histories", {})
     details = industry_data.get("official_member_instrument_details", {})
     specs = (
-        ("tedpix", "TSETMC main market index", "free_float_market_cap"),
-        ("equal_weight", "TSETMC equal-weight market index", "equal_weight"),
+        ("tedpix_issued_shares", "TSETMC main market index — issued-share candidate",
+         "issued_share_market_cap", "tedpix"),
+        ("tedpix_free_float_candidate", "TSETMC main market index — free-float candidate",
+         "free_float_market_cap", "tedpix"),
+        ("equal_weight", "TSETMC equal-weight market index", "equal_weight", "equal_weight"),
     )
     comparisons = []
-    for key, name, weighting in specs:
-        member_rows = members_by_index.get(key, [])
+    for key, name, weighting, source_key in specs:
+        member_rows = members_by_index.get(source_key, [])
         codes = sorted({
             str(_member_instrument(item).get("insCode") or item.get("insCode") or "").strip()
             for item in member_rows
             if str(_member_instrument(item).get("insCode") or item.get("insCode") or "").strip()
         })
-        member_history = history_by_index.get(key, [])
-        official = official_histories.get(key, {})
+        member_history = history_by_index.get(source_key, [])
+        official = official_histories.get(source_key, {})
         official_series = {
             row["date"]: row["close"]
             for row in official.get("series", [])
@@ -287,10 +292,30 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
             comparisons.append(row)
             continue
         try:
-            if key == "equal_weight":
+            if weighting == "equal_weight":
                 diagnostic = calculate_member_price_index(
                     member_history, codes, weights={code: 1.0 for code in codes}
                 )
+            elif weighting == "issued_share_market_cap":
+                dated_share_codes = {
+                    str(item.get("insCode") or item.get("ins_code") or "").strip()
+                    for item in member_history
+                    if _positive_number(item.get("zTitad") or item.get("shares_outstanding")) is not None
+                }
+                if set(codes).issubset(dated_share_codes):
+                    diagnostic = calculate_member_price_index(member_history, codes)
+                else:
+                    shares = {
+                        code: _positive_number(details.get(code, {}).get("shares_outstanding"))
+                        for code in codes
+                    }
+                    if any(value is None for value in shares.values()):
+                        raise ValidationInputError(
+                            "issued-share market value unavailable for one or more official TEDPIX members"
+                        )
+                    diagnostic = calculate_member_price_index(
+                        member_history, codes, shares_outstanding=shares
+                    )
             else:
                 shares = {}
                 free_float = {}
@@ -300,7 +325,7 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
                     free_float_pct = _positive_number(detail.get("free_float_pct"))
                     if share_count is None or free_float_pct is None or free_float_pct > 100:
                         raise ValidationInputError(
-                            f"TEDPIX free-float market value unavailable for official member {code}"
+                            f"free-float market value unavailable for official member {code}"
                         )
                     shares[code] = share_count
                     free_float[code] = free_float_pct / 100.0
@@ -312,7 +337,7 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
             metrics = compare_index_series(diagnostic["series"], official_series)
             row.update({
                 "comparison_status": "diagnostic_compared_fixed_current_membership",
-                "weighting_status": "aligned_diagnostic_weighting",
+                "weighting_status": "candidate_computed_not_methodology_certified",
                 "weighting_basis": diagnostic["weighting_basis"],
                 "matching_sessions": metrics["matching_sessions"],
                 "daily_return_correlation": metrics["daily_return_correlation"],
@@ -325,17 +350,18 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
                     _diagnostic_methodology(
                         diagnostic,
                         index_type="market_price",
-                        weighting_method="free_float_market_cap" if key == "tedpix" else "equal_weight",
+                        weighting_method=weighting,
                     ),
-                    industry_data.get("official_methodologies", {}).get(key, {}),
+                    industry_data.get("official_methodologies", {}).get(source_key, {}),
                 ),
                 "reason": (
-                    "Diagnostic only: current membership snapshot and 30-day member history do not establish "
-                    "historical membership, historical free-float weights, divisor or corporate-action alignment"
+                    "Diagnostic candidate only: the weighting hypothesis is not certified; current membership, "
+                    "short-window shares/free-float data, dividend policy, historical base and divisor adjustments "
+                    "remain to be aligned with official methodology"
                 ),
             })
         except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
-            row["weighting_status"] = "not_available" if key == "tedpix" else "equal_weight_diagnostic_failed"
+            row["weighting_status"] = "not_available" if weighting != "equal_weight" else "equal_weight_diagnostic_failed"
             row["reason"] = f"{type(exc).__name__}: {exc}"
         comparisons.append(row)
     return comparisons
