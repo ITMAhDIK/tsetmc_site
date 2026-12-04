@@ -1,7 +1,7 @@
 # Phase 2 — Effective-Dated Constituents and Corporate Events
 
 **Branch:** `own_index`  
-**Status:** Implemented for the tested SQLite contract; CI passes (47 tests). Production data acceptance remains deferred.\n\n**Latest CI:** [run 47420048511](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420048511) — 5 Phase 0 + 16 Phase 1 + 14 integration + 12 Phase 2 tests passed.  
+**Status:** Implemented for the tested SQLite contract; CI passes (48 tests). Production data acceptance remains deferred.\n\n**Latest CI:** [run 47420304132](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420048511) — 5 Phase 0 + 16 Phase 1 + 14 integration + 13 Phase 2 tests passed.  
 **Scope:** Sector indices only. This phase is independent of Investor Network.
 
 ## Data model
@@ -25,7 +25,7 @@ Membership intervals are scoped to an index namespace and instrument. Overlappin
 
 ### `sector_index_constituent_weights`
 
-Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes the applied weights in each index point; `record_series_weights()` persists those snapshots under `sector:{group_code}:{series_code}`.
+Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes both applied weights and closing weights in each index point; `record_series_weights()` persists closing snapshots under `sector:{group_code}:{series_code}`, including entrants on their admission date.
 
 ### `sector_index_events`
 
