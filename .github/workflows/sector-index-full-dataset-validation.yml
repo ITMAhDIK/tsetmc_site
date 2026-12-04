@@ -48,6 +48,21 @@ jobs:
         run: |
           python -m pytest -q tests/sector_index_phase0
           python -m pytest -q tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tests/sector_index_service/test_phase4_report.py tests/sector_index_service/test_phase4_market_benchmarks.py tests/sector_index_service/test_phase4_acceptance.py
+      - name: Run combined Phase 0-4 integration suite
+        env:
+          PYTHONPATH: .
+        run: >-
+          python -m pytest -q
+          tests/sector_index_phase0
+          tests/sector_index_service/test_sector_index_calculator.py
+          tests/sector_index_service/test_repositories_api.py
+          tests/sector_index_service/test_phase2_management.py
+          tests/sector_index_service/test_phase3_pipeline.py
+          tests/sector_index_service/test_phase4_validation.py
+          tests/sector_index_service/test_phase4_industry_mapping.py
+          tests/sector_index_service/test_phase4_report.py
+          tests/sector_index_service/test_phase4_market_benchmarks.py
+          tests/sector_index_service/test_phase4_acceptance.py
       - name: Audit every workbook in the current repository snapshot
         run: |
           mkdir -p output reports/sector_index_validation
