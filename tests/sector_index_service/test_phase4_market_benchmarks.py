@@ -115,7 +115,10 @@ def test_phase4_compares_price_indices_and_never_uses_price_returns_for_total_re
         "price_equal_weight",
     }
     assert by_key["tedpix_total_return"]["comparison_status"] == "not_compared_missing_dividend_ledger"
+    assert by_key["tedpix_total_return"]["return_basis"] == "total_return"
     assert by_key["equal_weight_total_return"]["comparison_status"] == "not_compared_missing_dividend_ledger"
+    assert by_key["equal_weight_total_return"]["return_basis"] == "total_return"
+    assert by_key["price_weighted_issued_shares"]["return_basis"] == "price_return"
     assert "price-only diagnostic is not comparable" in by_key["tedpix_total_return"]["reason"]
 
     issued = by_key["price_weighted_issued_shares"]
