@@ -4,6 +4,8 @@ import unittest
 from sector_index_service.models.constituent import Constituent
 from sector_index_service.models.constituent_history import IndexConstituent, IndexEvent
 from sector_index_service.repositories.constituent_repository import ConstituentRepository
+from sector_index_service.api import calculate_sector_indices
+from sector_index_service.engine.index_calculator import DailyObservation
 
 
 class SectorIndexPhase2Tests(unittest.TestCase):
@@ -86,6 +88,34 @@ class SectorIndexPhase2Tests(unittest.TestCase):
             IndexEvent("A", "mystery", "2026-01-01", "idx")
         with self.assertRaisesRegex(ValueError, "non-unit"):
             IndexEvent("A", "capital_increase", "2026-01-01", "idx")
+
+
+
+    def test_calculated_daily_weights_are_persisted_for_each_series(self):
+        self.repo.add_membership(self.member(index_id="sector:10", code="A", weight=None))
+        self.repo.add_membership(self.member(index_id="sector:10", code="B", weight=None))
+        observations = [
+            DailyObservation("A", "2026-01-01", 100, 100),
+            DailyObservation("B", "2026-01-01", 100, 50),
+            DailyObservation("A", "2026-01-02", 110, 100),
+            DailyObservation("B", "2026-01-02", 90, 50),
+        ]
+        members = [Constituent("A", "10", "2026-01-01"), Constituent("B", "10", "2026-01-01")]
+        series = calculate_sector_indices("10", observations, members)
+        for item in series.values():
+            self.repo.record_series_weights(item)
+            key = f"sector:10:{item.definition.code}"
+            first = self.repo.weights_on(key, "2026-01-01")
+            second = self.repo.weights_on(key, "2026-01-02")
+            self.assertAlmostEqual(sum(first.values()), 1.0)
+            self.assertAlmostEqual(sum(second.values()), 1.0)
+            self.assertEqual(set(first), {"A", "B"})
+
+    def test_cash_dividend_cannot_be_attached_to_price_index(self):
+        with self.assertRaisesRegex(ValueError, "total_return"):
+            self.repo.append_event(IndexEvent("A", "cash_dividend", "2026-01-01",
+                                              "sector:10:sector_cap_price",
+                                              metadata={"cash_per_share": 2, "verified": True}))
 
 
 if __name__ == "__main__":
