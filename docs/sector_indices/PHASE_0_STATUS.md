@@ -91,3 +91,6 @@ For the explicitly requested `وسپهر3` workbook alone, the sample contains 1
 
 
 **Pinned-source rerun:** The workbook downloader now pins dataset source commit `679ecac29ecf182da00c64c2400ef84664947ab2` rather than following the moving `main` branch. The complete workflow passed again in GitHub Actions run **47410528430** on project commit `253cefdf1ee5ee12df1139ebee7a8a6f5825a53c`.
+
+
+**Final integration-test run:** After moving the workbook check into an explicit unittest integration test, GitHub Actions run **47410703235** completed successfully on commit `0ed4f2f1cdced018981565f32253fb1e8cf86999`. Both the five synthetic SQLite tests and the 48-workbook integration test passed; the workbook report was uploaded as a workflow artifact.
