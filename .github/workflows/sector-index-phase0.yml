@@ -1,0 +1,35 @@
+name: Sector Index Phase 0 Audit
+
+on:
+  push:
+    branches:
+      - own_index
+    paths:
+      - "tools/sector_index_phase0_audit.py"
+      - "tests/test_sector_index_phase0_audit.py"
+      - ".github/workflows/sector-index-phase0.yml"
+  pull_request:
+    branches:
+      - own_index
+    paths:
+      - "tools/sector_index_phase0_audit.py"
+      - "tests/test_sector_index_phase0_audit.py"
+      - ".github/workflows/sector-index-phase0.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  phase0-audit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Phase 0 audit tests
+        run: python -m unittest discover -s tests -p "test_sector_index_phase0_audit.py" -v
+      - name: Compile audit module
+        run: python -m py_compile tools/sector_index_phase0_audit.py
