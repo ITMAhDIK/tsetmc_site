@@ -93,10 +93,8 @@ def test_benchmark_comparison_rejects_nonpositive_levels():
 
 
 def test_suspended_member_carry_forward_close_preserves_prior_weights():
-    # The A row represents the last official close carried forward while the
-    # instrument is halted. PriceObservation currently has no explicit trading
-    # state, so this validates the numeric carry-forward policy, not halt-state
-    # provenance or stale-price detection.
+    # The A row is explicitly marked suspended and carries the last official
+    # close with a source reference; the engine must preserve its prior weight.
     observations = [
         PriceObservation("2026-01-01", "A", 100, 9, "G1"),
         PriceObservation("2026-01-01", "B", 100, 1, "G1"),
