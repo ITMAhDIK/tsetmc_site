@@ -20,11 +20,11 @@
 
 ## Test evidence
 
-GitHub Actions workflow: [Sector Index Phase 1 — run 47413740224](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47413740224)
+GitHub Actions workflow: [Sector Index Phase 1 — run 47413870359](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47413740224)
 
-- Tested commit: `24c43842934b2afde67f06173912baf3c5455baf`
+- Tested commit: `e7c69451fbd3ad9930e44ac94a1f31ca96308611`
 - Python compile step: passed.
-- Unit/integration tests: **13 passed, 0 failed**.
+- Unit/integration tests: **14 passed, 0 failed**.
 - Test scope: controlled synthetic fixtures and in-memory SQLite. No final production database was loaded.
 
 The earlier 48-workbook sample validation remains available in the Phase 0 report and is part of the project dataset sample; the full dataset review is not being repeated in this phase.
