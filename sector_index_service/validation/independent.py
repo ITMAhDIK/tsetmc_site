@@ -302,6 +302,106 @@ def calculate_member_price_index(
     }
 
 
+def reconstruct_dated_share_history(
+    member_history,
+    member_codes,
+    share_changes_by_code,
+    current_shares,
+):
+    """Reconstruct issued shares on each official member-price date.
+
+    The provider's share-change events are treated as a dated step function.
+    A code is accepted only when the event chain is internally continuous and
+    its final new-share count reconciles to the current instrument identity.
+    """
+    codes = sorted({str(code).strip() for code in member_codes if str(code).strip()})
+    price_dates = {code: set() for code in codes}
+    for row in member_history:
+        code = str(row.get("insCode") or row.get("ins_code") or "").strip()
+        if code not in price_dates:
+            continue
+        day = _normalise_day(row.get("dEven") or row.get("date") or row.get("Date"))
+        if day:
+            price_dates[code].add(day)
+
+    output = []
+    accepted = []
+    rejected = {}
+    event_counts = {}
+    for code in codes:
+        dates = sorted(price_dates[code])
+        current = _finite_decimal(current_shares.get(code), f"current_shares[{code}]")
+        if current <= 0 or not dates:
+            rejected[code] = "missing_current_shares_or_member_price_dates"
+            continue
+
+        source = share_changes_by_code.get(code) or {}
+        if source.get("status") != "ok":
+            rejected[code] = "share_change_source_unavailable"
+            continue
+        events = []
+        seen = set()
+        for event in source.get("events", []):
+            day = _normalise_day(event.get("dEven"))
+            old = _finite_decimal(event.get("numberOfShareOld"), f"{code}.old_shares")
+            new = _finite_decimal(event.get("numberOfShareNew"), f"{code}.new_shares")
+            if not day or old <= 0 or new <= 0:
+                continue
+            key = (day, old, new)
+            if key not in seen:
+                seen.add(key)
+                events.append((day, old, new))
+        events.sort(key=lambda item: item[0])
+        event_counts[code] = len(events)
+
+        by_day = {}
+        ambiguous = False
+        for day, old, new in events:
+            if day in by_day and by_day[day] != (old, new):
+                ambiguous = True
+                break
+            by_day[day] = (old, new)
+        if ambiguous:
+            rejected[code] = "multiple_distinct_share_changes_on_same_date"
+            continue
+
+        if events:
+            for previous, following in zip(events, events[1:]):
+                if abs(previous[2] - following[1]) > max(0.01, abs(previous[2]) * 1e-8):
+                    rejected[code] = "share_change_event_chain_discontinuity"
+                    break
+            if code in rejected:
+                continue
+            latest_new = events[-1][2]
+            if abs(latest_new - current) > max(0.01, abs(current) * 1e-8):
+                rejected[code] = "latest_share_change_does_not_reconcile_to_current_identity"
+                continue
+
+        for day in dates:
+            prior = [event for event in events if event[0] <= day]
+            if prior:
+                shares = prior[-1][2]
+            elif events:
+                shares = events[0][1]
+            else:
+                shares = current
+            output.append({
+                "insCode": code,
+                "dEven": int(day.replace("-", "")),
+                "zTitad": float(shares),
+            })
+        accepted.append(code)
+
+    return output, {
+        "member_count": len(codes),
+        "accepted_member_count": len(accepted),
+        "coverage_ratio": len(accepted) / len(codes) if codes else 0.0,
+        "event_count": sum(event_counts.values()),
+        "rejected_members": rejected,
+        "complete": len(accepted) == len(codes) and bool(codes),
+    }
+
+
 def compare_index_series(calculated: Mapping[str, float], reference: Mapping[str, float]) -> dict:
     """Compare two index-level maps after rebasing to the first common date.
 
