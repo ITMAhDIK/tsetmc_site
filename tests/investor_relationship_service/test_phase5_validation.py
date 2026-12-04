@@ -75,3 +75,42 @@ def test_phase5_manual_review_refuses_missing_graph(tmp_path):
     import pytest
     with pytest.raises(FileNotFoundError):
         build_manual_review_sample(str(tmp_path / "missing.sqlite"))
+
+
+
+def test_phase5_manual_review_limit_is_respected_across_available_strata(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "stratified.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE investor_nodes(investor_key TEXT PRIMARY KEY, display_name TEXT);
+            CREATE TABLE co_investment_edges(
+                investor_a TEXT, investor_b TEXT, score REAL,
+                evidence_confidence REAL, identity_confidence REAL,
+                common_company_count INTEGER, shared_observation_dates INTEGER,
+                overlap_start_date TEXT, overlap_end_date TEXT
+            );
+            CREATE TABLE co_investment_evidence(
+                investor_a TEXT, investor_b TEXT, company_key TEXT, family_id TEXT,
+                instrument_codes_json TEXT, sector_codes_json TEXT,
+                shared_dates_json TEXT, shared_observations_json TEXT,
+                shared_date_count INTEGER, company_investor_prevalence INTEGER,
+                rarity_weight REAL
+            );
+        """)
+        for index, (score, _) in enumerate(
+            [(20, "0-39"), (50, "40-59"), (70, "60-79"), (90, "80-100")]
+        ):
+            left, right = f"share_id:{index * 2 + 1}", f"share_id:{index * 2 + 2}"
+            conn.execute("INSERT INTO investor_nodes VALUES (?, ?)", (left, left))
+            conn.execute("INSERT INTO investor_nodes VALUES (?, ?)", (right, right))
+            conn.execute(
+                "INSERT INTO co_investment_edges VALUES (?, ?, ?, 0.8, 0.9, 2, 2, ?, ?)",
+                (left, right, score, "2026-01-01", "2026-01-02"),
+            )
+
+    report = build_manual_review_sample(str(path), limit=2, seed=7)
+    assert report["actual_sample_size"] == 2
+    assert len({item["review_stratum"] for item in report["review_items"]}) == 2
