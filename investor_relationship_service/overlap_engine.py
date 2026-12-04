@@ -264,9 +264,21 @@ def build_co_investment_relationships(
         else:
             # Several verified equivalent share lines remain one economic-company
             # witness on a given date; they are not counted as independent companies.
+            previous_confidence = member["identity_confidence"]
             member["identity_confidence"] = min(
-                member["identity_confidence"], identity_confidence
+                previous_confidence, identity_confidence
             )
+            # Keep the witness-level status aligned with its weakest identity
+            # evidence; source_observations below still retain every line's
+            # original status and confidence.
+            if (
+                identity_confidence < previous_confidence
+                or (
+                    identity_confidence == previous_confidence
+                    and identity_status == "inferred_exact_match"
+                )
+            ):
+                member["identity_status"] = identity_status
             investor_confidences[investor_key][member["confidence_index"]] = (
                 member["identity_confidence"]
             )
