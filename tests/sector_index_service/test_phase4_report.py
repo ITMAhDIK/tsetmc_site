@@ -148,6 +148,8 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
     assert metrics["comparison_counts"]["groups_with_equal_weight_diagnostic"] == 2
     assert metrics["comparison_counts"]["groups_with_cap_weight_diagnostic"] == 2
+    assert {row["index_key"] for row in metrics["market_index_comparisons"]} == {"tedpix", "equal_weight"}
+    assert all(row["comparison_status"] == "insufficient_data" for row in metrics["market_index_comparisons"])
 
     with (tmp_path / "reports" / "data_quality.csv").open(
         encoding="utf-8-sig", newline=""
