@@ -293,6 +293,12 @@ def load_group_inputs(
                         new_shares = _positive(row[new_col], "new_total_shares")
                         multiplier = new_shares / old_shares
                     cash = float(row[cash_col] or 0.0) if cash_col else 0.0
+                    if action_type == CorporateActionType.CASH_DIVIDEND and cash <= 0:
+                        total_return_ready = False
+                        warnings.append(
+                            f"Cash-dividend row for {instrument_id} on {row[date_col]} has no positive cash_per_share."
+                        )
+                        continue
                     actions.append(CorporateAction(
                         instrument_id=instrument_id,
                         effective_date=str(row[date_col]),
