@@ -144,3 +144,41 @@ def test_payload_number_rejects_zero_and_non_finite_values():
     assert source.payload_number(0) is None
     assert source.payload_number(None) is None
     assert source.payload_number("NaN") is None
+
+
+
+def test_phase4_cap_weight_uses_identity_share_counts_when_index_payload_shares_are_zero():
+    payload = {
+        "official_sector_members": {
+            "27": [
+                {"insCode": "A", "instrument": {"insCode": "A", "zTitad": 0}},
+                {"insCode": "B", "instrument": {"insCode": "B", "zTitad": 0}},
+            ]
+        },
+        "official_member_instrument_details": {
+            "A": {"shares_outstanding": 100.0},
+            "B": {"shares_outstanding": 300.0},
+        },
+        "related_company_thirty_day_history": {
+            "27": [
+                {"insCode": "A", "dEven": 20260101, "pClosing": 100},
+                {"insCode": "B", "dEven": 20260101, "pClosing": 200},
+                {"insCode": "A", "dEven": 20260102, "pClosing": 110},
+                {"insCode": "B", "dEven": 20260102, "pClosing": 180},
+            ]
+        },
+        "official_industry_index_histories": {
+            "27": {
+                "index_code": "IDX-27",
+                "series": [
+                    {"date": "2026-01-01", "close": 1000},
+                    {"date": "2026-01-02", "close": 1000},
+                ],
+            }
+        },
+    }
+    rows = runner._compare_official_industry_members(payload)
+    assert len(rows) == 1
+    assert rows[0]["cap_weight_status"] == "compared"
+    assert rows[0]["cap_weighting_basis"] == "current_total_shares_from_instrument_identity"
+    assert rows[0]["cap_weight_matching_sessions"] == 2
