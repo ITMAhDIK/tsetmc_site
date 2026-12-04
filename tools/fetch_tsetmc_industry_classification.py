@@ -126,6 +126,14 @@ def selected_workbook_codes(root: Path) -> set[str]:
     return codes
 
 
+def payload_number(value):
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    return numeric if numeric > 0 else None
+
+
 def fetch_identity(code: str, record: dict, timeout: float):
     url = f"{BASE}/Instrument/GetInstrumentIdentity/{code}"
     try:
@@ -137,12 +145,15 @@ def fetch_identity(code: str, record: dict, timeout: float):
         sub_sector = identity.get("subSector") or {}
         sector_code = normalize_sector_code(sector.get("cSecVal"))
         result = dict(record)
+        shares_value = payload_number(identity.get("zTitad"))
         result.update({
             "sector_code": sector_code,
             "sector_name": text_value(sector.get("lSecVal")),
             "sector_source_date": sector.get("dEven"),
             "subsector_code": text_value(sub_sector.get("cSoSecVal")),
             "subsector_name": text_value(sub_sector.get("lSoSecVal")),
+            "shares_outstanding": shares_value,
+            "base_volume": payload_number(identity.get("baseVol")),
             "identity_source": url,
             "identity_status": "ok" if sector_code else "missing_sector_code",
             "mapping_source": "Instrument/GetInstrumentIdentity",
@@ -369,11 +380,30 @@ def main():
                 if index % 10 == 0 or index == len(futures):
                     print(f"official index membership progress: {index}/{len(futures)}")
 
-    identity_codes = selected_codes
+    member_identity_records = {}
+    for group_code, member_rows in official_sector_members.items():
+        for member in member_rows:
+            instrument = member.get("instrument") if isinstance(member.get("instrument"), dict) else member
+            code = text_value(instrument.get("insCode") or member.get("insCode"))
+            if not code:
+                continue
+            member_identity_records.setdefault(code, {
+                "ins_code": code,
+                "symbol": text_value(instrument.get("lVal18AFC") or member.get("lVal18AFC")),
+                "market_group_code": text_value(instrument.get("cgrValCot") or member.get("cgrValCot")),
+                "mapping_source": "ClosingPrice/GetIndexCompany membership",
+            })
+    identity_codes = sorted(set(selected_codes) | set(member_identity_records))
+    official_member_instrument_details = {}
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
         futures = {
-            executor.submit(fetch_identity, code, records[code], args.timeout): code
-            for code in identity_codes if code in records
+            executor.submit(
+                fetch_identity,
+                code,
+                records.get(code) or member_identity_records.get(code) or {"ins_code": code},
+                args.timeout,
+            ): code
+            for code in identity_codes
         }
         for index, future in enumerate(as_completed(futures), start=1):
             code, item = future.result()
@@ -383,9 +413,12 @@ def main():
                 item["identity_membership_mismatch"] = True
             else:
                 item["identity_membership_mismatch"] = False
-            fetched[code] = item
+            if code in selected_codes:
+                fetched[code] = item
+            if code in member_identity_records:
+                official_member_instrument_details[code] = item
             if index % 50 == 0 or index == len(futures):
-                print(f"selected official identity verification progress: {index}/{len(futures)}")
+                print(f"official member and selected identity verification progress: {index}/{len(futures)}")
 
     catalogue_by_sector = {item["sector_code"]: item for item in catalogue}
     official_membership_counts = {
@@ -500,6 +533,12 @@ def main():
         "selected_not_in_official_membership": selected_not_in_official_membership,
         "membership_ambiguous_codes": sorted(membership_ambiguous_codes),
         "instruments": fetched,
+        "official_member_instrument_details": official_member_instrument_details,
+        "official_member_instrument_detail_count": len(official_member_instrument_details),
+        "official_member_share_count_coverage": sum(
+            1 for item in official_member_instrument_details.values()
+            if payload_number(item.get("shares_outstanding")) is not None
+        ),
         "official_index_catalogue": catalogue,
         "official_sector_members": official_sector_members,
         "related_company_thirty_day_history": member_history_by_group,
