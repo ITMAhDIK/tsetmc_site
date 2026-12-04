@@ -71,6 +71,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     points = [IndexPoint(dates[0], values, None, None, len(first_active), {"base": True})]
     previous_rows = first_rows
     previous_active = first_active
+    previous_date = dates[0]
     equal_weight_state: dict[str, float] = {}
     last_rebalance_key: str | None = None
 
@@ -95,7 +96,8 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             # an explicit transition valuation. Keep the series from inventing one.
             raise IndexCalculationError(f"no continuing constituents on {date}; divisor transition required")
 
-        adjustments = action_adjustments(action_rows, date, require_verified=True)
+        relevant_actions = tuple(action for action in action_rows if action.instrument_id in continuing)
+        adjustments = action_adjustments(relevant_actions, date, require_verified=True)
         returns: dict[str, float] = {}
         previous_caps: dict[str, float] = {}
         current_caps: dict[str, float] = {}
@@ -115,7 +117,10 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             daily = weighted_return(returns, weights)
             # The divisor implied by the observed market value preserves continuity
             # across share-count changes and composition transitions.
-            aggregate = sum(current_caps.values())
+            aggregate = sum(
+                market_cap(symbol, current_rows[symbol].close, current_rows[symbol].shares).value
+                for symbol in active
+            )
             divisor = (aggregate / (values * (1.0 + daily)) if aggregate > 0 else None) if definition.return_method == ReturnMethod.PRICE else None
             rebalance = None
         else:
@@ -139,14 +144,14 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             divisor, rebalance = None, key
 
         values *= 1.0 + daily
-        points.append(IndexPoint(date, values, daily, divisor, len(continuing), {
-            "previous_date": dates[dates.index(date) - 1],
+        points.append(IndexPoint(date, values, daily, divisor, len(active), {
+            "previous_date": previous_date,
             "rebalance_key": rebalance,
             "entrants": sorted(entrants),
             "removed": sorted(previous_active - active),
             "excluded_stale": 0,
         }))
-        previous_rows, previous_active = current_rows, active
+        previous_rows, previous_active, previous_date = current_rows, active, date
 
     return IndexSeries(definition, tuple(points))
 
