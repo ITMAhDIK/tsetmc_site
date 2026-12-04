@@ -16,6 +16,7 @@ from ..api import calculate_sector_indices
 from ..models.index import IndexSeries
 from ..models.constituent import Constituent
 from ..models.corporate_action import CorporateAction, CorporateActionType
+from .phase2_event_adapter import apply_phase2_events
 
 
 class DataAdapterError(ValueError):
@@ -395,6 +396,16 @@ def load_group_inputs(
                     source=table_name,
                     reference=str(row["id"]) if "id" in row.keys() and row["id"] is not None else None,
                 ))
+        observations_tuple, actions_tuple, phase2_warnings = apply_phase2_events(
+            conn, str(group_code), selected_ids, observations, actions
+        )
+        observations = list(observations_tuple)
+        actions = list(actions_tuple)
+        warnings.extend(phase2_warnings)
+        if any(action.source == "sector_index_events" and action.action_type == CorporateActionType.CASH_DIVIDEND
+               for action in actions):
+            total_return_ready = True
+            warnings.append("At least one Phase 2 verified cash-dividend event is available; complete historical coverage still requires source audit.")
         if unmapped_actions:
             warnings.append(f"{unmapped_actions} corporate-action rows have unrecognized types and were not mapped.")
         if not total_return_ready:
