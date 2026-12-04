@@ -71,7 +71,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
-          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          ref: 679ecac29ecf182da00c64c2400ef84664947ab2
           path: .test-data/tsetmc-affinity-test-data
       - uses: actions/setup-python@v5
         with:
@@ -86,7 +86,7 @@ jobs:
         run: >-
           python tools/audit_sector_index_testdata.py
           .test-data/tsetmc-affinity-test-data
-          --minimum-workbooks 140
+          --minimum-workbooks 240
           --output output/sector_index_phase0_testdata_audit.json
       - name: Upload Phase 0 report
         if: always()
@@ -105,7 +105,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
-          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          ref: 679ecac29ecf182da00c64c2400ef84664947ab2
           path: .test-data/tsetmc-affinity-test-data
       - uses: actions/setup-python@v5
         with:
@@ -163,7 +163,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
-          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          ref: 679ecac29ecf182da00c64c2400ef84664947ab2
           path: .test-data/tsetmc-affinity-test-data
       - uses: actions/setup-python@v5
         with:
@@ -183,7 +183,7 @@ jobs:
         run: >-
           python tools/fetch_tsetmc_industry_classification.py
           .test-data/tsetmc-affinity-test-data
-          --dataset-revision d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2
           --output output/tsetmc_industry_classification.json
           --workers 12
           --timeout 4
@@ -193,7 +193,7 @@ jobs:
         run: >-
           python tools/run_sector_index_phase4_validation.py
           .test-data/tsetmc-affinity-test-data
-          --dataset-revision d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2
           --industry-classification output/tsetmc_industry_classification.json
           --output reports/sector_index_validation
       - name: Upload Phase 4 validation artifacts
@@ -215,7 +215,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
-          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          ref: 679ecac29ecf182da00c64c2400ef84664947ab2
           path: .test-data/tsetmc-affinity-test-data
       - uses: actions/setup-python@v5
         with:
@@ -280,7 +280,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
-          ref: d6ea5a653bdb33725631d3c1e3aa4f3810ec8667
+          ref: 679ecac29ecf182da00c64c2400ef84664947ab2
           path: .test-data/tsetmc-affinity-test-data
       - uses: actions/setup-python@v5
         with:
