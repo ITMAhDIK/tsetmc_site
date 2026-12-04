@@ -29,27 +29,44 @@ class ConstituentRepository:
         );
         """)
         columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(sector_index_constituents)")}
-        if "index_id" not in columns:
-            self.connection.execute("ALTER TABLE sector_index_constituents ADD COLUMN index_id TEXT")
-        if "initial_weight" not in columns:
-            self.connection.execute("ALTER TABLE sector_index_constituents ADD COLUMN initial_weight REAL")
-        if "adjustment_factor" not in columns:
-            self.connection.execute("ALTER TABLE sector_index_constituents ADD COLUMN adjustment_factor REAL NOT NULL DEFAULT 1.0")
+        if "ins_code" not in columns:
+            legacy_exists = self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sector_index_constituents_legacy'"
+            ).fetchone()
+            if legacy_exists:
+                raise RuntimeError("legacy constituent table already exists; refusing ambiguous schema migration")
+            self.connection.execute(
+                "ALTER TABLE sector_index_constituents RENAME TO sector_index_constituents_legacy"
+            )
+            self.connection.executescript("""
+                CREATE TABLE sector_index_constituents (
+                    index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
+                    valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
+                    adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
+                    exclusion_reason TEXT, source_reference TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(index_id, ins_code, valid_from),
+                    CHECK(valid_to IS NULL OR valid_to >= valid_from),
+                    CHECK(initial_weight IS NULL OR (initial_weight >= 0 AND initial_weight <= 1)),
+                    CHECK(adjustment_factor > 0),
+                    CHECK(eligible = 1 OR exclusion_reason IS NOT NULL)
+                )
+            """)
+            legacy_columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(sector_index_constituents_legacy)")}
+            index_expr = "COALESCE(NULLIF(index_id, ''), 'sector:' || group_code)" if "index_id" in legacy_columns else "'sector:' || group_code"
+            weight_expr = "initial_weight" if "initial_weight" in legacy_columns else "NULL"
+            factor_expr = "COALESCE(adjustment_factor, 1.0)" if "adjustment_factor" in legacy_columns else "1.0"
+            self.connection.execute(f"""
+                INSERT OR IGNORE INTO sector_index_constituents
+                (index_id, ins_code, group_code, valid_from, valid_to, initial_weight,
+                 adjustment_factor, eligible, exclusion_reason, source_reference)
+                SELECT {index_expr}, instrument_id, group_code, effective_from, effective_to,
+                       {weight_expr}, {factor_expr}, eligible, exclusion_reason, 'phase1_legacy'
+                FROM sector_index_constituents_legacy
+            """)
         self.connection.executescript("""
-            CREATE TABLE IF NOT EXISTS sector_index_constituent_history (
-                index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
-                valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
-                adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
-                exclusion_reason TEXT, source_reference TEXT,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY(index_id, ins_code, valid_from),
-                CHECK(valid_to IS NULL OR valid_to >= valid_from),
-                CHECK(initial_weight IS NULL OR (initial_weight >= 0 AND initial_weight <= 1)),
-                CHECK(adjustment_factor > 0),
-                CHECK(eligible = 1 OR exclusion_reason IS NOT NULL)
-            );
             CREATE INDEX IF NOT EXISTS idx_sector_constituent_asof
-                ON sector_index_constituent_history(index_id, valid_from, valid_to);
+                ON sector_index_constituents(index_id, valid_from, valid_to);
             CREATE TABLE IF NOT EXISTS sector_index_constituent_weights (
                 index_id TEXT NOT NULL, ins_code TEXT NOT NULL, date TEXT NOT NULL,
                 weight REAL NOT NULL, weight_type TEXT NOT NULL DEFAULT 'actual',
@@ -70,19 +87,6 @@ class ConstituentRepository:
             CREATE INDEX IF NOT EXISTS idx_sector_index_events_date
                 ON sector_index_events(index_id, effective_date, ins_code);
         """)
-        self.connection.execute("""
-            INSERT OR IGNORE INTO sector_index_constituent_history
-                (index_id, ins_code, group_code, valid_from, valid_to, adjustment_factor,
-                 eligible, exclusion_reason, source_reference)
-            SELECT 'sector:' || group_code, instrument_id, group_code, effective_from, effective_to,
-                   COALESCE(adjustment_factor, 1.0), eligible, exclusion_reason, 'phase1_legacy'
-            FROM sector_index_constituents
-        """)
-        self.connection.execute("""
-            UPDATE sector_index_constituents
-            SET index_id='sector:' || group_code, adjustment_factor=COALESCE(adjustment_factor, 1.0)
-            WHERE index_id IS NULL OR index_id=''
-        """)
         self.connection.commit()
 
     @staticmethod
@@ -92,13 +96,13 @@ class ConstituentRepository:
     def add_membership(self, item: IndexConstituent, source_reference: str | None = None) -> None:
         with self.connection:
             rows = self.connection.execute(
-                "SELECT valid_from, valid_to FROM sector_index_constituent_history WHERE index_id=? AND ins_code=?",
+                "SELECT valid_from, valid_to FROM sector_index_constituents WHERE index_id=? AND ins_code=?",
                 (item.index_id, item.ins_code)).fetchall()
             for row in rows:
                 if self._overlap(item.valid_from, item.valid_to, row["valid_from"], row["valid_to"]):
                     raise ValueError(f"overlapping membership interval for {item.index_id}/{item.ins_code}")
             self.connection.execute("""
-                INSERT INTO sector_index_constituent_history
+                INSERT INTO sector_index_constituents
                 (index_id, ins_code, group_code, valid_from, valid_to, initial_weight,
                  adjustment_factor, eligible, exclusion_reason, source_reference)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -109,7 +113,7 @@ class ConstituentRepository:
         date.fromisoformat(valid_to)
         with self.connection:
             rows = self.connection.execute("""
-                SELECT valid_from FROM sector_index_constituent_history
+                SELECT valid_from FROM sector_index_constituents
                 WHERE index_id=? AND ins_code=? AND valid_to IS NULL ORDER BY valid_from DESC
             """, (index_id, ins_code)).fetchall()
             if len(rows) != 1:
@@ -117,14 +121,14 @@ class ConstituentRepository:
             if valid_to < rows[0]["valid_from"]:
                 raise ValueError("valid_to cannot precede valid_from")
             self.connection.execute("""
-                UPDATE sector_index_constituent_history SET valid_to=?
+                UPDATE sector_index_constituents SET valid_to=?
                 WHERE index_id=? AND ins_code=? AND valid_from=?
             """, (valid_to, index_id, ins_code, rows[0]["valid_from"]))
 
     def constituents_on(self, index_id: str, day: str) -> tuple[IndexConstituent, ...]:
         date.fromisoformat(day)
         rows = self.connection.execute("""
-            SELECT * FROM sector_index_constituent_history
+            SELECT * FROM sector_index_constituents
             WHERE index_id=? AND eligible=1 AND valid_from<=?
               AND (valid_to IS NULL OR valid_to>=?) ORDER BY ins_code
         """, (index_id, day, day)).fetchall()
@@ -200,7 +204,7 @@ class ConstituentRepository:
                 c.effective_to, None, 1.0, c.eligible, c.exclusion_reason)
             with self.connection:
                 self.connection.execute("""
-                    INSERT INTO sector_index_constituent_history
+                    INSERT INTO sector_index_constituents
                     (index_id, ins_code, group_code, valid_from, valid_to, initial_weight,
                      adjustment_factor, eligible, exclusion_reason, source_reference)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -213,7 +217,7 @@ class ConstituentRepository:
     def list_group(self, group_code: str) -> tuple[Constituent, ...]:
         rows = self.connection.execute("""
             SELECT ins_code, group_code, valid_from, valid_to, eligible, exclusion_reason
-            FROM sector_index_constituent_history WHERE group_code=? ORDER BY valid_from, ins_code
+            FROM sector_index_constituents WHERE group_code=? ORDER BY valid_from, ins_code
         """, (group_code,)).fetchall()
         return tuple(Constituent(r["ins_code"], r["group_code"], r["valid_from"], r["valid_to"],
             bool(r["eligible"]), r["exclusion_reason"]) for r in rows)
