@@ -228,5 +228,52 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
             load_group_inputs(str(self.db_path), "20", str(self.reference_path))
 
 
+
+    def test_phase2_corporate_action_events_feed_calculation_inputs(self):
+        from sector_index_service.models.constituent_history import IndexEvent
+        from sector_index_service.repositories.constituent_repository import ConstituentRepository
+
+        conn = sqlite3.connect(self.db_path)
+        repository = ConstituentRepository(conn)
+        repository.initialize()
+        repository.append_event(IndexEvent(
+            "A", "capital_increase", "2026-01-02", "sector:10:sector_cap_price",
+            adjustment_factor=2.0, source_reference="CAP-2",
+            metadata={"verified": True, "old_shares": 100, "new_shares": 200}
+        ))
+        repository.append_event(IndexEvent(
+            "A", "cash_dividend", "2026-01-02", "sector:10:sector_cap_total_return",
+            source_reference="DIV-2", metadata={"verified": True, "cash_per_share": 3}
+        ))
+        conn.close()
+
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        capital = [a for a in inputs.actions if a.source == "sector_index_events" and a.action_type.value == "capital_increase"]
+        dividends = [a for a in inputs.actions if a.source == "sector_index_events" and a.action_type.value == "cash_dividend"]
+        self.assertEqual(len(capital), 1)
+        self.assertEqual(capital[0].share_multiplier, 2.0)
+        self.assertTrue(capital[0].verified)
+        self.assertEqual(len(dividends), 1)
+        self.assertEqual(dividends[0].cash_per_share, 3.0)
+        self.assertTrue(inputs.total_return_ready)
+
+    def test_phase2_suspension_marks_observation_stale_until_resumption(self):
+        from sector_index_service.models.constituent_history import IndexEvent
+        from sector_index_service.repositories.constituent_repository import ConstituentRepository
+
+        conn = sqlite3.connect(self.db_path)
+        repository = ConstituentRepository(conn)
+        repository.initialize()
+        repository.append_event(IndexEvent("A", "suspension", "2026-01-02", "sector:10:sector_cap_price"))
+        repository.append_event(IndexEvent("A", "resumption", "2026-01-03", "sector:10:sector_cap_price"))
+        conn.close()
+
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        states = {item.date: item.stale for item in inputs.observations if item.instrument_id == "A"}
+        self.assertFalse(states["2026-01-01"])
+        self.assertTrue(states["2026-01-02"])
+        self.assertFalse(states["2026-01-03"])
+
+
 if __name__ == "__main__":
     unittest.main()
