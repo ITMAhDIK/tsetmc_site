@@ -1,0 +1,72 @@
+# Phase 2 — Effective-Dated Constituents and Corporate Events
+
+**Branch:** `own_index`  
+**Status:** Implemented for the tested SQLite contract; isolated CI validation required before acceptance.  
+**Scope:** Sector indices only. This phase is independent of Investor Network.
+
+## Data model
+
+### `sector_index_constituents`
+
+This is the canonical effective-dated membership table. The previous Phase 1 group-only table is migrated to `sector_index_constituents_legacy` and copied forward; the old records are labelled `phase1_legacy`, not represented as independently verified historical facts.
+
+| Field | Purpose |
+|---|---|
+| `index_id` | Stable group membership namespace, e.g. `sector:10` |
+| `ins_code` | Instrument identifier |
+| `group_code` | TSETMC group code |
+| `valid_from`, `valid_to` | Inclusive membership validity interval |
+| `initial_weight` | Weight at admission / initial rebalance when known |
+| `adjustment_factor` | Positive cumulative adjustment metadata |
+| `eligible`, `exclusion_reason` | Explicit eligibility and exclusion state |
+| `source_reference` | Provenance reference |
+
+Membership intervals are scoped to an index namespace and instrument. Overlapping intervals for the same pair are rejected. Closing membership writes an effective end date; older intervals are not overwritten by current group snapshots.
+
+### `sector_index_constituent_weights`
+
+Stores each calculated constituent weight by index series, instrument, date and weight type. Weights must be in [0, 1], sum to 1 within tolerance, and exactly match the active membership set. The calculation engine now includes the applied weights in each index point; `record_series_weights()` persists those snapshots under `sector:{group_code}:{series_code}`.
+
+### `sector_index_events`
+
+Append-only event log with `event_id`, `index_id`, `ins_code`, `event_type`, `effective_date`, `adjustment_factor`, `source_reference` and JSON metadata.
+
+Supported event types:
+- Membership: `membership_added`, `membership_removed`, `group_changed`.
+- Capital and price events: `capital_increase`, `stock_split`, `rights_issue`, `price_adjustment`.
+- Distribution: `cash_dividend`.
+- Trading status: `suspension`, `resumption`.
+- Weights: `weight_rebalance`.
+
+Cash-dividend events must be assigned to an index ID containing `total_return`. They are loaded into the Phase 1 corporate-action engine; price-return series do not apply cash distributions. Capital/share adjustment factors are passed to the existing action engine. Suspension intervals mark affected observations stale; the current engine rejects stale observations rather than silently treating them as normal trading.
+
+## Phase 0/1 integration
+
+The SQLite adapter prefers `sector_index_constituents` when it contains historical records for the requested group/window. It selects instruments from those effective-dated intervals rather than from today's `cSecVal` snapshot. If the history table contains records but none for the requested group/window, it fails closed instead of falling back to current classification. If the table has no records yet, Phase 1's explicit current-snapshot fallback remains available and is labelled in `membership_basis`.
+
+The Phase 2 event adapter reads events scoped to `sector:{group_code}%`, maps supported corporate events into Phase 1 action objects, and applies suspension/resumption status to observations. Unverified corporate actions remain rejected by the Phase 1 engine.
+
+## Tests and acceptance boundary
+
+Phase 2 tests cover:
+- Membership as-of queries, index isolation, interval overlap rejection and interval closure.
+- Per-date weight validation, sum-to-one and active-member matching.
+- Daily calculated weight persistence for all four series.
+- Event provenance, capital-increase factors and dividend isolation to total-return series.
+- Suspension state until resumption.
+- Legacy Phase 1 membership migration and compatibility.
+- Historical membership overriding current group classification, with no silent current-snapshot fallback when history exists.
+
+A passing CI run proves the synthetic SQLite contract and controlled scenarios only. It does not certify the live Tloomberg database, source provenance, full historical group-change coverage, or the real-world completeness of capital/dividend events.
+
+## Remaining work / limitations
+
+1. Existing Phase 1 rows are migrated as `phase1_legacy`; they are not backfilled with true historical dates unless a reliable source provides them.
+2. Current group snapshots remain a fallback only when no Phase 2 history has been recorded for any group. That fallback is explicitly labelled and is not acceptable as historical production truth.
+3. Event records require trusted source references and verification metadata. This code does not independently retrieve or verify Codal announcements.
+4. The Phase 1 divisor methodology for IPOs, complete basket turnover, rights issues and complex capital actions still requires separate methodology approval and tests. Phase 2 records the event and factor but does not claim that every corporate-action valuation rule is solved.
+5. Suspension handling is fail-closed. A configurable stale-price carry-forward / removal policy remains open.
+6. Daily weights can be persisted from calculated series through `record_series_weights()`; the production scheduler still needs to call this method alongside index-series persistence.
+7. No final full-dataset or live-database validation was run, per the project sequencing decision.
+
+**Do not mark Phase 2 production-accepted until the real historical membership and corporate-event sources are reconciled and independently audited.**
