@@ -456,3 +456,5 @@ def test_family_witness_confidence_uses_weakest_line_and_retains_each_line_statu
         "CLASS_B": "inferred_exact_match",
     }
     assert witness["investor_a"]["identity_confidence"] == pytest.approx(0.85)
+    assert edges[0]["inferred_identity_evidence_count"] == 4
+    assert edges[0]["verified_or_direct_identity_evidence_count"] == 4
