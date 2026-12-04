@@ -402,6 +402,13 @@ def build_reports(
     benchmark = {
         "status": benchmark_status,
         "official_reference_observations": official_reference_observations,
+        "official_member_instrument_detail_count": industry_data.get("official_member_instrument_detail_count", 0),
+        "official_member_share_count_coverage": industry_data.get("official_member_share_count_coverage", 0),
+        "official_member_free_float_coverage": sum(
+            1 for item in industry_data.get("official_member_instrument_details", {}).values()
+            if _positive_number(item.get("free_float_pct")) is not None
+            and _positive_number(item.get("free_float_pct")) <= 100
+        ),
         "source_dataset_status": "official_tsetmc_index_membership_member_history_and_index_history",
         "phase4_implementation_gate": "blocked_pending_methodology_alignment",
         "reason": "Official TSETMC industry index membership, 30-day member price histories and published index levels are collected through ClosingPrice/GetIndexCompany. Independent equal-weight and, where share counts are present, market-cap-weighted chain-linked diagnostics are calculated. This is not yet a certification because effective-dated historical membership, historical issued-share series, official divisor adjustments, corporate actions and trading-state treatment must be aligned with the exchange methodology.",
@@ -436,7 +443,8 @@ def build_reports(
         "supported_official_reference_routes": [
             {"source": "TSETMC CDN Index API", "endpoint": "https://cdn.tsetmc.com/api/Index/GetIndexB1LastAll/All/1", "use": "Official index catalogue and industry index identifiers."},
             {"source": "TSETMC CDN Index Membership API", "endpoint": "https://cdn.tsetmc.com/api/ClosingPrice/GetIndexCompany/{index_code}", "use": "Official current indexCompany membership, relatedCompanyThirtyDayHistory member prices and indexHistory published index levels."},
-            {"source": "TSETMC CDN Instrument Identity API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{ins_code}", "use": "Official sector.cSecVal/lSecVal industry classification; cgrValCot is a market group code."},
+            {"source": "TSETMC CDN Instrument Identity API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{ins_code}", "use": "Official sector.cSecVal/lSecVal industry classification and current issued-share count; cgrValCot is a market group code."},
+            {"source": "TSETMC CDN Instrument Info API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{ins_code}", "use": "Cross-check current issued-share count and collect the current free-float percentage as a separate field."},
         ],
         "methodology_gate": "not_passed",
         "required_alignment": ["effective-dated historical membership", "historical issued-share series", "official divisor adjustments", "corporate actions", "price adjustment basis", "trading calendar", "suspension treatment"],
