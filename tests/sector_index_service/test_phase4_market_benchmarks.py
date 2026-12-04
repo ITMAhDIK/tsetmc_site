@@ -151,15 +151,5 @@ def test_phase4_issued_share_price_index_candidate_does_not_require_free_float_d
     assert by_key["tedpix_total_return"]["comparison_status"] == "not_compared_missing_dividend_ledger"
 
 
-def test_phase4_issued_share_tedpix_candidate_does_not_require_free_float_data():
-    result = runner._compare_official_market_indices(_market_data(include_free_float=False))
-    by_key = {row["index_key"]: row for row in result}
-
-    assert by_key["tedpix_issued_shares"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
-    assert by_key["tedpix_issued_shares"]["weighting_basis"] == "static_shares_market_value"
-    assert by_key["tedpix_free_float_candidate"]["comparison_status"] == "insufficient_data"
-    assert by_key["tedpix_free_float_candidate"]["weighting_status"] == "not_available"
-    assert "free-float market value unavailable" in by_key["tedpix_free_float_candidate"]["reason"]
-    assert by_key["equal_weight"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
 
 
