@@ -249,17 +249,19 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
                 PriceObservation(day, code, prices[day], shares[day], test_group)
                 for day in aligned
             ]
+            official_sector_name = _text(
+                industry_data.get("instruments", {}).get(code, {}).get("sector_name")
+            )
             jobs[test_group] = {
                 "observations": observations,
                 "constituents": [Constituent(code, test_group, aligned[0])],
                 "base_date": aligned[0],
-                "sector_metadata": [{
+                "sector_metadata": ([{
                     "group_code": test_group,
-                    "sector_name": _text(industry_data.get("instruments", {}).get(code, {}).get("sector_name"))
-                    or f"گروه {source_group}",
+                    "sector_name": official_sector_name,
                     "source": "TSETMC:Instrument/GetInstrumentIdentity",
                     "source_as_of": industry_data.get("instruments", {}).get(code, {}).get("sector_source_date"),
-                }],
+                }] if official_sector_name else []),
                 "instrument_metadata": [{
                     "ins_code": code,
                     "symbol": _text(metadata.get("symbol")) or None,
