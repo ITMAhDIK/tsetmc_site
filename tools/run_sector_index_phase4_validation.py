@@ -42,6 +42,7 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
     members_by_group = industry_data.get("official_sector_members", {})
     history_by_group = industry_data.get("related_company_thirty_day_history", {})
     official_histories = industry_data.get("official_industry_index_histories", {})
+    member_details = industry_data.get("official_member_instrument_details", {})
     comparisons = []
 
     for group_code, member_rows in sorted(members_by_group.items()):
@@ -53,7 +54,12 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
             if not code:
                 continue
             member_codes.append(code)
-            shares_value = _positive_number(instrument.get("zTitad"))
+            detail = member_details.get(code, {})
+            shares_value = (
+                _positive_number(detail.get("shares_outstanding"))
+                or _positive_number(instrument.get("zTitad"))
+                or _positive_number(row.get("zTitad"))
+            )
             if shares_value is not None:
                 shares[code] = shares_value
 
@@ -116,7 +122,11 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
                 cap_result = calculate_member_price_index(
                     member_history, unique_codes, shares_outstanding=shares
                 )
-                cap_basis = "current_shares_from_indexCompany"
+                cap_basis = (
+                    "current_total_shares_from_instrument_identity"
+                    if all(_positive_number(member_details.get(code, {}).get("shares_outstanding")) for code in unique_codes)
+                    else "current_total_shares_from_indexCompany"
+                )
             else:
                 cap_result = None
                 cap_basis = "unavailable"
