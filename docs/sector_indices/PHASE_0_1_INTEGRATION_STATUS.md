@@ -1,7 +1,7 @@
 # Phase 0 → Phase 1 → Phase 2 Integration Report
 
 **Branch:** `own_index`  
-**Latest integration workflow:** [47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616)  
+**Latest integration workflow:** [47423249395](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423249395)  
 **Result:** **PASS for the tested source contract and scenarios.**
 
 ## What the integration test does
@@ -18,7 +18,7 @@
 10. Applies suspension/resumption events and verifies that the fail-closed stale-price policy blocks calculation during a halt.
 11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.
 
-## Problems found and fixed
+The Phase 0 audit report now also exposes structural readiness for Phase 2 membership history, event log, and daily weight tables; incomplete Phase 2 table schemas are rejected before calculations.\n\n## Problems found and fixed
 
 - Reference-only IDs could have been included as index constituents. The adapter now uses the reference only to classify IDs already present in source tables.
 - Share-count matching could be ambiguous. The adapter now uses the latest dated total-share record on or before each price date; it never looks forward.
@@ -39,7 +39,7 @@
 |---|---:|
 | Phase 0 synthetic SQLite audit | 5 passed |
 | Phase 1 engine and repositories | 17 passed |
-| Phase 0 → Phase 2 end-to-end integration | 18 passed |
+| Phase 0 → Phase 2 end-to-end integration | 20 passed |
 | Phase 2 membership and event tests | 13 passed |
 | Selected real workbook sample | 48 files schema-validated |
 
