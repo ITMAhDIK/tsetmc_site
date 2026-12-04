@@ -276,19 +276,25 @@ def build_manual_review_sample(graph_db: str, *, limit: int = 120, seed: int = 2
             bins[key].append(dict(row))
         rng = random.Random(seed)
         selected = []
-        quotas = {key: max(1, limit // len(bins)) for key in bins}
+        # Shuffle within each non-empty score band, then allocate one item per
+        # band per round. This respects small limits (including limit=1) and
+        # redistributes unused capacity when a band has fewer edges.
+        active_bins = []
         for key, items in bins.items():
             rng.shuffle(items)
-            selected.extend(items[:quotas[key]])
-        chosen = {(x["investor_a"], x["investor_b"]) for x in selected}
-        if len(selected) < limit:
-            for row in rows:
-                pair = (row["investor_a"], row["investor_b"])
-                if pair not in chosen:
-                    selected.append(dict(row))
-                    chosen.add(pair)
-                if len(selected) >= limit:
-                    break
+            if items:
+                active_bins.append((key, items))
+        offsets = {key: 0 for key, _ in active_bins}
+        while len(selected) < limit and active_bins:
+            progressed = False
+            for key, items in active_bins:
+                offset = offsets[key]
+                if offset < len(items) and len(selected) < limit:
+                    selected.append(dict(items[offset]))
+                    offsets[key] += 1
+                    progressed = True
+            if not progressed:
+                break
         review_items = []
         for edge in selected[:limit]:
             evidence = conn.execute("""
