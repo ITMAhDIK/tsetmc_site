@@ -107,7 +107,7 @@ class BackfillCheckpointRepository:
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(group_code, error_date, instrument_id, error_code, input_fingerprint)
                 DO UPDATE SET message=excluded.message
-            """, (group_code, day, instrument_id, error_code, message, input_fingerprint))
+            """, (group_code, day, instrument_id or "", error_code, message, input_fingerprint))
 
     def errors(self, group_code: str) -> tuple[dict[str, Any], ...]:
         rows = self.connection.execute("""
