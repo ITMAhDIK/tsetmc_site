@@ -49,6 +49,8 @@ class CheckpointedBackfillTests(unittest.TestCase):
             checkpoint_repository=self.checkpoints,
             rebuild_from_date=rebuild_from_date,
             algorithm_version=algorithm_version,
+            historical_membership_ready=True,
+            total_return_ready=True,
         )["10"]
 
     def point_count(self, code):
@@ -163,6 +165,60 @@ class CheckpointedBackfillTests(unittest.TestCase):
         )
         self.assertEqual(len(rebuilt["sector_cap_price"].points), 2)
 
+
+    def test_backfill_refuses_uncertified_historical_membership_or_dividends(self):
+        rows = self.observations([("2026-01-01", 100, 100)])
+        with self.assertRaisesRegex(BackfillStateError, "historical effective-dated group membership"):
+            run_historical_backfill(
+                ["10"], lambda group: rows, lambda group: self.members,
+                lambda group: (), self.index_repo,
+                constituent_repository=self.constituent_repo,
+                checkpoint_repository=self.checkpoints,
+                total_return_ready=True,
+            )
+        with self.assertRaisesRegex(BackfillStateError, "cash-dividend history"):
+            run_historical_backfill(
+                ["10"], lambda group: rows, lambda group: self.members,
+                lambda group: (), self.index_repo,
+                constituent_repository=self.constituent_repo,
+                checkpoint_repository=self.checkpoints,
+                historical_membership_ready=True,
+            )
+        self.assertEqual(self.point_count("sector_cap_price"), 0)
+
+    def test_failed_daily_bundle_rolls_back_all_four_series_and_checkpoints(self):
+        rows = self.observations([("2026-01-01", 100, 100)])
+        original = self.constituent_repo._write_series_weights
+        calls = {"count": 0}
+
+        def fail_second_series(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("simulated weight persistence failure")
+            return original(*args, **kwargs)
+
+        self.constituent_repo._write_series_weights = fail_second_series
+        with self.assertRaisesRegex(RuntimeError, "simulated weight persistence failure"):
+            self.run_job(rows)
+        self.constituent_repo._write_series_weights = original
+        for code in (
+            "sector_cap_price", "sector_equal_price",
+            "sector_cap_total_return", "sector_equal_total_return",
+        ):
+            self.assertEqual(self.point_count(code), 0)
+            self.assertEqual(self.checkpoint_count(code), 0)
+
+    def test_legacy_points_without_checkpoints_require_explicit_rebuild(self):
+        rows = self.observations([("2026-01-01", 100, 100)])
+        self.run_job(rows)
+        self.db.execute(
+            "DELETE FROM sector_index_backfill_checkpoints WHERE group_code='10'"
+        )
+        self.db.commit()
+        with self.assertRaisesRegex(BackfillStateError, "without Phase 3 checkpoints"):
+            self.run_job(rows)
+        rebuilt = self.run_job(rows, rebuild_from_date="2026-01-01")
+        self.assertEqual(len(rebuilt["sector_cap_price"].points), 1)
 
 if __name__ == "__main__":
     unittest.main()
