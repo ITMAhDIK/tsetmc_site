@@ -360,7 +360,7 @@ def load_group_inputs(
                     if action_type is None:
                         unmapped_actions += 1
                         continue
-                    if action_type == CorporateActionType.CASH_DIVIDEND and dividend_source:
+                    if action_type == CorporateActionType.CASH_DIVIDEND and (instrument_id, str(row[date_col])) in separate_dividend_keys:
                         continue
                     multiplier = 1.0
                     if action_type in {
