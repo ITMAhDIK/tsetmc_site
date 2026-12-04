@@ -42,6 +42,7 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
         "instrument_metadata": job.get("instrument_metadata", ()),
         "weight_history": job.get("weight_history", ()),
         "data_quality": job.get("data_quality", ()),
+        "sector_metadata": job.get("sector_metadata", ()),
         "membership_complete": bool(job.get("membership_complete", False)),
     }
     if any(auxiliary_inputs.values()):
@@ -143,7 +144,8 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
         count = writer.submit("promote_run", run_id, definitions, _now(),
                               instrument_metadata=job.get("instrument_metadata", ()),
                               weight_history=weight_history,
-                              data_quality=data_quality)
+                              data_quality=data_quality,
+                              sector_metadata=job.get("sector_metadata", ()))
         return {"group_code": group, "run_id": run_id, "status": "success",
                 "dates": len(days), "rows": count, "fingerprint": fingerprint, "series": series}
     except Exception as exc:
