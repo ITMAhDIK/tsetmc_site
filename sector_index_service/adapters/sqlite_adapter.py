@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from ..engine.index_calculator import DailyObservation
+from ..models.constituent import Constituent
+from ..models.corporate_action import CorporateAction, CorporateActionType
+
+
+class DataAdapterError(ValueError):
+    """Raised when source data cannot be mapped without guessing."""
+
+
+@dataclass(frozen=True)
+class LoadedIndexInputs:
+    group_code: str
+    observations: tuple[DailyObservation, ...]
+    constituents: tuple[Constituent, ...]
+    actions: tuple[CorporateAction, ...]
+    warnings: tuple[str, ...]
+    membership_basis: str = "current_snapshot"
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
+
+
+def _choose(columns: set[str], names: tuple[str, ...]) -> str | None:
+    return next((name for name in names if name in columns), None)
+
+
+def _rows(conn: sqlite3.Connection, table: str, selected: list[str]) -> list[sqlite3.Row]:
+    quoted = ", ".join('"' + name.replace('"', '""') + '"' for name in selected)
+    table_q = '"' + table.replace('"', '""') + '"'
+    return list(conn.execute(f"SELECT {quoted} FROM {table_q}"))
+
+
+def _positive(value: Any, label: str) -> float:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        raise DataAdapterError(f"{label} is missing or not numeric: {value!r}")
+    if not math.isfinite(result) or result <= 0:
+        raise DataAdapterError(f"{label} must be finite and positive: {value!r}")
+    return result
+
+
+def _read_reference(path: str | None) -> dict[str, dict[str, str]]:
+    if not path:
+        return {}
+    file_path = Path(path)
+    if not file_path.is_file():
+        raise FileNotFoundError(str(file_path))
+    payload = json.loads(file_path.read_text(encoding="utf-8"))
+    instruments = payload.get("instruments", {})
+    if not isinstance(instruments, dict):
+        raise DataAdapterError("reference instruments must be an object")
+    result = {}
+    for key, row in instruments.items():
+        if isinstance(row, dict):
+            instrument_id = str(row.get("ins_code") or key).strip()
+            if instrument_id:
+                result[instrument_id] = {
+                    "cSecVal": str(row.get("cSecVal") or "").strip(),
+                    "symbol": str(row.get("symbol") or "").strip(),
+                }
+    return result
+
+
+def _verified(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "verified", "confirmed", "approved"}
+
+
+def _action_type(value: Any) -> CorporateActionType | None:
+    normalized = str(value or "").strip().lower()
+    mapping = {
+        "cash_dividend": CorporateActionType.CASH_DIVIDEND,
+        "dividend": CorporateActionType.CASH_DIVIDEND,
+        "stock_split": CorporateActionType.STOCK_SPLIT,
+        "split": CorporateActionType.STOCK_SPLIT,
+        "bonus_issue": CorporateActionType.BONUS_ISSUE,
+        "capital_increase": CorporateActionType.CAPITAL_INCREASE,
+        "rights_issue": CorporateActionType.RIGHTS_ISSUE,
+        "share_count_change": CorporateActionType.SHARE_COUNT_CHANGE,
+    }
+    return mapping.get(normalized)
+
+
+def load_group_inputs(
+    db_path: str,
+    group_code: str,
+    reference_path: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> LoadedIndexInputs:
+    """Load audited SQLite inputs without mutating the source.
+
+    Shares are carried forward only from the latest observation on or before a
+    trading date. Current sector classifications are explicitly labelled as a
+    snapshot; this adapter does not invent historical group membership.
+    """
+    if not group_code:
+        raise DataAdapterError("group_code is required")
+    if start_date:
+        date.fromisoformat(start_date)
+    if end_date:
+        date.fromisoformat(end_date)
+    if start_date and end_date and end_date < start_date:
+        raise DataAdapterError("end_date cannot precede start_date")
+    absolute = os.path.abspath(db_path)
+    if not os.path.isfile(absolute):
+        raise FileNotFoundError(absolute)
+    uri = Path(absolute).as_uri() + "?mode=ro&immutable=1"
+    conn = sqlite3.connect(uri, uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        )}
+        reference = _read_reference(reference_path)
+
+        if "trading_days" not in tables:
+            raise DataAdapterError("required price table trading_days is missing")
+        price_cols = _columns(conn, "trading_days")
+        price_id = _choose(price_cols, ("ins_code", "instrument_id"))
+        price_date = _choose(price_cols, ("date", "trade_date"))
+        price_close = _choose(price_cols, ("p_closing", "close", "closing_price"))
+        if not all((price_id, price_date, price_close)):
+            raise DataAdapterError("trading_days must expose instrument ID, date, and closing price")
+
+        if "company_daily" not in tables:
+            raise DataAdapterError("required historical share table company_daily is missing")
+        share_cols = _columns(conn, "company_daily")
+        share_id = _choose(share_cols, ("ins_code", "instrument_id"))
+        share_date = _choose(share_cols, ("date", "effective_date"))
+        share_value = _choose(share_cols, ("total_company_shares", "total_shares"))
+        if not all((share_id, share_date, share_value)):
+            raise DataAdapterError("company_daily must expose instrument ID, date, and total company shares")
+
+        sector_by_id: dict[str, str] = {}
+        sector_source = None
+        if "equity_universe" in tables:
+            cols = _columns(conn, "equity_universe")
+            id_col = _choose(cols, ("ins_code", "instrument_id"))
+            group_col = _choose(cols, ("cSecVal", "sector_code"))
+            if id_col and group_col:
+                for row in _rows(conn, "equity_universe", [id_col, group_col]):
+                    if row[id_col] is not None and row[group_col] is not None:
+                        sector_by_id[str(row[id_col]).strip()] = str(row[group_col]).strip()
+                sector_source = "equity_universe"
+        for instrument_id, row in reference.items():
+            sector_by_id.setdefault(instrument_id, row["cSecVal"])
+        selected_ids = {instrument_id for instrument_id, code in sector_by_id.items() if code == str(group_code)}
+        if not selected_ids:
+            raise DataAdapterError(f"no instruments found for group {group_code}")
+
+        price_query = (
+            f'SELECT "{price_id}" AS instrument_id, "{price_date}" AS date, '
+            f'"{price_close}" AS close FROM "trading_days" '
+            f'WHERE "{price_id}" IS NOT NULL AND "{price_date}" IS NOT NULL'
+        )
+        params: list[Any] = []
+        if start_date:
+            price_query += f' AND "{price_date}" >= ?'
+            params.append(start_date)
+        if end_date:
+            price_query += f' AND "{price_date}" <= ?'
+            params.append(end_date)
+        price_query += f' ORDER BY "{price_date}", "{price_id}"'
+        prices = list(conn.execute(price_query, params))
+        selected_prices = [r for r in prices if str(r["instrument_id"]).strip() in selected_ids]
+        if not selected_prices:
+            raise DataAdapterError(f"no price observations found for group {group_code}")
+
+        share_query = (
+            f'SELECT "{share_id}" AS instrument_id, "{share_date}" AS date, '
+            f'"{share_value}" AS shares FROM "company_daily" '
+            f'WHERE "{share_id}" IS NOT NULL AND "{share_date}" IS NOT NULL '
+            f'ORDER BY "{share_date}", "{share_id}"'
+        )
+        share_rows = list(conn.execute(share_query))
+        shares_by_id: dict[str, list[tuple[str, float]]] = defaultdict(list)
+        for row in share_rows:
+            instrument_id = str(row["instrument_id"]).strip()
+            if instrument_id in selected_ids:
+                shares_by_id[instrument_id].append(
+                    (str(row["date"]), _positive(row["shares"], f"shares for {instrument_id}"))
+                )
+        for instrument_id, history in shares_by_id.items():
+            history.sort(key=lambda item: item[0])
+            dates = [item[0] for item in history]
+            if len(dates) != len(set(dates)):
+                raise DataAdapterError(f"duplicate share-count dates for {instrument_id}")
+
+        price_keys: set[tuple[str, str]] = set()
+        observations = []
+        for row in selected_prices:
+            instrument_id = str(row["instrument_id"]).strip()
+            day = str(row["date"])
+            date.fromisoformat(day)
+            key = (instrument_id, day)
+            if key in price_keys:
+                raise DataAdapterError(f"duplicate price observation {instrument_id}/{day}")
+            price_keys.add(key)
+            close = _positive(row["close"], f"close for {instrument_id}/{day}")
+            history = shares_by_id.get(instrument_id, [])
+            applicable = [item for item in history if item[0] <= day]
+            if not applicable:
+                raise DataAdapterError(f"no point-in-time share count for {instrument_id} on {day}")
+            shares = applicable[-1][1]
+            observations.append(DailyObservation(instrument_id, day, close, shares))
+
+        first_date = min(item.date for item in observations)
+        constituents = tuple(
+            Constituent(instrument_id, str(group_code), first_date)
+            for instrument_id in sorted({item.instrument_id for item in observations})
+        )
+        warnings = [
+            "Membership uses the current sector snapshot; historical group changes are not reconstructed.",
+            f"Sector classification source: {sector_source or 'instrument_sectors.json/reference fallback'}.",
+            "Share counts are carried forward from the latest dated company_daily record on or before each price date.",
+        ]
+
+        actions: list[CorporateAction] = []
+        unmapped_actions = 0
+        if "corporate_actions" in tables:
+            cols = _columns(conn, "corporate_actions")
+            id_col = _choose(cols, ("ins_code", "instrument_id"))
+            date_col = _choose(cols, ("effective_date", "event_date", "date"))
+            type_col = _choose(cols, ("action_type", "type", "event_type"))
+            verify_col = _choose(cols, ("verification_status", "verified", "status"))
+            old_col = _choose(cols, ("old_total_shares", "old_shares"))
+            new_col = _choose(cols, ("new_total_shares", "new_shares"))
+            cash_col = _choose(cols, ("cash_per_share", "dividend_per_share"))
+            if id_col and date_col and type_col:
+                query = f'SELECT * FROM "corporate_actions" ORDER BY "{date_col}"'
+                for row in conn.execute(query):
+                    instrument_id = str(row[id_col] or "").strip()
+                    if instrument_id not in selected_ids:
+                        continue
+                    action_type = _action_type(row[type_col])
+                    if action_type is None:
+                        unmapped_actions += 1
+                        continue
+                    multiplier = 1.0
+                    if old_col and new_col and row[old_col] is not None and row[new_col] is not None:
+                        old_shares = _positive(row[old_col], "old_total_shares")
+                        new_shares = _positive(row[new_col], "new_total_shares")
+                        multiplier = new_shares / old_shares
+                    cash = float(row[cash_col] or 0.0) if cash_col else 0.0
+                    actions.append(CorporateAction(
+                        instrument_id=instrument_id,
+                        effective_date=str(row[date_col]),
+                        action_type=action_type,
+                        share_multiplier=multiplier,
+                        cash_per_share=cash,
+                        verified=_verified(row[verify_col]) if verify_col else False,
+                        source="corporate_actions",
+                        reference=str(row["id"]) if "id" in cols and row["id"] is not None else None,
+                    ))
+        if unmapped_actions:
+            warnings.append(f"{unmapped_actions} corporate-action rows have unrecognized types and were not mapped.")
+        if "corporate_actions" not in tables:
+            warnings.append("No corporate_actions table is available; no corporate actions were loaded.")
+        return LoadedIndexInputs(str(group_code), tuple(observations), constituents, tuple(actions), tuple(warnings))
+    finally:
+        conn.close()
