@@ -6,10 +6,10 @@ from .market_cap import market_cap, capitalization_weights
 from .equal_weight import equal_weights, rebalance_key, weighted_return
 from .total_return import price_return, total_return
 from .corporate_actions import action_adjustments
-from .divisor_adjustment import adjust_divisor
 from ..models.index import IndexDefinition, IndexPoint, IndexSeries, WeightingMethod, ReturnMethod
 from ..models.constituent import Constituent
 from ..models.corporate_action import CorporateAction
+from .constituent_manager import constituents_on_date
 
 @dataclass(frozen=True)
 class DailyObservation:
@@ -23,16 +23,25 @@ class DailyObservation:
     def __post_init__(self) -> None:
         if self.close <= 0 or self.shares <= 0:
             raise ValueError("close and shares must be positive")
+        if not self.instrument_id or not self.date:
+            raise ValueError("instrument_id and date are required")
 
 class IndexCalculationError(ValueError):
     pass
 
-def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObservation], constituents: Iterable[Constituent], actions: Iterable[CorporateAction] = ()) -> IndexSeries:
-    """Calculate one independent sector series from point-in-time observations.
+def _drift_weights(weights: dict[str, float], returns: dict[str, float], portfolio_return: float) -> dict[str, float]:
+    denominator = 1.0 + portfolio_return
+    if denominator <= 0:
+        raise IndexCalculationError("portfolio return would make index value non-positive")
+    return {symbol: weight * (1.0 + returns[symbol]) / denominator for symbol, weight in weights.items() if symbol in returns}
 
-    Input observations must contain actual closes and the share count applicable to
-    that date. No adjusted-close field is accepted as a substitute for verified
-    dividend/action data. Missing returns are surfaced as errors, not dropped.
+def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObservation], constituents: Iterable[Constituent], actions: Iterable[CorporateAction] = ()) -> IndexSeries:
+    """Calculate one index series from point-in-time closes and share counts.
+
+    Missing observations for an active, continuing constituent and stale prices are
+    hard errors. A newly admitted constituent enters at its first observed close and
+    begins contributing returns on the following session. A constituent removed
+    before a session no longer contributes from that session onward.
     """
     by_date: dict[str, dict[str, DailyObservation]] = defaultdict(dict)
     for row in observations:
@@ -42,62 +51,87 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     dates = sorted(by_date)
     if not dates:
         return IndexSeries(definition, ())
-    members = tuple(constituents)
-    action_rows = tuple(actions)
+    members, action_rows = tuple(constituents), tuple(actions)
     values = definition.base_value
-    points: list[IndexPoint] = [IndexPoint(dates[0], values, None, None, len(by_date[dates[0]]), {"base": True})]
-    previous_rows = by_date[dates[0]]
-    prior_weights: dict[str, float] = {}
-    previous_date = dates[0]
-    previous_aggregate = sum(market_cap(k, v.close, v.shares).value for k, v in previous_rows.items() if v.eligible and not v.stale)
-    divisor = previous_aggregate / values if previous_aggregate > 0 else 1.0
+    first_rows = by_date[dates[0]]
+    first_active = set(constituents_on_date(members, dates[0], definition.group_code)) if members else {
+        s for s, row in first_rows.items() if row.eligible
+    }
+    first_active &= {s for s, row in first_rows.items() if row.eligible and not row.stale}
+    points = [IndexPoint(dates[0], values, None, None, len(first_active), {"base": True})]
+    previous_rows = first_rows
+    previous_active = first_active
+    equal_weight_state: dict[str, float] = {}
     last_rebalance_key: str | None = None
+
     for date in dates[1:]:
         current_rows = by_date[date]
-        active = set(__import__("sector_index_service.engine.constituent_manager", fromlist=["constituents_on_date"]).constituents_on_date(members, date, definition.group_code))
-        # If no effective-dated membership was supplied, use the observed eligible universe.
-        if not members:
-            active = {s for s, row in current_rows.items() if row.eligible}
-        eligible = active & set(previous_rows) & set(current_rows)
-        invalid = sorted(s for s in eligible if previous_rows[s].stale or current_rows[s].stale)
-        if invalid:
-            raise IndexCalculationError(f"stale prices require an explicit policy: {invalid}")
-        if not eligible:
-            raise IndexCalculationError(f"no overlapping eligible constituents on {date}")
-        missing = sorted(s for s in active if s not in previous_rows or s not in current_rows)
+        active = set(constituents_on_date(members, date, definition.group_code)) if members else {
+            s for s, row in current_rows.items() if row.eligible
+        }
+        active &= {s for s, row in current_rows.items() if row.eligible}
+        continuing = active & previous_active
+        entrants = active - previous_active
+        missing = sorted(s for s in continuing if s not in current_rows)
         if missing:
-            raise IndexCalculationError(f"missing constituent observations on {date}: {missing}")
+            raise IndexCalculationError(f"missing active constituent observations on {date}: {missing}")
+        stale = sorted(s for s in continuing if previous_rows[s].stale or current_rows[s].stale)
+        if stale:
+            raise IndexCalculationError(f"stale prices require an explicit policy: {stale}")
+        if not continuing:
+            # A complete constituent turnover cannot produce a market return without
+            # an explicit transition valuation. Keep the series from inventing one.
+            raise IndexCalculationError(f"no continuing constituents on {date}; divisor transition required")
+
         adjustments = action_adjustments(action_rows, date, require_verified=True)
         returns: dict[str, float] = {}
+        previous_caps: dict[str, float] = {}
         current_caps: dict[str, float] = {}
-        for symbol in sorted(eligible):
+        for symbol in sorted(continuing):
             prev, curr = previous_rows[symbol], current_rows[symbol]
             multiplier, cash = adjustments.get(symbol, (1.0, 0.0))
             if definition.return_method == ReturnMethod.TOTAL_RETURN:
                 ret = total_return(prev.close, curr.close, cash, multiplier)
             else:
-                # Stock splits/bonus issues change share units, not economic price return.
                 ret = price_return(prev.close / multiplier, curr.close)
             returns[symbol] = ret
+            previous_caps[symbol] = market_cap(symbol, prev.close, prev.shares).value
             current_caps[symbol] = market_cap(symbol, curr.close, curr.shares).value
+
         if definition.weighting == WeightingMethod.CAPITALIZATION:
-            weights = capitalization_weights({s: market_cap(s, previous_rows[s].close, previous_rows[s].shares).value for s in eligible})
+            weights = capitalization_weights(previous_caps)
             daily = weighted_return(returns, weights)
+            # The divisor implied by the observed market value preserves continuity
+            # across share-count changes and composition transitions.
+            aggregate = sum(current_caps.values())
+            divisor = aggregate / (values * (1.0 + daily)) if aggregate > 0 else None
+            rebalance = None
         else:
             key = rebalance_key(date, definition.rebalance_frequency)
-            if key != last_rebalance_key or not prior_weights:
-                prior_weights = equal_weights(sorted(eligible))
+            if key != last_rebalance_key or not equal_weight_state:
+                equal_weight_state = equal_weights(sorted(continuing))
                 last_rebalance_key = key
-            daily = weighted_return(returns, prior_weights)
+            else:
+                equal_weight_state = {s: w for s, w in equal_weight_state.items() if s in continuing}
+                total = sum(equal_weight_state.values())
+                if total <= 0:
+                    equal_weight_state = equal_weights(sorted(continuing))
+                else:
+                    equal_weight_state = {s: w / total for s, w in equal_weight_state.items()}
+            daily = weighted_return(returns, equal_weight_state)
+            equal_weight_state = _drift_weights(equal_weight_state, returns, daily)
+            divisor, rebalance = None, key
+
         values *= 1.0 + daily
-        # Keep a divisor trace for cap-weighted series; the return chain is the
-        # canonical calculation path while action continuity is independently auditable.
-        aggregate = sum(current_caps.values())
-        if definition.weighting == WeightingMethod.CAPITALIZATION and aggregate > 0:
-            divisor = aggregate / values
-        points.append(IndexPoint(date, values, daily, divisor if definition.weighting == WeightingMethod.CAPITALIZATION else None, len(eligible), {"previous_date": previous_date, "rebalance_key": rebalance_key(date, definition.rebalance_frequency) if definition.weighting == WeightingMethod.EQUAL else None, "excluded_stale": 0}))
-        previous_rows, previous_date = current_rows, date
-        previous_aggregate = aggregate
+        points.append(IndexPoint(date, values, daily, divisor, len(continuing), {
+            "previous_date": dates[dates.index(date) - 1],
+            "rebalance_key": rebalance,
+            "entrants": sorted(entrants),
+            "removed": sorted(previous_active - active),
+            "excluded_stale": 0,
+        }))
+        previous_rows, previous_active = current_rows, active
+
     return IndexSeries(definition, tuple(points))
 
 def build_four_indices(group_code: str, observations: Iterable[DailyObservation], constituents: Iterable[Constituent], actions: Iterable[CorporateAction] = (), base_value: float = 1000.0) -> dict[str, IndexSeries]:
@@ -108,8 +142,7 @@ def build_four_indices(group_code: str, observations: Iterable[DailyObservation]
         "sector_cap_total_return": (WeightingMethod.CAPITALIZATION, ReturnMethod.TOTAL_RETURN),
         "sector_equal_total_return": (WeightingMethod.EQUAL, ReturnMethod.TOTAL_RETURN),
     }
-    result = {}
-    for code, (weighting, method) in specs.items():
-        definition = IndexDefinition(code, group_code, weighting, method, base_value)
-        result[code] = calculate_index(definition, rows, members, events)
-    return result
+    return {
+        code: calculate_index(IndexDefinition(code, group_code, weighting, method, base_value), rows, members, events)
+        for code, (weighting, method) in specs.items()
+    }
