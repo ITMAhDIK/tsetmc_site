@@ -43,9 +43,14 @@ The independent examples verify:
 - A missing member-price row is not evidence of a suspension. Independent
   benchmark diagnostics use only synchronous dates on which every supplied
   member has an observed close; they do not forward-fill missing prices.
-  The production engine's `PriceObservation` contract still has no explicit
-  `trading_state` or source-certified carry-forward flag, so official
-  suspension treatment remains a publication blocker.
+  The production engine now accepts explicit `trading_status` on
+  `PriceObservation`. A suspended observation requires a source reference and
+  an unchanged official carried-forward close; a changed price while marked
+  suspended is rejected. Resumption is calculated from the last official close.
+  The Phase 2 management service exposes the verified suspension event and
+  explicit price/weight policy to the index adapter. The live TSETMC adapter
+  still does not provide a complete historical suspension feed, so official
+  historical halt treatment remains a publication blocker.
 - Identical constituent returns produce identical cap/equal weighted returns.
 - Benchmark comparisons rebase at the first common date and report unmatched
   sessions, daily return MAE/RMSE, correlation, maximum return difference,
@@ -93,10 +98,12 @@ Important limitations are retained:
 - The sample does not establish complete dividend-per-share coverage.
 - No complete expected trading calendar is supplied, so calendar-session
   completeness is not inferred from date gaps.
-- The production `PriceObservation` contract has no explicit trading-state
-  field. Independent benchmark diagnostics exclude non-synchronous price
-  observations rather than carrying them forward; official halt/resumption
-  provenance and the exchange's carry-forward treatment remain unverified.
+- The calculation contract now carries explicit trading state and
+  suspension provenance. Synthetic tests verify official-close carry-forward,
+  preservation of prior-close weights, rejection of price movement during a
+  suspension, and resumption from the last official close. The live source
+  adapter still lacks a complete historical suspension/resumption feed, so
+  production historical halt treatment remains unverified.
 
 Consequently, all sample group price series are marked `incomplete` and total
 return series `not_supported`; automated math tests do not upgrade these
@@ -162,6 +169,28 @@ may include dated `zTitad` values, but it does not establish a complete
 effective-dated issued-share or free-float ledger. Total-return indices remain
 unsupported until verified dividend entitlements, ex-dates, cash amounts and
 reinvestment methodology are available.
+
+
+## Official methodology evidence
+
+The Iranian market regulation titled «مقررات اجرایی نحوه تغییر در شاخص‌های بورس
+و یا تعریف شاخص‌های جدید» (approved ۱۳۸۷/۰۲/۳۰) requires a detailed explanation
+of a proposed index's calculation method and mathematical relationships, plus
+a trial calculation for at least three months before implementation. This
+regulation establishes a documentation and validation expectation; it does not
+by itself prove the current TSETMC formula for TEDPIX, the equal-weight index,
+or each industry index. The official methodology for each benchmark must still
+be obtained and versioned as source evidence before certification:
+https://hoghogh.ai/circulars/c-394d88b6
+
+Accordingly, do not infer that a benchmark is price-return or total-return from
+its display name, and do not infer free-float or issued-share weighting from
+the availability of a current share count. The official methodology manifest
+must identify index type, base date/value, dividend treatment, constituent
+universe and effective dates, share-count/free-float basis, divisor and
+corporate-action adjustments, and suspension/resumption policy. A numerical
+comparison is only a certification candidate after these fields and the
+calculation window are aligned.
 
 ## Status and blockers
 
