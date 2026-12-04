@@ -36,6 +36,8 @@ class PriceObservation:
     close: float
     shares_outstanding: float
     group_code: str = ""
+    trading_status: str = "trading"
+    trading_status_source_ref: str = ""
 
     def __post_init__(self):
         try:
@@ -50,6 +52,10 @@ class PriceObservation:
             raise ValueError("price and shares must be finite")
         if close <= 0 or shares <= 0:
             raise ValueError("price and shares must be positive")
+        if self.trading_status not in {"trading", "suspended"}:
+            raise ValueError("trading_status must be trading or suspended")
+        if self.trading_status == "suspended" and not self.trading_status_source_ref.strip():
+            raise ValueError("suspended observations require a source reference")
 
 
 @dataclass(frozen=True)
@@ -97,7 +103,8 @@ def _fingerprint(group, observations, constituents, actions, base_date, base_val
         "base_value": str(base_value),
         "rebalance_frequency": rebalance_frequency,
         "observations": sorted(
-            [[x.date, x.ins_code, str(x.close), str(x.shares_outstanding), x.group_code]
+            [[x.date, x.ins_code, str(x.close), str(x.shares_outstanding), x.group_code,
+              x.trading_status, x.trading_status_source_ref]
              for x in observations]
         ),
         "constituents": sorted(
@@ -247,6 +254,10 @@ def _calculate(group_code, observations, constituents, actions, *, base_date, ba
             for code in previous_members:
                 today = daily[code]
                 event_actions = action_map.get((code, day), ())
+                if today.trading_status == "suspended" and _decimal(today.close) != _decimal(previous[code].close):
+                    raise IndexCalculationError(
+                        f"suspended constituent {code} on {day} must use its official carried-forward close"
+                    )
                 price_returns[code] = constituent_return(
                     previous[code].close, today.close, event_actions, total_return=False
                 )
