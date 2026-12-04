@@ -1,6 +1,8 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
+from datetime import date
+from math import isfinite
 
 class CorporateActionType(str, Enum):
     CASH_DIVIDEND = "cash_dividend"
@@ -23,9 +25,12 @@ class CorporateAction:
     reference: str | None = None
 
     def __post_init__(self) -> None:
-        if self.share_multiplier <= 0:
-            raise ValueError("share_multiplier must be positive")
-        if self.cash_per_share < 0:
-            raise ValueError("cash_per_share cannot be negative")
+        if not self.instrument_id:
+            raise ValueError("instrument_id is required")
+        date.fromisoformat(self.effective_date)
+        if not isfinite(self.share_multiplier) or self.share_multiplier <= 0:
+            raise ValueError("share_multiplier must be finite and positive")
+        if not isfinite(self.cash_per_share) or self.cash_per_share < 0:
+            raise ValueError("cash_per_share must be finite and non-negative")
         if self.action_type == CorporateActionType.CASH_DIVIDEND and self.cash_per_share <= 0:
             raise ValueError("cash dividend requires positive cash_per_share")
