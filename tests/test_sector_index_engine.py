@@ -170,5 +170,60 @@ class SectorIndexEngineTests(unittest.TestCase):
             self.assertEqual(repository.load_series(code), series)
 
 
+
+    def test_index_repository_isolates_identical_series_codes_across_groups(self):
+        db = sqlite3.connect(":memory:")
+        repository = IndexRepository(db)
+        repository.initialize()
+        group10 = calculate_sector_indices("10", self.observations(), self.members())["sector_cap_price"]
+        group20_members = [Constituent("A", "20", "2026-01-01"), Constituent("B", "20", "2026-01-01")]
+        group20 = calculate_sector_indices("20", self.observations(), group20_members)["sector_cap_price"]
+        repository.save_series(group10)
+        repository.save_series(group20)
+
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sector_index_definitions").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sector_index_points").fetchone()[0], 4)
+        self.assertEqual(repository.load_series("sector_cap_price", group_code="10"), group10)
+        self.assertEqual(repository.load_series("sector_cap_price", group_code="20"), group20)
+        self.assertEqual(repository.load_series("sector:10:sector_cap_price"), group10)
+        with self.assertRaisesRegex(ValueError, "multiple groups"):
+            repository.load_series("sector_cap_price")
+        db.close()
+
+    def test_index_repository_migrates_legacy_group_agnostic_keys_without_losing_points(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE sector_index_definitions (
+                code TEXT PRIMARY KEY, group_code TEXT NOT NULL, weighting TEXT NOT NULL,
+                return_method TEXT NOT NULL, base_value REAL NOT NULL,
+                rebalance_frequency TEXT NOT NULL, shares_basis TEXT NOT NULL,
+                currency TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE sector_index_points (
+                index_code TEXT NOT NULL REFERENCES sector_index_definitions(code) ON DELETE CASCADE,
+                date TEXT NOT NULL, value REAL NOT NULL, daily_return REAL,
+                divisor REAL, constituent_count INTEGER NOT NULL, metadata_json TEXT NOT NULL,
+                PRIMARY KEY(index_code, date)
+            );
+            INSERT INTO sector_index_definitions
+            (code, group_code, weighting, return_method, base_value, rebalance_frequency, shares_basis, currency)
+            VALUES ('sector_cap_price','10','capitalization','price',1000,'monthly','total_shares','IRR');
+            INSERT INTO sector_index_points
+            VALUES ('sector_cap_price','2026-01-01',1000,NULL,NULL,1,'{"base":true}');
+        """)
+        repository = IndexRepository(db)
+        repository.initialize()
+        loaded = repository.load_series("sector_cap_price", group_code="10")
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded.points[0].value, 1000)
+        self.assertEqual(db.execute(
+            "SELECT COUNT(*) FROM sector_index_definitions WHERE code='sector_cap_price'"
+        ).fetchone()[0], 0)
+        self.assertEqual(db.execute(
+            "SELECT COUNT(*) FROM sector_index_points WHERE index_code='sector:10:sector_cap_price'"
+        ).fetchone()[0], 1)
+        db.close()
+
+
 if __name__ == "__main__":
     unittest.main()
