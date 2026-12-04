@@ -147,5 +147,27 @@ class SectorIndexPhase2Tests(unittest.TestCase):
                                               metadata={"cash_per_share": 2, "verified": True}))
 
 
+
+    def test_daily_weight_history_includes_new_constituents_on_admission_date(self):
+        self.repo.add_membership(self.member(index_id="sector:10", code="A", start="2026-01-01", weight=None))
+        self.repo.add_membership(self.member(index_id="sector:10", code="B", start="2026-01-02", weight=None))
+        observations = [
+            DailyObservation("A", "2026-01-01", 100, 100),
+            DailyObservation("A", "2026-01-02", 110, 100),
+            DailyObservation("B", "2026-01-02", 100, 50),
+            DailyObservation("A", "2026-01-03", 110, 100),
+            DailyObservation("B", "2026-01-03", 105, 50),
+        ]
+        members = [Constituent("A", "10", "2026-01-01"),
+                   Constituent("B", "10", "2026-01-02")]
+        series = calculate_sector_indices("10", observations, members)
+        for item in series.values():
+            self.repo.record_series_weights(item)
+            key = f"sector:10:{item.definition.code}"
+            weights = self.repo.weights_on(key, "2026-01-02")
+            self.assertEqual(set(weights), {"A", "B"})
+            self.assertAlmostEqual(sum(weights.values()), 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
