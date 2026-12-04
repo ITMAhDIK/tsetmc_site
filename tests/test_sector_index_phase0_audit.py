@@ -73,7 +73,7 @@ class SectorIndexPhase0AuditTests(unittest.TestCase):
         self.assertEqual(report["market_counts"]["IFB"], 1)
         sources = {x["field"]: x for x in report["field_source_matrix"]}
         self.assertEqual(sources["daily close price"]["status"], "present")
-        self.assertEqual(sources["cash dividends"]["status"], "present")
+        self.assertEqual(sources["cash dividends"]["status"], "candidate_source_requires_action_type_validation")
         self.assertIn("corporate_actions", sources["cash dividends"]["available_tables_or_files"])
 
     def test_history_coverage_reports_ranges_and_duplicates(self):
