@@ -154,5 +154,53 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         self.assertEqual(group.actions[0].instrument_id, self.ids[0])
         self.assertEqual(group.actions[0].share_multiplier, 1.5)
 
+    def test_issued_shares_are_carried_forward_asof_each_price_date(self):
+        for index, ins_code in enumerate(self.ids):
+            path = self.dataset / f"SYM{index}_{ins_code}.xlsx"
+            make_workbook(
+                path, ins_code,
+                [("2026-01-01", 100 + index), ("2026-01-02", 110 + index), ("2026-01-05", 115 + index)],
+            )
+            from openpyxl import load_workbook
+            wb = load_workbook(path)
+            ws = wb["company_history"]
+            # Keep only the first dated issued-share snapshot; prices remain daily.
+            for row_number in range(ws.max_row, 2, -1):
+                ws.delete_rows(row_number)
+            wb.save(path)
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        self.assertEqual(len(group.observations), 6)
+        self.assertEqual(
+            {(row.instrument_id, row.date, row.shares) for row in group.observations},
+            {
+                (self.ids[0], "2026-01-01", 1000.0),
+                (self.ids[0], "2026-01-02", 1000.0),
+                (self.ids[0], "2026-01-05", 1000.0),
+                (self.ids[1], "2026-01-01", 1000.0),
+                (self.ids[1], "2026-01-02", 1000.0),
+                (self.ids[1], "2026-01-05", 1000.0),
+            },
+        )
+
+    def test_conflicting_share_snapshot_invalidates_asof_count_until_resolved(self):
+        path = self.dataset / f"SYM_{self.ids[0]}.xlsx"
+        make_workbook(
+            path, self.ids[0],
+            [("2026-01-01", 100), ("2026-01-02", 110), ("2026-01-05", 115)],
+        )
+        from openpyxl import load_workbook
+        wb = load_workbook(path)
+        wb["company_history"].append(["SYM", "2026-01-02", 1200])
+        wb.save(path)
+        payload = json.loads(self.reference.read_text(encoding="utf-8"))
+        payload["instruments"][self.ids[1]]["cSecVal"] = "20"
+        self.reference.write_text(json.dumps(payload), encoding="utf-8")
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        self.assertEqual(
+            [row.date for row in group.observations if row.instrument_id == self.ids[0]],
+            ["2026-01-01", "2026-01-05"],
+        )
+        self.assertTrue(any("conflicting issued-share counts" in warning for warning in group.warnings))
+
 if __name__ == "__main__":
     unittest.main()
