@@ -310,6 +310,44 @@ def fetch_index_company_payload(item: dict, timeout: float):
     }
 
 
+
+def fetch_market_index_memberships(timeout: float):
+    """Fetch current official membership and 30-day member observations for market benchmarks.
+
+    This is deliberately separate from industry classification: market indices do
+    not have a cSecVal sector code, but the same official GetIndexCompany feed
+    exposes their member snapshot and short-window member observations when available.
+    """
+    results = {}
+    specs = (
+        ("tedpix", MAIN_INDEX_CODE, "شاخص کل"),
+        ("equal_weight", EQUAL_WEIGHT_INDEX_CODE, "شاخص کل هم وزن"),
+    )
+    for key, index_code, name in specs:
+        item = {
+            "sector_code": key,
+            "sector_name_official": name,
+            "index_code": index_code,
+        }
+        try:
+            results[key] = {
+                "membership_status": "ok",
+                **fetch_index_company_payload(item, timeout),
+            }
+        except Exception as exc:
+            results[key] = {
+                **item,
+                "membership_status": "fetch_error",
+                "members": [],
+                "member_count": 0,
+                "member_history": [],
+                "member_history_count": 0,
+                "index_history": [],
+                "index_history_count": 0,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+    return results
+
 def fetch_market_index_history(key: str, code: str, timeout: float):
     series, url = fetch_index_b2_history(code, timeout)
     return {
@@ -436,8 +474,22 @@ def main():
                 if index % 10 == 0 or index == len(futures):
                     print(f"official index membership progress: {index}/{len(futures)}")
 
+    market_index_payloads = (
+        fetch_market_index_memberships(args.timeout)
+        if not args.classification_only else {}
+    )
+    market_index_members = {
+        key: payload.get("members", [])
+        for key, payload in market_index_payloads.items()
+    }
+    market_member_history_by_index = {
+        key: payload.get("member_history", [])
+        for key, payload in market_index_payloads.items()
+    }
+
     member_identity_records = {}
-    for group_code, member_rows in official_sector_members.items():
+    all_official_member_sets = {**official_sector_members, **market_index_members}
+    for group_code, member_rows in all_official_member_sets.items():
         for member in member_rows:
             instrument = member.get("instrument") if isinstance(member.get("instrument"), dict) else member
             code = text_value(instrument.get("insCode") or member.get("insCode"))
@@ -527,7 +579,23 @@ def main():
 
     market_histories = {}
     if not args.classification_only:
-        for key, code in (("tedpix", MAIN_INDEX_CODE), ("equal_weight", EQUAL_WEIGHT_INDEX_CODE)):
+        market_specs = (("tedpix", MAIN_INDEX_CODE), ("equal_weight", EQUAL_WEIGHT_INDEX_CODE))
+        for key, code in market_specs:
+            payload = market_index_payloads.get(key, {})
+            series = payload.get("index_history", [])
+            source = payload.get("index_history_source") or payload.get("payload_source")
+            if len(series) >= 2:
+                market_histories[key] = {
+                    "index_key": key,
+                    "index_code": code,
+                    "history_status": "ok",
+                    "observation_count": len(series),
+                    "first_date": series[0]["date"],
+                    "last_date": series[-1]["date"],
+                    "series": series,
+                    "source": source,
+                }
+                continue
             try:
                 market_histories[key] = fetch_market_index_history(key, code, args.timeout)
             except Exception as exc:
@@ -620,6 +688,18 @@ def main():
         "related_company_thirty_day_history": member_history_by_group,
         "official_industry_index_histories": histories,
         "official_market_index_histories": market_histories,
+        "official_market_index_members": market_index_members,
+        "related_market_index_thirty_day_history": market_member_history_by_index,
+        "official_market_index_membership_status": {
+            key: {
+                "status": payload.get("membership_status", "not_requested"),
+                "member_count": payload.get("member_count", 0),
+                "member_history_count": payload.get("member_history_count", 0),
+                "index_code": payload.get("index_code", ""),
+                "error": payload.get("error"),
+            }
+            for key, payload in market_index_payloads.items()
+        },
     }
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
