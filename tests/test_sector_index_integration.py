@@ -124,6 +124,33 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(DataAdapterError, "total-return source contract is incomplete"):
             calculate_loaded_indices(inputs)
 
+    def test_separate_verified_dividend_table_is_supported_without_double_counting(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("""CREATE TABLE dividends (
+            ins_code TEXT, ex_date TEXT, cash_per_share REAL, verification_status TEXT
+        )""")
+        conn.execute("INSERT INTO dividends VALUES ('A','2026-01-03',5,'verified')")
+        conn.commit()
+        conn.close()
+        audit = audit_database(str(self.db_path), str(self.reference_path))
+        self.assertTrue(audit["phase1_input_contract"]["total_return_structurally_loadable"])
+        self.assertEqual(audit["phase1_input_contract"]["cash_dividend_source"]["table"], "dividends")
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+        self.assertTrue(inputs.total_return_ready)
+        cash_events = [a for a in inputs.actions if a.action_type.value == "cash_dividend"]
+        self.assertEqual(len(cash_events), 1)
+        self.assertEqual(cash_events[0].source, "dividends")
+
+    def test_unmapped_corporate_action_blocks_four_series(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE corporate_actions SET action_type='unknown_event'")
+        conn.commit()
+        conn.close()
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        self.assertEqual(inputs.unmapped_action_count, 1)
+        with self.assertRaisesRegex(DataAdapterError, "unmapped"):
+            calculate_loaded_indices(inputs)
+
     def test_group_member_without_price_history_is_not_silently_omitted(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("INSERT INTO equity_universe VALUES ('C','TSE','10','Group 10')")
