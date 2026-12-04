@@ -25,8 +25,10 @@ shareholder valuation prices are not silently relabeled as certified exchange
 closes, and its dated share observations are not treated as a complete
 historical issued-share ledger.
 
-Phase 4 remains an isolated, read-only validation harness. It does not change
-the production index calculation algorithm or public data contracts.
+Phase 4 remains an isolated, read-only validation harness with a narrow
+engine-contract extension for explicit suspension provenance. It does not
+publish new indices, modify production databases, or expose unverified
+benchmark results through public data contracts.
 
 ## Independent calculation
 
