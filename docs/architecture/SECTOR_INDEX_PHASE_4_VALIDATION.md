@@ -136,17 +136,19 @@ The Phase 4 fetcher now uses the TSETMC CDN routes:
 - `Index/GetIndexB2History/{index_code}` for the available published
   index-level history.
 
-The fetcher also requests the official current member snapshot and
-`relatedCompanyThirtyDayHistory` for the official TEDPIX and equal-weight market
-indices. The independent runner reports two separate TEDPIX weighting hypotheses
-against the same official series: issued-share market-cap weighting and
-free-float-adjusted market-cap weighting. Neither is labeled as the official
-method until a verified official methodology manifest identifies the correct
-share basis. The official equal-weight index is compared with equal constituent
-weights. These comparisons are reported separately in
-`market_benchmark_comparison.csv` and in
-`benchmark_metrics.json.market_index_comparisons`. Missing inputs are reported as unavailable rather than replaced with another
-weighting basis.
+The fetcher requests official membership and 30-day member observations
+for four market benchmarks: TEDPIX, equal-weight total return, weighted price,
+and equal-weight price. TEDPIX and the official equal-weight index are treated
+as total-return benchmarks; they are not compared with price-only returns while
+a complete dividend ledger and reinvestment convention are unavailable.
+Price-return diagnostics are compared only with the official price-index
+series. For the weighted price index, issued-share and free-float candidates
+are reported separately; neither is certified as the official share basis
+until a verified methodology manifest is supplied. The equal-weight price
+index is compared with equal constituent weights. Results are reported in
+`market_benchmark_comparison.csv` and
+`benchmark_metrics.json.market_index_comparisons`. Missing inputs are
+reported as unavailable rather than replaced with another weighting basis.
 
 The dedicated Phase 4 acceptance suite also re-runs the core market-behavior
 regressions: equal returns, small/large constituent impact, capital changes,
@@ -205,7 +207,10 @@ must identify index type, base date/value, dividend treatment, constituent
 universe and effective dates, share-count/free-float basis, divisor and
 corporate-action adjustments, and suspension/resumption policy. A numerical
 comparison is only a certification candidate after these fields and the
-calculation window are aligned.
+calculation window are aligned. In particular, do not compare a price-return
+series to TEDPIX or an equal-weight total-return benchmark: use the corresponding
+official price-index series for price-only validation, and require a verified
+dividend ledger plus reinvestment convention for total-return validation.
 
 ## Status and blockers
 
@@ -217,7 +222,7 @@ calculation window are aligned.
 | Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, issued-share/free-float basis or divisor treatment |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
-| Official market and equal-weight benchmark | current membership and 30-day member-price diagnostics are compared when available; the strict methodology manifest gate remains unverified |
+| Official market benchmarks | price-return candidates are compared only with official price indices; TEDPIX/equal-weight total-return comparisons remain blocked by the dividend ledger and methodology gate |
 | Official industry benchmarks | 30-day equal/cap-weight diagnostics are calculated where inputs permit; methodology alignment remains blocked |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
 | Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
