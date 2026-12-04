@@ -138,13 +138,15 @@ The Phase 4 fetcher now uses the TSETMC CDN routes:
 
 The fetcher also requests the official current member snapshot and
 `relatedCompanyThirtyDayHistory` for the official TEDPIX and equal-weight market
-indices. The independent runner compares TEDPIX only with free-float-adjusted
-market-cap weights and compares the official equal-weight index only with equal
-constituent weights. These comparisons are reported separately in
+indices. The independent runner reports two separate TEDPIX weighting hypotheses
+against the same official series: issued-share market-cap weighting and
+free-float-adjusted market-cap weighting. Neither is labeled as the official
+method until a verified official methodology manifest identifies the correct
+share basis. The official equal-weight index is compared with equal constituent
+weights. These comparisons are reported separately in
 `market_benchmark_comparison.csv` and in
-`benchmark_metrics.json.market_index_comparisons`. Missing free-float inputs
-are reported as unavailable; issued-share market value is never substituted for
-TEDPIX free-float weighting.
+`benchmark_metrics.json.market_index_comparisons`. Missing inputs are reported as unavailable rather than replaced with another
+weighting basis.
 
 The dedicated Phase 4 acceptance suite also re-runs the core market-behavior
 regressions: equal returns, small/large constituent impact, capital changes,
@@ -172,7 +174,7 @@ The report status is intentionally descriptive:
 
 None of these statuses is a benchmark certification. The implementation gate
 remains `blocked_pending_methodology_alignment` until the exchange's historical
-membership, official free-float/weighting rules, divisor adjustments,
+membership, official issued-share/free-float weighting rules, divisor adjustments,
 corporate-action treatment and trading-state/suspension policy are aligned.
 A current-member snapshot held fixed over 30 days cannot be projected across
 the full historical index series.
@@ -212,7 +214,7 @@ calculation window are aligned.
 | Independent mathematical reference tests | passed, including synchronous-session/no-forward-fill regressions in the current branch validation workflow |
 | Phase 1–3 regression | passed; complete Phase 1–3 suite in CI run 47186809195 |
 | Official TSETMC selected-source inventory / data quality | 249 instrument workbooks audited; 197 eligible identities matched; still not the exchange-wide universe |
-| Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, free-float weights or divisor treatment |
+| Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, issued-share/free-float basis or divisor treatment |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
 | Official market and equal-weight benchmark | current membership and 30-day member-price diagnostics are compared when available; the strict methodology manifest gate remains unverified |
