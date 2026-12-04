@@ -220,5 +220,37 @@ class CheckpointedBackfillTests(unittest.TestCase):
         rebuilt = self.run_job(rows, rebuild_from_date="2026-01-01")
         self.assertEqual(len(rebuilt["sector_cap_price"].points), 1)
 
+    def test_clean_rebuild_is_deterministic_independent_of_input_order(self):
+        rows = self.observations([
+            ("2026-01-01", 100, 100),
+            ("2026-01-02", 110, 90),
+            ("2026-01-05", 115, 95),
+        ])
+        first = self.run_job(rows)
+        other_db = sqlite3.connect(":memory:")
+        try:
+            other_index = IndexRepository(other_db)
+            other_index.initialize()
+            other_constituents = ConstituentRepository(other_db)
+            other_constituents.initialize()
+            other_checkpoints = BackfillCheckpointRepository(other_db)
+            other_checkpoints.initialize()
+            second = run_historical_backfill(
+                ["10"],
+                lambda group: tuple(reversed(rows)),
+                lambda group: self.members,
+                lambda group: (),
+                other_index,
+                constituent_repository=other_constituents,
+                checkpoint_repository=other_checkpoints,
+                historical_membership_ready=True,
+                total_return_ready=True,
+            )["10"]
+            for code in first:
+                self.assertEqual(first[code].definition, second[code].definition)
+                self.assertEqual(first[code].points, second[code].points)
+        finally:
+            other_db.close()
+
 if __name__ == "__main__":
     unittest.main()
