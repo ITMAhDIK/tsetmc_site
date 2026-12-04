@@ -16,6 +16,10 @@ from sector_index_service.validation.independent import (
     compare_index_series,
     reconstruct_dated_share_history,
 )
+from sector_index_service.validation.methodology import (
+    METHODOLOGY_FIELDS,
+    assess_methodology_alignment,
+)
 
 
 def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
@@ -37,6 +41,28 @@ def _positive_number(value):
     except (TypeError, ValueError):
         return None
     return numeric if numeric > 0 else None
+
+
+def _diagnostic_methodology(
+    diagnostic: dict, *, index_type: str, weighting_method: str
+) -> dict:
+    """Describe the exact diagnostic methodology; never imply official parity."""
+    return {
+        "index_type": index_type,
+        "base_date": diagnostic["first_date"],
+        "base_value": diagnostic["base_value"],
+        "return_basis": "price_return",
+        "dividend_policy": "excluded_from_price_return_diagnostic",
+        "member_universe": "fixed_current_official_membership_snapshot",
+        "shares_basis": diagnostic["weighting_basis"],
+        "weighting_method": weighting_method,
+        "adjustment_method": "daily_chain_linked_member_returns_without_official_divisor_replication",
+        "corporate_action_policy": "not_applied_unverified",
+        "suspension_policy": "synchronous_observed_closes_only_no_forward_fill",
+        "price_basis": "TSETMC_relatedCompanyThirtyDayHistory_pClosing",
+        "trading_calendar": "common_observed_member_dates_only",
+        "source_reference": "internal://sector-index-validation/independent-method-v1",
+    }
 
 
 def _compare_official_industry_members(industry_data: dict) -> list[dict]:
@@ -103,6 +129,12 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
                 "equal_weight_max_cumulative_divergence": equal_metrics["maximum_absolute_cumulative_return_divergence"],
                 "equal_weight_first_common_date": equal_metrics["first_common_date"],
                 "equal_weight_last_common_date": equal_metrics["last_common_date"],
+                "equal_methodology_alignment": assess_methodology_alignment(
+                    _diagnostic_methodology(
+                        equal_result, index_type="industry_price", weighting_method="equal_weight"
+                    ),
+                    industry_data.get("official_methodologies", {}).get(f"industry:{group_code}", {}),
+                ),
             })
         except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
             row["equal_weight_status"] = "insufficient_data"
@@ -165,6 +197,12 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
                     "cap_weight_max_cumulative_divergence": cap_metrics["maximum_absolute_cumulative_return_divergence"],
                     "cap_weight_first_common_date": cap_metrics["first_common_date"],
                     "cap_weight_last_common_date": cap_metrics["last_common_date"],
+                    "cap_methodology_alignment": assess_methodology_alignment(
+                        _diagnostic_methodology(
+                            cap_result, index_type="industry_price", weighting_method="market_cap"
+                        ),
+                        industry_data.get("official_methodologies", {}).get(f"industry:{group_code}", {}),
+                    ),
                 })
         except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
             row["cap_weight_status"] = "insufficient_data"
@@ -276,6 +314,14 @@ def _compare_official_market_indices(industry_data: dict) -> list[dict]:
                 "maximum_absolute_cumulative_return_divergence": metrics["maximum_absolute_cumulative_return_divergence"],
                 "first_common_date": metrics["first_common_date"],
                 "last_common_date": metrics["last_common_date"],
+                "methodology_alignment": assess_methodology_alignment(
+                    _diagnostic_methodology(
+                        diagnostic,
+                        index_type="market_price",
+                        weighting_method="free_float_market_cap" if key == "tedpix" else "equal_weight",
+                    ),
+                    industry_data.get("official_methodologies", {}).get(key, {}),
+                ),
                 "reason": (
                     "Diagnostic only: current membership snapshot and 30-day member history do not establish "
                     "historical membership, historical free-float weights, divisor or corporate-action alignment"
@@ -586,7 +632,36 @@ def build_reports(
             {"source": "TSETMC CDN Instrument Info API", "endpoint": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{ins_code}", "use": "Cross-check current issued-share count and collect the current free-float percentage as a separate field."},
         ],
         "methodology_gate": "not_passed",
-        "required_alignment": ["effective-dated historical membership", "historical issued-share series", "official divisor adjustments", "corporate actions", "price adjustment basis", "trading calendar", "suspension treatment"],
+        "methodology_alignment": {
+            "required_fields": list(METHODOLOGY_FIELDS),
+            "official_methodology_manifest_count": len(industry_data.get("official_methodologies", {})),
+            "comparison_status_counts": {
+                status: sum(
+                    item.get("methodology_alignment", {}).get("status") == status
+                    for item in market_benchmark_comparisons
+                )
+                + sum(
+                    item.get(f"{weight}_methodology_alignment", {}).get("status") == status
+                    for item in benchmark_comparisons
+                    for weight in ("equal", "cap")
+                )
+                for status in ("aligned", "mismatch", "unverified")
+            },
+            "status": (
+                "aligned"
+                if all(
+                    item.get("methodology_alignment", {}).get("status") == "aligned"
+                    for item in market_benchmark_comparisons
+                ) and all(
+                    item.get(f"{weight}_methodology_alignment", {}).get("status") == "aligned"
+                    for item in benchmark_comparisons
+                    for weight in ("equal", "cap")
+                    if item.get(f"{weight}_methodology_alignment") is not None
+                )
+                else "blocked"
+            ),
+        },
+        "required_alignment": list(METHODOLOGY_FIELDS),
     }
 
     output_dir.mkdir(parents=True, exist_ok=True)
