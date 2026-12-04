@@ -328,6 +328,8 @@ def write_reports(report, output_dir):
         "## Market coverage", "",
     ]
     lines.extend("| %s | %s |" % (k, v) for k, v in report["market_counts"].items())
+    lines.extend(["", "## Instrument status", ""])
+    lines.extend("| %s | %s |" % (k, v) for k, v in report.get("instrument_status_counts", {}).items())
     lines.extend(["", "## Field source matrix", "", "| Field | Available source(s) | Status |",
         "|---|---|---|"])
     lines.extend("| %s | %s | %s |" % (x["field"], ", ".join(x["available_tables_or_files"]) or "—", x["status"])
