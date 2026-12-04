@@ -283,7 +283,9 @@ def rankings(
         latest = latest_map.get(definition["index_id"])
         if not latest or latest["quality_status"] != "valid":
             continue
-        completeness = quality_map.get(definition["index_id"], {}).get("coverage_ratio")
+        quality = quality_map.get(definition["index_id"], {})
+        completeness = quality.get("coverage_ratio")
+        validation_status = quality.get("quality_status") or "coverage_unknown"
         if minimum_completeness is not None:
             if completeness is None or float(completeness) * 100 < minimum_completeness:
                 continue
@@ -296,7 +298,8 @@ def rankings(
             "index_type": index_type, "period": period, "period_return": value,
             "relative_strength": None, "volatility": None,
             "constituent_count": latest["constituent_count"], "data_completeness": completeness,
-            "validation_status": latest["quality_status"], "trading_date": latest["date"],
+            "calculation_status": latest["quality_status"],
+            "validation_status": validation_status, "trading_date": latest["date"],
         })
     candidates.sort(key=lambda x: (x["period_return"] if sort_order == "asc" else -x["period_return"],
                                    x["sector_code"]))
@@ -336,10 +339,14 @@ def list_indices(
     rows = []
     for definition in definitions:
         latest = latest_map.get(definition["index_id"])
+        quality = quality_map.get(definition["index_id"], {})
+        validation_status = quality.get("quality_status") or (
+            "coverage_unknown" if latest is not None else "not_calculated"
+        )
         if status == "not_calculated":
             if latest is not None:
                 continue
-        elif status and (not latest or latest["quality_status"] != status):
+        elif status and validation_status != status:
             continue
         rows.append({
             "sector_code": definition["group_code"], "sector_name": None,
@@ -348,10 +355,11 @@ def list_indices(
             "daily_return": latest["daily_return"] if latest else None,
             "performance": performance_summary(performance_map.get(definition["index_id"], []), latest),
             "constituent_count": latest["constituent_count"] if latest else None,
-            "validation_status": latest["quality_status"] if latest else "not_calculated",
+            "calculation_status": latest["quality_status"] if latest else "not_calculated",
+            "validation_status": validation_status,
             "trading_date": latest["date"] if latest else None,
-            "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
-            "last_calculated_at": quality_map.get(definition["index_id"], {}).get("calculated_at"),
+            "data_completeness": quality.get("coverage_ratio"),
+            "last_calculated_at": quality.get("calculated_at"),
             "base_date": definition["base_date"], "base_value": definition["base_value"],
             "methodology_version": definition["methodology_version"],
         })
@@ -444,7 +452,7 @@ def sector_constituents(
     return {"data": rows, "meta": {
         "sector_code": sector_code, "as_of": day.isoformat(), "limit": limit,
         "offset": offset, "has_more": has_more,
-        "instrument_descriptive_fields": "not stored in Sector Index database",
+        "instrument_descriptive_fields": "persisted_instrument_metadata",
     }}
 
 
@@ -468,7 +476,11 @@ def sector_detail(sector_code: str, _principal=Depends(current_user)):
             "daily_return": latest["daily_return"] if latest else None,
             "performance": performance_summary(performance_map.get(definition["index_id"], []), latest),
             "constituent_count": latest["constituent_count"] if latest else None,
-            "validation_status": latest["quality_status"] if latest else "not_calculated",
+            "calculation_status": latest["quality_status"] if latest else "not_calculated",
+            "validation_status": (
+                quality_map.get(definition["index_id"], {}).get("quality_status")
+                or ("coverage_unknown" if latest else "not_calculated")
+            ),
             "methodology_version": definition["methodology_version"],
             "base_date": definition["base_date"], "base_value": definition["base_value"],
             "data_completeness": quality_map.get(definition["index_id"], {}).get("coverage_ratio"),
