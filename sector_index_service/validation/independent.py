@@ -374,13 +374,13 @@ def reconstruct_dated_share_history(
 
         if events:
             for previous, following in zip(events, events[1:]):
-                if abs(previous[2] - following[1]) > max(0.01, abs(previous[2]) * 1e-8):
+                if abs(previous[2] - following[1]) > max(Decimal("0.01"), abs(previous[2]) * Decimal("1e-8")):
                     rejected[code] = "share_change_event_chain_discontinuity"
                     break
             if code in rejected:
                 continue
             latest_new = events[-1][2]
-            if abs(latest_new - current) > max(0.01, abs(current) * 1e-8):
+            if abs(latest_new - current) > max(Decimal("0.01"), abs(current) * Decimal("1e-8")):
                 rejected[code] = "latest_share_change_does_not_reconcile_to_current_identity"
                 continue
 
