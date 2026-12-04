@@ -264,8 +264,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn = sqlite3.connect(self.db_path)
         repository = ConstituentRepository(conn)
         repository.initialize()
-        repository.append_event(IndexEvent("A", "suspension", "2026-01-02", "sector:10:sector_cap_price"))
-        repository.append_event(IndexEvent("A", "resumption", "2026-01-03", "sector:10:sector_cap_price"))
+        repository.append_event(IndexEvent("A", "suspension", "2026-01-02", "sector:10:sector_cap_price", source_reference="HALT-20260102"))
+        repository.append_event(IndexEvent("A", "resumption", "2026-01-03", "sector:10:sector_cap_price", source_reference="RESUME-20260103"))
         conn.close()
 
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
