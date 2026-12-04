@@ -65,9 +65,14 @@ def run_daily_calculation(
     history from the common base date. When a constituent repository is supplied,
     all four series and all their weight snapshots are replaced atomically.
     """
+    observation_rows = tuple(observations)
+    if not observation_rows:
+        raise ValueError("daily calculation requires complete non-empty history from the common base date")
     result = calculate_sector_indices(
-        group_code, tuple(observations), tuple(constituents), tuple(actions)
+        group_code, observation_rows, tuple(constituents), tuple(actions)
     )
+    if any(not series.points for series in result.values()):
+        raise ValueError("refusing to replace stored indices with empty calculation output")
     if constituent_repository is not None:
         _persist_complete_bundle(result, repository, constituent_repository)
     else:
