@@ -21,13 +21,13 @@
 
 ## Latest test evidence
 
-[Phase 0/1/2 integration workflow — run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616)
+[Phase 0/1/2 integration workflow — run 47423249395](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423249395)
 
 - Phase 0 audit tests: **5 passed**
 - Phase 1 engine/repository tests: **17 passed**
-- Phase 0 → Phase 2 end-to-end integration tests: **18 passed**
+- Phase 0 → Phase 2 end-to-end integration tests: **20 passed**
 - Phase 2 membership/event tests: **13 passed**
-- Total in this workflow: **53 tests passed, 0 failed**
+- Total in this workflow: **55 tests passed, 0 failed**
 - Compile step passed.
 
 The separate Phase 0 workflow also revalidated all 48 selected workbook files successfully: [run 47415885248](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47415885248).
