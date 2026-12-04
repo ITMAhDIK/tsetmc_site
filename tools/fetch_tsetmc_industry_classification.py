@@ -26,8 +26,10 @@ HEADERS = {
     "Accept": "application/json",
     "Referer": "https://www.tsetmc.com/",
 }
-MAIN_INDEX_CODE = "32097828799138957"
-EQUAL_WEIGHT_INDEX_CODE = "67130298613737946"
+MAIN_INDEX_CODE = "32097828799138957"  # TEDPIX: price + cash-return index
+EQUAL_WEIGHT_INDEX_CODE = "67130298613737946"  # Equal-weight total-return index
+PRICE_WEIGHTED_INDEX_CODE = "5798407779416661"  # Price-only market-cap index
+PRICE_EQUAL_WEIGHT_INDEX_CODE = "8384385859414435"  # Price-only equal-weight index
 
 
 def text_value(value) -> str:
@@ -320,8 +322,10 @@ def fetch_market_index_memberships(timeout: float):
     """
     results = {}
     specs = (
-        ("tedpix", MAIN_INDEX_CODE, "شاخص کل"),
-        ("equal_weight", EQUAL_WEIGHT_INDEX_CODE, "شاخص کل هم وزن"),
+        ("tedpix", MAIN_INDEX_CODE, "شاخص کل (قیمت و بازده نقدی)"),
+        ("equal_weight", EQUAL_WEIGHT_INDEX_CODE, "شاخص کل هم وزن (بازده کل)"),
+        ("price_weighted", PRICE_WEIGHTED_INDEX_CODE, "شاخص قیمت (وزنی-ارزشی)"),
+        ("price_equal_weight", PRICE_EQUAL_WEIGHT_INDEX_CODE, "شاخص قیمت (هم وزن)"),
     )
     for key, index_code, name in specs:
         item = {
@@ -579,7 +583,12 @@ def main():
 
     market_histories = {}
     if not args.classification_only:
-        market_specs = (("tedpix", MAIN_INDEX_CODE), ("equal_weight", EQUAL_WEIGHT_INDEX_CODE))
+        market_specs = (
+            ("tedpix", MAIN_INDEX_CODE),
+            ("equal_weight", EQUAL_WEIGHT_INDEX_CODE),
+            ("price_weighted", PRICE_WEIGHTED_INDEX_CODE),
+            ("price_equal_weight", PRICE_EQUAL_WEIGHT_INDEX_CODE),
+        )
         for key, code in market_specs:
             payload = market_index_payloads.get(key, {})
             series = payload.get("index_history", [])
