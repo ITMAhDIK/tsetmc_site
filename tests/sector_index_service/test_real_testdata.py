@@ -449,18 +449,6 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
             for code in member_codes
         ]
         for variant in variants:
-            membership = SectorIndexConstituent(
-                index_id=f"{group_code}:{variant}",
-                sector_code=group_code,
-                ins_code=code,
-                valid_from=common_dates[0],
-                membership_source=(
-                    f"https://cdn.tsetmc.com/api/ClosingPrice/GetIndexCompany/"
-                    f"{next((item.get('index_code') for item in industry_data.get('official_index_catalogue', []) if item.get('sector_code') == group_code), '')}"
-                    "#current-membership-snapshot"
-                ),
-                membership_confidence=MembershipConfidence.INFERRED,
-            )
             for code in member_codes:
                 membership = SectorIndexConstituent(
                     index_id=f"{group_code}:{variant}",
