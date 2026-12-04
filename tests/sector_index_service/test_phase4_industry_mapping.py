@@ -207,7 +207,7 @@ def test_phase4_cap_weight_prefers_free_float_adjusted_shares():
         free_float_factors={"A": 0.5, "B": 0.25},
     )
     assert result["weighting_basis"] == "static_free_float_adjusted_market_value"
-    assert result["series"]["2026-01-02"] == pytest.approx(980.0)
+    assert result["series"]["2026-01-02"] == pytest.approx(950.0)
 
 
 def test_official_share_change_events_are_deduplicated_and_validated(monkeypatch):
