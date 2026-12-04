@@ -49,12 +49,19 @@ def _diagnostic_methodology(
     """Describe the exact diagnostic methodology; never imply official parity."""
     return {
         "index_type": index_type,
-        "base_date": diagnostic["first_date"],
-        "base_value": diagnostic["base_value"],
+        # The short-window diagnostic is rebased to its first common date;
+        # that is not proof of the official index's historical base date/value.
+        "base_date": None,
+        "base_value": None,
+        "comparison_window_start": diagnostic["first_date"],
+        "comparison_base_value": diagnostic["base_value"],
         "return_basis": "price_return",
         "dividend_policy": "excluded_from_price_return_diagnostic",
         "member_universe": "fixed_current_official_membership_snapshot",
-        "shares_basis": diagnostic["weighting_basis"],
+        "shares_basis": (
+            "not_applicable" if weighting_method == "equal_weight"
+            else diagnostic["weighting_basis"]
+        ),
         "weighting_method": weighting_method,
         "adjustment_method": "daily_chain_linked_member_returns_without_official_divisor_replication",
         "corporate_action_policy": "not_applied_unverified",
@@ -679,6 +686,7 @@ def build_reports(
         "equal_weight_max_cumulative_divergence", "cap_weight_status", "cap_weighting_basis",
         "cap_weight_matching_sessions", "cap_weight_daily_return_correlation",
         "cap_weight_daily_return_mae", "cap_weight_max_cumulative_divergence",
+        "equal_methodology_alignment_status", "cap_methodology_alignment_status",
         "comparison_status", "reason",
     ]
     write_csv(output_dir / "benchmark_comparison.csv", benchmark_comparisons, benchmark_fields)
@@ -688,7 +696,7 @@ def build_reports(
         "comparison_status", "weighting_status", "weighting_basis", "matching_sessions",
         "daily_return_correlation", "daily_return_mae", "daily_return_rmse",
         "maximum_absolute_cumulative_return_divergence", "first_common_date",
-        "last_common_date", "reason",
+        "last_common_date", "methodology_alignment_status", "reason",
     ]
     write_csv(
         output_dir / "market_benchmark_comparison.csv",
@@ -718,7 +726,7 @@ def build_reports(
         f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} industry equal-weight, {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} industry cap-weight and {benchmark['comparison_counts']['market_indices_with_diagnostic_comparison']} market-index diagnostics computed)",
         "- Price-series status: **incomplete** for all groups (the repository is a test sample, not the full exchange universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
-        "- Suspension-state status: **incomplete** (PriceObservation has no explicit trading_state/suspension field)",
+        "- Suspension-state status: **synthetic engine policy tested; historical source coverage incomplete** (verified suspension provenance is required for carry-forward observations)",
         "",
         "## Phase 0 complete repository audit", "",
         f"- Instrument workbooks scanned: {audit['inventory']['instrument_workbook_count']}",
