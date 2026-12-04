@@ -16,7 +16,8 @@
 8. Uses effective-dated Phase 2 membership in preference to the current group snapshot, and verifies a group exit changes the active basket and reported weights on the correct date.
 9. Loads Phase 2 corporate events into the Phase 1 calculation engine and verifies capital-action and cash-dividend effects in the appropriate return series.
 10. Applies suspension/resumption events and verifies that the fail-closed stale-price policy blocks calculation during a halt.
-11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.\n12. Stores identical series codes for different groups under distinct canonical keys and migrates legacy group-agnostic keys without losing points.
+11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.
+12. Stores identical series codes for different groups under distinct canonical keys and migrates legacy group-agnostic keys without losing points.
 
 The Phase 0 audit report now also exposes structural readiness for Phase 2 membership history, event log, and daily weight tables; incomplete Phase 2 table schemas are rejected before calculations.
 
@@ -33,7 +34,8 @@ The Phase 0 audit report now also exposes structural readiness for Phase 2 membe
 - Separate verified `dividends` and `cash_dividends` tables are supported; matching rows are deduplicated by instrument/date, while unmatched corporate-action dividends are retained if the separate source is partial. A Phase 2 event alone no longer upgrades an incomplete dividend source to ready.
 - Daily calculation previously recalculated a short input window from 1000. It now requires complete non-empty history from the common base date. The new loaded-input pipeline atomically replaces all four series and all daily weight snapshots in one transaction.
 - Backfill replacement is atomic: a failed insert rolls back the deletion of the previous series.
-- SQLite read connections changed from immutable mode to ordinary read-only mode to avoid ignoring committed WAL contents.\n- Group-agnostic index storage keys could overwrite one group's series with another's. The repository now uses `sector:{group_code}:{series_code}` keys and transactionally migrates legacy keys.
+- SQLite read connections changed from immutable mode to ordinary read-only mode to avoid ignoring committed WAL contents.
+- Group-agnostic index storage keys could overwrite one group's series with another's. The repository now uses `sector:{group_code}:{series_code}` keys and transactionally migrates legacy keys.
 
 ## Test coverage
 
