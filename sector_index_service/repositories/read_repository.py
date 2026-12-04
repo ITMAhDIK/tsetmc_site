@@ -43,6 +43,10 @@ class SectorIndexReadRepository:
                 "index_definitions",
                 "index_daily_values",
                 "sector_index_constituents",
+                "instrument_metadata",
+                "constituent_weight_history",
+                "index_data_quality",
+                "index_publication_state",
             }
             if required - tables:
                 raise RuntimeError("required sector-index tables are unavailable")
@@ -61,8 +65,10 @@ class SectorIndexReadRepository:
             args.append(variant)
         if quality_status:
             clauses.append(
-                "EXISTS (SELECT 1 FROM index_daily_values q "
-                "WHERE q.index_id=d.index_id AND q.quality_status=?)"
+                "EXISTS (SELECT 1 FROM index_data_quality q "
+                "WHERE q.index_id=d.index_id AND q.date=(SELECT MAX(q2.date) "
+                "FROM index_data_quality q2 WHERE q2.index_id=d.index_id) "
+                "AND q.quality_status=?)"
             )
             args.append(quality_status)
         args.extend([limit, offset])
@@ -89,8 +95,8 @@ class SectorIndexReadRepository:
             clauses.append("NOT EXISTS (SELECT 1 FROM index_daily_values q WHERE q.index_id=d.index_id)")
         elif quality_status:
             clauses.append(
-                "EXISTS (SELECT 1 FROM index_daily_values q WHERE q.index_id=d.index_id "
-                "AND q.date=(SELECT MAX(q2.date) FROM index_daily_values q2 "
+                "EXISTS (SELECT 1 FROM index_data_quality q WHERE q.index_id=d.index_id "
+                "AND q.date=(SELECT MAX(q2.date) FROM index_data_quality q2 "
                 "WHERE q2.index_id=d.index_id) AND q.quality_status=?)"
             )
             args.append(quality_status)
