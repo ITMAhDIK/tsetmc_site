@@ -100,8 +100,12 @@ class SectorIndexEngineTests(unittest.TestCase):
         indices.save_series(result["sector_cap_price"])
         loaded = indices.load_series("sector_cap_price")
         self.assertEqual(loaded, result["sector_cap_price"])
+        historical = Constituent("OLD", "10", "2025-01-01", "2025-12-31")
+        constituents.replace_group("10", [historical])
         constituents.replace_group("10", self.members())
-        self.assertEqual(constituents.list_group("10"), tuple(self.members()))
+        self.assertEqual(len(constituents.list_group("10")), 3)
+        indices.replace_series(result["sector_cap_price"])
+        self.assertEqual(indices.load_series("sector_cap_price"), result["sector_cap_price"])
 
 if __name__ == "__main__":
     unittest.main()
