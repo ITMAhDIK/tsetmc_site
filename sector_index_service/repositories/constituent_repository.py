@@ -114,6 +114,14 @@ class ConstituentRepository:
                 VALUES (?, ?, 'membership_added', ?, ?, ?)
             """, (item.index_id, item.ins_code, item.valid_from, source_reference,
                   json.dumps({"group_code": item.group_code}, sort_keys=True)))
+            if item.valid_to is not None:
+                removed_date = (date.fromisoformat(item.valid_to) + timedelta(days=1)).isoformat()
+                self.connection.execute("""
+                    INSERT INTO sector_index_events
+                    (index_id, ins_code, event_type, effective_date, source_reference, metadata_json)
+                    VALUES (?, ?, 'membership_removed', ?, ?, ?)
+                """, (item.index_id, item.ins_code, removed_date, source_reference,
+                      json.dumps({"group_code": item.group_code}, sort_keys=True)))
 
     def close_membership(self, index_id: str, ins_code: str, valid_to: str,
                          source_reference: str | None = None) -> None:
