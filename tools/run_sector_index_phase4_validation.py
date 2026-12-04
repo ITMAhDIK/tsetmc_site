@@ -186,6 +186,107 @@ def _compare_official_industry_members(industry_data: dict) -> list[dict]:
     return comparisons
 
 
+
+def _compare_official_market_indices(industry_data: dict) -> list[dict]:
+    """Compare official market indices with independent member-level diagnostics.
+
+    TEDPIX is compared only with free-float-adjusted market-cap weights. The
+    official equal-weight index is compared only with equal constituent weights.
+    Current membership and the 30-day member feed remain diagnostic snapshots,
+    never a substitute for effective-dated historical membership.
+    """
+    members_by_index = industry_data.get("official_market_index_members", {})
+    history_by_index = industry_data.get("related_market_index_thirty_day_history", {})
+    official_histories = industry_data.get("official_market_index_histories", {})
+    details = industry_data.get("official_member_instrument_details", {})
+    specs = (
+        ("tedpix", "TSETMC main market index", "free_float_market_cap"),
+        ("equal_weight", "TSETMC equal-weight market index", "equal_weight"),
+    )
+    comparisons = []
+    for key, name, weighting in specs:
+        member_rows = members_by_index.get(key, [])
+        codes = sorted({
+            str(_member_instrument(item).get("insCode") or item.get("insCode") or "").strip()
+            for item in member_rows
+            if str(_member_instrument(item).get("insCode") or item.get("insCode") or "").strip()
+        })
+        member_history = history_by_index.get(key, [])
+        official = official_histories.get(key, {})
+        official_series = {
+            row["date"]: row["close"]
+            for row in official.get("series", [])
+            if row.get("date") and row.get("close") is not None
+        }
+        row = {
+            "index_key": key,
+            "index_name": name,
+            "official_index_code": official.get("index_code", ""),
+            "weighting_method": weighting,
+            "official_index_members": len(codes),
+            "member_history_rows": len(member_history),
+            "official_index_history_rows": len(official_series),
+            "comparison_status": "insufficient_data",
+            "weighting_status": "not_checked",
+            "matching_sessions": 0,
+            "daily_return_correlation": None,
+            "daily_return_mae": None,
+            "daily_return_rmse": None,
+            "maximum_absolute_cumulative_return_divergence": None,
+            "first_common_date": None,
+            "last_common_date": None,
+            "reason": "",
+        }
+        if not codes or not member_history or len(official_series) < 2:
+            row["reason"] = "Official market membership, member history or published index history is insufficient"
+            comparisons.append(row)
+            continue
+        try:
+            if key == "equal_weight":
+                diagnostic = calculate_member_price_index(
+                    member_history, codes, weights={code: 1.0 for code in codes}
+                )
+            else:
+                shares = {}
+                free_float = {}
+                for code in codes:
+                    detail = details.get(code, {})
+                    share_count = _positive_number(detail.get("shares_outstanding"))
+                    free_float_pct = _positive_number(detail.get("free_float_pct"))
+                    if share_count is None or free_float_pct is None or free_float_pct > 100:
+                        raise ValidationInputError(
+                            f"TEDPIX free-float market value unavailable for official member {code}"
+                        )
+                    shares[code] = share_count
+                    free_float[code] = free_float_pct / 100.0
+                diagnostic = calculate_member_price_index(
+                    member_history, codes,
+                    shares_outstanding=shares,
+                    free_float_factors=free_float,
+                )
+            metrics = compare_index_series(diagnostic["series"], official_series)
+            row.update({
+                "comparison_status": "diagnostic_compared_fixed_current_membership",
+                "weighting_status": "aligned_diagnostic_weighting",
+                "weighting_basis": diagnostic["weighting_basis"],
+                "matching_sessions": metrics["matching_sessions"],
+                "daily_return_correlation": metrics["daily_return_correlation"],
+                "daily_return_mae": metrics["daily_return_mae"],
+                "daily_return_rmse": metrics["daily_return_rmse"],
+                "maximum_absolute_cumulative_return_divergence": metrics["maximum_absolute_cumulative_return_divergence"],
+                "first_common_date": metrics["first_common_date"],
+                "last_common_date": metrics["last_common_date"],
+                "reason": (
+                    "Diagnostic only: current membership snapshot and 30-day member history do not establish "
+                    "historical membership, historical free-float weights, divisor or corporate-action alignment"
+                ),
+            })
+        except (ValidationInputError, KeyError, TypeError, ValueError) as exc:
+            row["weighting_status"] = "not_available" if key == "tedpix" else "equal_weight_diagnostic_failed"
+            row["reason"] = f"{type(exc).__name__}: {exc}"
+        comparisons.append(row)
+    return comparisons
+
 def build_reports(
     dataset_dir: Path,
     output_dir: Path,
@@ -408,15 +509,23 @@ def build_reports(
     ]
 
     benchmark_comparisons = _compare_official_industry_members(industry_data)
+    market_benchmark_comparisons = _compare_official_market_indices(industry_data)
     cap_compared_groups = sum(row.get("cap_weight_status") == "compared" for row in benchmark_comparisons)
     equal_compared_groups = sum(row.get("equal_weight_status") == "compared" for row in benchmark_comparisons)
-    official_reference_observations = sum(
-        int(item.get("observation_count", 0))
-        for item in official_histories.values()
+    market_compared_indices = sum(
+        row.get("comparison_status") == "diagnostic_compared_fixed_current_membership"
+        for row in market_benchmark_comparisons
+    )
+    official_reference_observations = (
+        sum(int(item.get("observation_count", 0)) for item in official_histories.values())
+        + sum(
+            int(item.get("observation_count", 0))
+            for item in industry_data.get("official_market_index_histories", {}).values()
+        )
     )
     benchmark_status = (
         "diagnostic_comparison_available"
-        if cap_compared_groups or equal_compared_groups
+        if cap_compared_groups or equal_compared_groups or market_compared_indices
         else "reference_data_collected_not_compared"
         if official_reference_observations
         else "not_compared"
@@ -439,7 +548,7 @@ def build_reports(
         ),
         "source_dataset_status": "official_tsetmc_index_membership_member_history_and_index_history",
         "phase4_implementation_gate": "blocked_pending_methodology_alignment",
-        "reason": "Official TSETMC industry index membership, 30-day member price histories and published index levels are collected through ClosingPrice/GetIndexCompany. Independent equal-weight and, where share counts are present, market-cap-weighted chain-linked diagnostics are calculated. This is not yet a certification because effective-dated historical membership, historical issued-share series, official divisor adjustments, corporate actions and trading-state treatment must be aligned with the exchange methodology.",
+        "reason": "Official industry and market index levels are compared with independent member-price diagnostics where current membership and 30-day member observations are available. TEDPIX uses free-float-adjusted market-cap weights; the official equal-weight index uses equal weights. These are fixed-current-membership diagnostics, not certification: historical membership, historical shares/free-float, official divisor adjustments, corporate actions and trading-state treatment remain to be aligned.",
         "benchmark_targets": [
             {"key": "industry", "name": "Official TSETMC industry indices", "index_count": len(official_catalogue)},
             {"key": "tedpix", "name": "TSETMC main market index", "index_code": "32097828799138957"},
@@ -453,8 +562,10 @@ def build_reports(
                 row.get("comparison_status") != "insufficient_data"
                 for row in benchmark_comparisons
             ),
+            "market_indices_with_diagnostic_comparison": market_compared_indices,
         },
         "industry_index_comparisons": benchmark_comparisons,
+        "market_index_comparisons": market_benchmark_comparisons,
         "official_market_index_histories": industry_data.get("official_market_index_histories", {}),
         "official_industry_index_history_status": {
             code: {
@@ -496,6 +607,18 @@ def build_reports(
         "comparison_status", "reason",
     ]
     write_csv(output_dir / "benchmark_comparison.csv", benchmark_comparisons, benchmark_fields)
+    market_benchmark_fields = [
+        "index_key", "index_name", "official_index_code", "weighting_method",
+        "official_index_members", "member_history_rows", "official_index_history_rows",
+        "comparison_status", "weighting_status", "weighting_basis", "matching_sessions",
+        "daily_return_correlation", "daily_return_mae", "daily_return_rmse",
+        "maximum_absolute_cumulative_return_divergence", "first_common_date",
+        "last_common_date", "reason",
+    ]
+    write_csv(
+        output_dir / "market_benchmark_comparison.csv",
+        market_benchmark_comparisons, market_benchmark_fields,
+    )
     write_csv(output_dir / "anomaly_register.csv", anomalies, ["anomaly_id", "classification", "severity", "evidence", "affected_scope", "resolution"])
     (output_dir / "benchmark_metrics.json").write_text(json.dumps(benchmark, ensure_ascii=False, indent=2), encoding="utf-8")
     (output_dir / "reproducibility_report.json").write_text(json.dumps({
@@ -517,7 +640,7 @@ def build_reports(
         "- Phase 4 implementation gate: **BLOCKED** pending official index weighting and divisor methodology alignment",
         "- Industry classification: **official cSecVal/lSecVal** fetched from TSETMC; cgrValCot retained separately as market-group metadata",
         "- Source data: **all instrument workbooks in the pinned test-data repository** (not the full exchange universe)",
-        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} equal-weight and {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} cap-weight diagnostics computed across official industry indices)",
+        f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} industry equal-weight, {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} industry cap-weight and {benchmark['comparison_counts']['market_indices_with_diagnostic_comparison']} market-index diagnostics computed)",
         "- Price-series status: **incomplete** for all groups (the repository is a test sample, not the full exchange universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
         "- Suspension-state status: **incomplete** (PriceObservation has no explicit trading_state/suspension field)",
