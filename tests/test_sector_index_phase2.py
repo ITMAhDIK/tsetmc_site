@@ -27,6 +27,8 @@ class SectorIndexPhase2Tests(unittest.TestCase):
         self.assertEqual([x.ins_code for x in self.repo.constituents_on("sector:10:cap_price", "2026-01-15")], ["A"])
         self.assertEqual(self.repo.constituents_on("sector:10:cap_price", "2026-02-01"), ())
         self.assertEqual(len(self.repo.constituents_on("sector:10:eq_price", "2026-02-01")), 1)
+        removed = self.repo.events_on("sector:10:cap_price", "2026-02-01")
+        self.assertEqual([event.event_type for event in removed], ["membership_removed"])
 
     def test_rejects_overlapping_membership_periods(self):
         self.repo.add_membership(self.member(end="2026-02-01"))
