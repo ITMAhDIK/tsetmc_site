@@ -166,3 +166,113 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     )
     assert quality["I4"]["membership_history"] == "no_official_index_published_for_cSecVal_group"
     assert quality["I4"]["severity"] == "informational_no_official_index_published"
+
+
+def test_phase0_real_workbook_audit_artifact_flows_into_phase4_report(tmp_path):
+    """Exercise the actual Phase 0 XLSX audit output as Phase 4 input."""
+    from openpyxl import Workbook
+    from tools.audit_sector_index_testdata import audit_dataset
+
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+
+    classification = Workbook()
+    eligible = classification.active
+    eligible.title = "Eligible_TSE"
+    eligible.append(["ins_code", "Symbol", "Market", "flow", "cgrValCot", "Eligibility decision"])
+    eligible.append(["A", "AAA", "TSE", "TSE", "MKT-1", "ELIGIBLE"])
+    other = classification.create_sheet("Eligible_IFB")
+    other.append(["ins_code", "Symbol", "Market", "flow", "cgrValCot", "Eligibility decision"])
+    classification.save(dataset / "instrument_classification.xlsx")
+    classification.close()
+
+    workbook = Workbook()
+    metadata = workbook.active
+    metadata.title = "metadata"
+    metadata.append(["key", "value"])
+    metadata.append(["ins_code", "A"])
+    metadata.append(["symbol", "AAA"])
+    shares = workbook.create_sheet("company_history")
+    shares.append(["date_gregorian", "total_company_shares"])
+    shares.append(["2026-01-01", 100])
+    shares.append(["2026-01-02", 100])
+    prices = workbook.create_sheet("holdings_history")
+    prices.append(["date_gregorian", "price", "valuation_status"])
+    prices.append(["2026-01-01", 100, "ok"])
+    prices.append(["2026-01-02", 105, "ok"])
+    actions = workbook.create_sheet("corporate_actions")
+    actions.append(["action_type", "verification_status"])
+    workbook.save(dataset / "AAA.xlsx")
+    workbook.close()
+
+    phase0 = audit_dataset(dataset, minimum_workbooks=1)
+    assert phase0["acceptance"]["phase0_dataset_gate_pass"] is True
+    assert phase0["reconciliation"]["matched_classified_workbooks"] == 1
+    assert phase0["reconciliation"]["instruments_with_at_least_two_aligned_dates"] == 1
+
+    audit_path = tmp_path / "phase0-audit.json"
+    audit_path.write_text(json.dumps(phase0, ensure_ascii=False), encoding="utf-8")
+    industry = {
+        "status": "pass",
+        "instruments": {
+            "A": {
+                "sector_code": "01", "sector_name": "Test industry",
+                "official_index_sector_code": "01", "official_index_member": True,
+            }
+        },
+        "official_index_catalogue": [
+            {"sector_code": "01", "index_code": "IDX-01", "sector_name_official": "Test industry"}
+        ],
+        "official_index_membership_counts": {"01": 1},
+        "official_sector_members": {"01": [{"insCode": "A", "zTitad": 100}]},
+        "related_company_thirty_day_history": {
+            "01": [
+                {"insCode": "A", "dEven": 20260101, "pClosing": 100, "zTitad": 100},
+                {"insCode": "A", "dEven": 20260102, "pClosing": 105, "zTitad": 100},
+            ]
+        },
+        "official_industry_index_histories": {
+            "01": {
+                "index_code": "IDX-01", "history_status": "ok", "observation_count": 2,
+                "first_date": "2026-01-01", "last_date": "2026-01-02",
+                "series": [
+                    {"date": "2026-01-01", "close": 1000},
+                    {"date": "2026-01-02", "close": 1050},
+                ],
+            }
+        },
+        "official_market_index_histories": {
+            key: {"index_code": code, "history_status": "ok", "observation_count": 0, "series": []}
+            for key, code in (
+                ("tedpix", "32097828799138957"),
+                ("equal_weight", "67130298613737946"),
+                ("price_weighted", "5798407779416661"),
+                ("price_equal_weight", "8384385859414435"),
+            )
+        },
+        "official_member_instrument_details": {
+            "A": {"shares_outstanding": 100, "free_float_pct": 25}
+        },
+        "official_methodologies": {},
+        "official_member_share_changes": {},
+    }
+    industry_path = tmp_path / "official-industry.json"
+    industry_path.write_text(json.dumps(industry, ensure_ascii=False), encoding="utf-8")
+
+    result = runner.build_reports(
+        dataset, tmp_path / "phase4-reports", "fixture-revision",
+        industry_path, "fixture-tree-sha", audit_path,
+    )
+
+    assert result["group_count"] == 1
+    with (tmp_path / "phase4-reports" / "group_coverage.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 1
+    assert rows[0]["group_code"] == "01"
+    assert rows[0]["selected_classified_instruments"] == "1"
+    assert rows[0]["matched_selected_instruments"] == "1"
+    metrics = json.loads((tmp_path / "phase4-reports" / "benchmark_metrics.json").read_text())
+    assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
+    assert metrics["status"] in {"diagnostic_comparison_available", "reference_data_collected_not_compared"}
