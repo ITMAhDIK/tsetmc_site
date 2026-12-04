@@ -77,11 +77,40 @@ class SectorIndexPhase2Tests(unittest.TestCase):
         self.assertTrue(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-14"))
         self.assertFalse(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-15"))
 
-    def test_legacy_phase1_group_rows_are_preserved(self):
-        self.repo.replace_group("10", [Constituent("OLD", "10", "2025-01-01", "2025-12-31")])
-        self.assertEqual(len(self.repo.list_group("10")), 1)
-        self.repo.initialize()
-        self.assertEqual(len(self.repo.list_group("10")), 1)
+    def test_legacy_phase1_group_rows_are_migrated_without_loss(self):
+        legacy_db = sqlite3.connect(":memory:")
+        legacy_db.executescript("""
+            CREATE TABLE sector_index_constituents (
+                instrument_id TEXT NOT NULL, group_code TEXT NOT NULL, effective_from TEXT NOT NULL,
+                effective_to TEXT, eligible INTEGER NOT NULL, exclusion_reason TEXT,
+                PRIMARY KEY(instrument_id, group_code, effective_from)
+            );
+            INSERT INTO sector_index_constituents VALUES
+                ('OLD','10','2025-01-01','2025-12-31',1,NULL);
+        """)
+        migrated = ConstituentRepository(legacy_db)
+        migrated.initialize()
+        self.assertEqual(len(migrated.list_group("10")), 1)
+        self.assertEqual(migrated.list_group("10")[0].instrument_id, "OLD")
+        columns = {row["name"] for row in legacy_db.execute("PRAGMA table_info(sector_index_constituents)")}
+        self.assertIn("index_id", columns)
+        self.assertIn("ins_code", columns)
+        self.assertEqual(legacy_db.execute(
+            "SELECT COUNT(*) FROM sector_index_constituents_legacy"
+        ).fetchone()[0], 1)
+        legacy_db.close()
+
+    def test_group_transfer_preserves_old_membership_and_starts_new_interval(self):
+        self.repo.add_membership(self.member(index_id="sector:10", code="A", start="2026-01-01"))
+        self.repo.transfer_membership("A", "10", "20", "2026-01-15", "TSETMC-GROUP-CHANGE-77")
+        self.assertEqual([x.ins_code for x in self.repo.constituents_on("sector:10", "2026-01-14")], ["A"])
+        self.assertEqual(self.repo.constituents_on("sector:10", "2026-01-15"), ())
+        self.assertEqual(self.repo.constituents_on("sector:20", "2026-01-14"), ())
+        self.assertEqual([x.ins_code for x in self.repo.constituents_on("sector:20", "2026-01-15")], ["A"])
+        old = self.repo.constituents_on("sector:10", "2026-01-14")[0]
+        self.assertEqual(old.valid_to, "2026-01-14")
+        self.assertEqual(len(self.repo.events_on("sector:10", "2026-01-15")), 1)
+        self.assertEqual(len(self.repo.events_on("sector:20", "2026-01-15")), 1)
 
     def test_invalid_event_and_factor_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported"):
