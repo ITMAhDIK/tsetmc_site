@@ -246,6 +246,11 @@ def build_reports(
             ),
             "official_index_observation_count": official_history.get("observation_count", 0),
             "official_index_member_count": total_eligible,
+            "official_membership_status": (
+                "available" if total_eligible > 0 else
+                "empty_membership_snapshot" if index_published else
+                "not_published"
+            ),
             "selected_classified_instruments": selected_classified_by_group[group],
             "matched_selected_instruments": matched_by_group[group],
             "selected_sample_coverage_pct": round(100 * matched_by_group[group] / total_eligible, 4) if total_eligible else None,
@@ -261,6 +266,8 @@ def build_reports(
             "status_reason": (
                 "No official industry index is published for this cSecVal group; the classified group is retained but excluded from official benchmark comparison."
                 if not index_published else
+                "The official index catalogue and history exist, but the current GetIndexCompany membership snapshot is empty; no constituent index is fabricated."
+                if total_eligible == 0 else
                 "Selected sample is not a complete group universe and lacks effective-dated membership, official-close certification and validated dividend coverage."
             ),
         })
