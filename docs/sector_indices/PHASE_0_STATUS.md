@@ -10,7 +10,7 @@
 - Explicit separation of matched, reference-only, database-only, unclassified, and group-conflict instruments.
 - Price/share history coverage, duplicate keys, market labels, and corporate-action source inventory.
 - JSON, Markdown, and CSV audit outputs.
-- New `phase1_input_contract` section reporting structural availability of price history, historical total shares, sector membership, corporate actions, and a verified cash-dividend source.
+- `phase1_input_contract` reports structural availability of price history, historical total shares, sector membership, corporate actions, and a verified cash-dividend source.\n- `phase2_input_contract` separately reports structural readiness of effective-dated membership, corporate-event log, and daily constituent-weight tables; it does not mistake table presence for verified historical completeness.
 
 ## Verified test evidence
 
