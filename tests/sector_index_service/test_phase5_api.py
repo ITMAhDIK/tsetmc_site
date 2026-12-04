@@ -564,6 +564,13 @@ def test_phase5_inconsistent_quality_payload_is_rejected_atomically(tmp_path):
         ).fetchone()[0] == 0
 
 
+
+def _checkpoint_sqlite_database(path):
+    import sqlite3
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 def test_phase5_filter_uses_latest_data_quality_not_calculation_status(tmp_path):
     from sector_index_service.models.index import IndexDefinition, IndexValue, IndexVariant
     from sector_index_service.repositories.index_repository import IndexRepository
@@ -594,6 +601,7 @@ def test_phase5_filter_uses_latest_data_quality_not_calculation_status(tmp_path)
                  "incomplete", "2026-01-01T16:00:00Z"),
             ],
         )
+    _checkpoint_sqlite_database(path)
     reader = SectorIndexReadRepository(str(path))
     rows, total = reader.filtered_definitions(quality_status="incomplete")
     assert total == 1
@@ -638,6 +646,7 @@ def test_phase5_api_quality_filter_uses_validation_status(tmp_path, monkeypatch)
                  "incomplete", "2026-01-03T16:00:00Z"),
             ],
         )
+    _checkpoint_sqlite_database(path)
     client = _client(path, monkeypatch)
     try:
         response = client.get("/api/v1/sector-indices", params={"status": "incomplete"})
@@ -661,6 +670,7 @@ def test_phase5_sector_names_are_persisted_and_returned_by_api(tmp_path, monkeyp
             ("G1", "فلزات اساسی", "official-industry-classification",
              "2026-01-03", "2026-01-03T16:00:00Z"),
         )
+    _checkpoint_sqlite_database(path)
     client = _client(path, monkeypatch)
     try:
         listed = client.get("/api/v1/sector-indices")
@@ -740,6 +750,7 @@ def test_phase5_redis_cache_is_scoped_to_the_database_path(tmp_path, monkeypatch
                 VALUES(?,?,?,?,?)""",
                 ("G1", label, "test-fixture", None, "2026-01-01T00:00:00Z"),
             )
+        _checkpoint_sqlite_database(path)
         outputs.append(SectorIndexReadRepository(str(path)).sector_metadata(["G1"]))
     assert outputs[0]["G1"]["sector_name"] == "database-one"
     assert outputs[1]["G1"]["sector_name"] == "database-two"
