@@ -117,3 +117,19 @@ def test_independent_member_index_forward_fills_missing_daily_close():
     result = independent.calculate_member_price_index(history, ["A", "B"])
     assert result["series"]["2026-01-02"] == pytest.approx(1050.0)
     assert result["stale_member_day_count"] == 1
+
+
+
+def test_csecval_group_without_published_index_is_reported_but_does_not_block_fetch():
+    assert source.classification_fetch_status(
+        1.0, [], [], True,
+    ) == "pass"
+    assert source.classification_fetch_status(
+        1.0, [], ["27"], True,
+    ) == "blocked"
+    assert source.classification_fetch_status(
+        1.0, ["35425587644337450"], [], True,
+    ) == "blocked"
+    assert source.classification_fetch_status(
+        1.0, [], [], True, classification_only=True,
+    ) == "pass"
