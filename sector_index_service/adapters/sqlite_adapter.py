@@ -192,6 +192,31 @@ def load_group_inputs(
             if instrument_id in database_ids and row["cSecVal"]:
                 sector_by_id.setdefault(instrument_id, row["cSecVal"])
         selected_ids = {instrument_id for instrument_id, code in sector_by_id.items() if code == str(group_code)}
+        historical_memberships = None
+        membership_basis = "current_snapshot"
+        if "sector_index_constituent_history" in tables:
+            history_rows = list(conn.execute("""
+                SELECT ins_code, group_code, valid_from, valid_to, eligible, exclusion_reason
+                FROM sector_index_constituent_history
+                WHERE group_code=? AND valid_from<=?
+                  AND (valid_to IS NULL OR valid_to>=?)
+                ORDER BY valid_from, ins_code
+            """, (str(group_code), end_date or "9999-12-31", start_date or "0001-01-01")))
+            history_count = conn.execute(
+                "SELECT COUNT(*) FROM sector_index_constituent_history"
+            ).fetchone()[0]
+            if history_rows:
+                historical_memberships = tuple(
+                    Constituent(str(row["ins_code"]), str(row["group_code"]), str(row["valid_from"]),
+                                row["valid_to"], bool(row["eligible"]), row["exclusion_reason"])
+                    for row in history_rows
+                )
+                selected_ids = {item.instrument_id for item in historical_memberships if item.eligible}
+                membership_basis = "effective_dated_history"
+            elif history_count:
+                raise DataAdapterError(
+                    f"historical membership table exists but has no valid intervals for group {group_code} in requested window"
+                )
         if not selected_ids:
             raise DataAdapterError(f"no instruments found for group {group_code}")
 
@@ -265,12 +290,19 @@ def load_group_inputs(
             first_date_by_id[item.instrument_id] = min(
                 first_date_by_id.get(item.instrument_id, item.date), item.date
             )
-        constituents = tuple(
-            Constituent(instrument_id, str(group_code), first_date_by_id[instrument_id])
-            for instrument_id in sorted(first_date_by_id)
-        )
+        if historical_memberships is not None:
+            constituents = historical_memberships
+            if set(first_date_by_id) - {item.instrument_id for item in constituents if item.eligible}:
+                raise DataAdapterError("price universe contains instruments without an effective-dated membership interval")
+        else:
+            constituents = tuple(
+                Constituent(instrument_id, str(group_code), first_date_by_id[instrument_id])
+                for instrument_id in sorted(first_date_by_id)
+            )
         warnings = [
-            "Membership uses the current sector snapshot; historical group changes are not reconstructed.",
+            ("Membership is loaded from effective-dated Phase 2 history."
+             if membership_basis == "effective_dated_history"
+             else "Membership uses the current sector snapshot; historical group changes are not reconstructed."),
             f"Sector classification source: {sector_source or 'instrument_sectors.json/reference fallback'}.",
             "Share counts are carried forward from the latest dated company_daily record on or before each price date.",
         ]
@@ -365,7 +397,7 @@ def load_group_inputs(
         if not total_return_ready:
             warnings.append("Total-return inputs are not structurally complete: a verified cash-dividend source is required (corporate_actions, dividends, or cash_dividends).")
         return LoadedIndexInputs(str(group_code), tuple(observations), constituents, tuple(actions),
-                                 tuple(warnings), "current_snapshot", total_return_ready, unmapped_actions)
+                                 tuple(warnings), membership_basis, total_return_ready, unmapped_actions)
     finally:
         conn.close()
 
