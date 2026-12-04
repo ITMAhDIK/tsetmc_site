@@ -98,6 +98,7 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
         tmp_path / "reports",
         "dataset-revision",
         classification_path,
+        "fixture-tree-sha",
     )
 
     assert result["group_count"] == 2
@@ -113,6 +114,10 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     assert rows["27"]["official_index_member_count"] == "1"
     assert rows["27"]["matched_selected_instruments"] == "1"
     assert rows["27"]["selected_sample_coverage_pct"] == "100.0"
+
+    reproducibility = json.loads((tmp_path / "reports" / "reproducibility_report.json").read_text())
+    assert reproducibility["input_dataset_tree_sha"] == "fixture-tree-sha"
+    assert reproducibility["input_snapshot_fingerprint"] == "git-tree-sha1:fixture-tree-sha"
 
     metrics = json.loads((tmp_path / "reports" / "benchmark_metrics.json").read_text())
     assert metrics["status"] == "diagnostic_comparison_available"
