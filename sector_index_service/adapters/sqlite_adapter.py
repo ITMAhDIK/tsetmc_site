@@ -278,6 +278,18 @@ def load_group_inputs(
         actions: list[CorporateAction] = []
         unmapped_actions = 0
         total_return_ready = False
+        dividend_source = None
+        for candidate in ("dividends", "cash_dividends"):
+            if candidate not in tables:
+                continue
+            dividend_cols = _columns(conn, candidate)
+            dividend_id = _choose(dividend_cols, ("ins_code", "instrument_id"))
+            dividend_date = _choose(dividend_cols, ("ex_date", "effective_date", "date"))
+            dividend_cash = _choose(dividend_cols, ("cash_per_share", "dividend_per_share", "amount_per_share"))
+            dividend_verify = _choose(dividend_cols, ("verification_status", "verified", "status"))
+            if all((dividend_id, dividend_date, dividend_cash, dividend_verify)):
+                dividend_source = (candidate, dividend_id, dividend_date, dividend_cash, dividend_verify)
+                break
         if "corporate_actions" in tables:
             cols = _columns(conn, "corporate_actions")
             id_col = _choose(cols, ("ins_code", "instrument_id"))
@@ -328,10 +340,28 @@ def load_group_inputs(
                         source="corporate_actions",
                         reference=str(row["id"]) if "id" in cols and row["id"] is not None else None,
                     ))
+        if dividend_source:
+            table_name, dividend_id, dividend_date, dividend_cash, dividend_verify = dividend_source
+            total_return_ready = True
+            table_q = '"' + table_name.replace('"', '""') + '"'
+            for row in conn.execute(f'SELECT * FROM {table_q} ORDER BY "{dividend_date}"'):
+                instrument_id = str(row[dividend_id] or "").strip()
+                if instrument_id not in selected_ids:
+                    continue
+                cash = _positive(row[dividend_cash], f"cash dividend for {instrument_id}")
+                actions.append(CorporateAction(
+                    instrument_id=instrument_id,
+                    effective_date=str(row[dividend_date]),
+                    action_type=CorporateActionType.CASH_DIVIDEND,
+                    cash_per_share=cash,
+                    verified=_verified(row[dividend_verify]),
+                    source=table_name,
+                    reference=str(row["id"]) if "id" in row.keys() and row["id"] is not None else None,
+                ))
         if unmapped_actions:
             warnings.append(f"{unmapped_actions} corporate-action rows have unrecognized types and were not mapped.")
         if not total_return_ready:
-            warnings.append("Total-return inputs are not structurally complete: corporate_actions must provide action type, verification status, and cash_per_share.")
+            warnings.append("Total-return inputs are not structurally complete: a verified cash-dividend source is required (corporate_actions, dividends, or cash_dividends).")
         return LoadedIndexInputs(str(group_code), tuple(observations), constituents, tuple(actions),
                                  tuple(warnings), "current_snapshot", total_return_ready, unmapped_actions)
     finally:
