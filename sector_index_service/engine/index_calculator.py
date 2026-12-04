@@ -130,6 +130,10 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
                     equal_weight_state = {s: w / total for s, w in equal_weight_state.items()}
             daily = weighted_return(returns, equal_weight_state)
             equal_weight_state = _drift_weights(equal_weight_state, returns, daily)
+            # Effective membership changes trigger a one-off equal-weight reset;
+            # new entrants start earning returns from the next session.
+            if entrants or (previous_active - active):
+                equal_weight_state = equal_weights(sorted(active))
             divisor, rebalance = None, key
 
         values *= 1.0 + daily
