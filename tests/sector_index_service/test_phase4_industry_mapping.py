@@ -208,3 +208,23 @@ def test_phase4_cap_weight_prefers_free_float_adjusted_shares():
     )
     assert result["weighting_basis"] == "static_free_float_adjusted_market_value"
     assert result["series"]["2026-01-02"] == pytest.approx(980.0)
+
+
+def test_official_share_change_events_are_deduplicated_and_validated(monkeypatch):
+    payload = {
+        "instrumentShareChange": [
+            {"dEven": 20260101, "numberOfShareOld": 100, "numberOfShareNew": 200},
+            {"dEven": 20260101, "numberOfShareOld": 100, "numberOfShareNew": 200},
+            {"dEven": 20260201, "numberOfShareOld": 200, "numberOfShareNew": 400},
+            {"dEven": 20260202, "numberOfShareOld": 0, "numberOfShareNew": 800},
+        ]
+    }
+    monkeypatch.setattr(source, "fetch_json", lambda *args, **kwargs: payload)
+    code, result = source.fetch_share_changes("ABC", 1)
+    assert code == "ABC"
+    assert result["status"] == "ok"
+    assert result["event_count"] == 2
+    assert result["events"] == [
+        {"insCode": "ABC", "dEven": 20260101, "numberOfShareOld": 100.0, "numberOfShareNew": 200.0},
+        {"insCode": "ABC", "dEven": 20260201, "numberOfShareOld": 200.0, "numberOfShareNew": 400.0},
+    ]
