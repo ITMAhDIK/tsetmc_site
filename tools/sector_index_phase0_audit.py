@@ -243,6 +243,65 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
                 status = "candidate_source_requires_action_type_validation"
             field_sources.append({"field": field, "candidate_sources": list(candidates),
                 "available_tables_or_files": present, "status": status})
+        # Explicit Phase 1 handoff contract. Presence of a table alone is not
+        # enough: required columns are checked before the adapter attempts a load.
+        def contract_source(table_name, required_groups):
+            if table_name not in tables:
+                return {"table": table_name, "ready": False, "missing_columns": ["<table missing>"]}
+            available = set(tables[table_name])
+            selected = {label: _pick(available, candidates) for label, candidates in required_groups.items()}
+            missing = [label for label, column in selected.items() if column is None]
+            return {"table": table_name, "ready": not missing, "columns": selected,
+                    "missing_columns": missing}
+
+        price_contract = contract_source("trading_days", {
+            "instrument_id": ("ins_code", "instrument_id"),
+            "date": ("date", "trade_date"),
+            "close": ("p_closing", "close", "closing_price"),
+        })
+        shares_contract = contract_source("company_daily", {
+            "instrument_id": ("ins_code", "instrument_id"),
+            "date": ("date", "effective_date"),
+            "total_company_shares": ("total_company_shares", "total_shares"),
+        })
+        sector_contract = contract_source("equity_universe", {
+            "instrument_id": ("ins_code", "instrument_id"),
+            "group_code": ("cSecVal", "sector_code"),
+        })
+        if not sector_contract["ready"] and reference_meta["present"]:
+            sector_contract = {"table": "instrument_sectors.json", "ready": True,
+                               "columns": {"instrument_id": "ins_code", "group_code": "cSecVal"},
+                               "missing_columns": []}
+        action_contract = contract_source("corporate_actions", {
+            "instrument_id": ("ins_code", "instrument_id"),
+            "effective_date": ("effective_date", "event_date", "date"),
+            "action_type": ("action_type", "type", "event_type"),
+            "verification": ("verification_status", "verified", "status"),
+        })
+        if action_contract["ready"]:
+            action_cols = set(tables["corporate_actions"])
+            action_contract["cash_per_share_available"] = bool(
+                _pick(action_cols, ("cash_per_share", "dividend_per_share"))
+            )
+            action_contract["share_count_transition_available"] = bool(
+                _pick(action_cols, ("old_total_shares", "old_shares")) and
+                _pick(action_cols, ("new_total_shares", "new_shares"))
+            )
+        price_index_ready = price_contract["ready"] and shares_contract["ready"] and sector_contract["ready"]
+        total_return_ready = price_index_ready and action_contract["ready"] and action_contract.get("cash_per_share_available", False)
+        phase1_input_contract = {
+            "price_history": price_contract,
+            "historical_total_shares": shares_contract,
+            "sector_membership_snapshot": sector_contract,
+            "corporate_actions": action_contract,
+            "price_indices_structurally_loadable": price_index_ready,
+            "total_return_structurally_loadable": total_return_ready,
+            "membership_is_historical": False,
+            "limitations": [
+                "The sector table/reference is a current snapshot unless a dated classification-history source is separately supplied.",
+                "Structural readiness does not establish row-level completeness, point-in-time action verification, or final production suitability.",
+            ],
+        }
         market_counts = Counter(
             item["market"] or "UNKNOWN" for item in universe.values()
         )
@@ -286,6 +345,7 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
             "instrument_status_counts": dict(sorted(status_counts.items())),
             "table_coverage": table_coverage,
             "field_source_matrix": field_sources,
+            "phase1_input_contract": phase1_input_contract,
             "corporate_action_types": action_summary,
             "methodology_readiness": {
                 "sector_cap_price": "requires daily price history plus point-in-time shares and dated membership",
