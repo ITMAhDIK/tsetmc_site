@@ -47,6 +47,7 @@ class SectorIndexReadRepository:
                 "constituent_weight_history",
                 "index_data_quality",
                 "index_publication_state",
+                "sector_metadata",
             }
             if required - tables:
                 raise RuntimeError("required sector-index tables are unavailable")
@@ -269,6 +270,21 @@ class SectorIndexReadRepository:
         with self.connect() as conn:
             return {row["index_id"]: dict(row) for row in conn.execute(sql, ids)}
 
+    def sector_metadata(self, group_codes):
+        codes = list(dict.fromkeys(str(code) for code in group_codes if code))
+        if not codes:
+            return {}
+        marks = ",".join("?" for _ in codes)
+        with self.connect() as conn:
+            return {
+                row["group_code"]: dict(row)
+                for row in conn.execute(
+                    f"SELECT group_code,sector_name,source,source_as_of,updated_at "
+                    f"FROM sector_metadata WHERE group_code IN ({marks})",
+                    codes,
+                )
+            }
+
     def publication_state(self):
         with self.connect() as conn:
             row = conn.execute(
@@ -308,5 +324,5 @@ class SectorIndexReadRepository:
         return rows[:limit], len(rows) > limit
 
 
-for _method_name in ("definitions", "filtered_definitions", "count_definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state"):
+for _method_name in ("definitions", "filtered_definitions", "count_definitions", "definitions_for_groups", "latest_rows", "performance_rows", "history", "values_between", "constituents", "latest_quality_rows", "publication_state", "sector_metadata"):
     setattr(SectorIndexReadRepository, _method_name, cached_read(getattr(SectorIndexReadRepository, _method_name)))
