@@ -292,6 +292,14 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
     )
     assert len(first) == expected_instrument_count
     assert all(result["status"] == "success" for result in first.values())
+    expected_sector_metadata = sum(
+        len(job.get("sector_metadata", ())) for job in jobs.values()
+    )
+    with repository.connect() as connection:
+        persisted_sector_metadata = connection.execute(
+            "SELECT COUNT(*) FROM sector_metadata"
+        ).fetchone()[0]
+    assert persisted_sector_metadata == expected_sector_metadata
 
     for group, job in jobs.items():
         code = job["observations"][0].ins_code
