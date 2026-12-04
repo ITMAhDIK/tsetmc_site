@@ -15,7 +15,8 @@
 - Reference-only instruments are not added to the live calculation universe.
 - Missing price history, duplicate prices, missing historical shares, ambiguous share-count actions, unmapped action types, and incomplete dividend source contracts fail closed.
 - Separate `dividends` / `cash_dividends` sources are supported when amount, effective/ex-date, and verification fields are available.
-- Daily calculation rebuilds from the common base date, rejects empty history, and no longer resets the base on a short daily window.\n- `run_loaded_calculation()` persists all four index series and all daily constituent-weight snapshots in one explicit SQLite transaction; rollback is tested in autocommit mode.
+- Daily calculation rebuilds from the common base date, rejects empty history, and no longer resets the base on a short daily window.
+- `run_loaded_calculation()` persists all four index series and all daily constituent-weight snapshots in one explicit SQLite transaction; rollback is tested in autocommit mode.
 - SQLite reads use read-only mode and preserve access to committed WAL data.
 
 ## Latest test evidence
@@ -23,16 +24,17 @@
 [Phase 0/1/2 integration workflow — run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616)
 
 - Phase 0 audit tests: **5 passed**
-- Phase 1 engine/repository tests: **16 passed**
-- Phase 0 → Phase 1 integration tests: **10 passed**
-- Total in this workflow: **31 tests passed, 0 failed**
+- Phase 1 engine/repository tests: **17 passed**
+- Phase 0 → Phase 2 end-to-end integration tests: **18 passed**
+- Phase 2 membership/event tests: **13 passed**
+- Total in this workflow: **53 tests passed, 0 failed**
 - Compile step passed.
 
 The separate Phase 0 workflow also revalidated all 48 selected workbook files successfully: [run 47415885248](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47415885248).
 
 ## Known limitations before production use
 
-1. The adapter currently uses the available sector classification as a **current snapshot**; it does not reconstruct historical group changes.
+1. The adapter prefers Phase 2 effective-dated membership when available. The current sector snapshot remains an explicitly labelled fallback only when no Phase 2 membership history has been recorded.
 2. Structural dividend-source readiness does not prove complete historical dividend coverage or correct ex-date semantics.
 3. IPO, removal, rights-issue, and full constituent-turnover divisor transitions still need their own formal methodology and tests.
 4. Suspension/stale-price policy is fail-closed, not yet configurable.
