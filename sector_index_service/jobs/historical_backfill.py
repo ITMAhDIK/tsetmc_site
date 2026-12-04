@@ -16,6 +16,6 @@ def run_historical_backfill(group_codes: Iterable[str], load_observations: Calla
         series = calculate_sector_indices(group_code, tuple(load_observations(group_code)),
             tuple(load_constituents(group_code)), tuple(load_actions(group_code)))
         for item in series.values():
-            repository.save_series(item)
+            repository.replace_series(item)
         result[group_code] = series
     return result
