@@ -335,7 +335,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         audit = audit_database(str(self.db_path), str(self.reference_path))
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
 
-        db = sqlite3.connect(":memory:")
+        db = sqlite3.connect(":memory:", isolation_level=None)
         index_repository = IndexRepository(db)
         constituent_repository = ConstituentRepository(db)
         index_repository.initialize()
