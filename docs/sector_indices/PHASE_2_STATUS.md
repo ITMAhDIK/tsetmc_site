@@ -3,7 +3,7 @@
 **Branch:** `own_index`  
 **Status:** Implemented for the tested SQLite contract; CI passes (53 tests). Production data acceptance remains deferred.
 
-**Latest CI:** [run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420756644) — 5 Phase 0 + 17 Phase 1 + 18 end-to-end integration + 13 Phase 2 tests passed.  
+**Latest CI:** [run 47422686616](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47422686616) — 5 Phase 0 + 17 Phase 1 + 18 end-to-end integration + 13 Phase 2 tests passed.  
 **Scope:** Sector indices only. This phase is independent of Investor Network.
 
 ## Data model
