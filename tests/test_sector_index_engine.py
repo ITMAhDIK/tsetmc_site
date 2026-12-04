@@ -156,5 +156,19 @@ class SectorIndexEngineTests(unittest.TestCase):
         indices.replace_series(result["sector_cap_price"])
         self.assertEqual(indices.load_series("sector_cap_price"), result["sector_cap_price"])
 
+
+    def test_daily_job_refuses_empty_history_without_deleting_existing_indices(self):
+        db = sqlite3.connect(":memory:")
+        repository = IndexRepository(db)
+        repository.initialize()
+        original = calculate_sector_indices("10", self.observations(), self.members())
+        for series in original.values():
+            repository.save_series(series)
+        with self.assertRaisesRegex(ValueError, "non-empty history"):
+            run_daily_calculation("10", [], self.members(), [], repository)
+        for code, series in original.items():
+            self.assertEqual(repository.load_series(code), series)
+
+
 if __name__ == "__main__":
     unittest.main()
