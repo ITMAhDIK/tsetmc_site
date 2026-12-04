@@ -113,6 +113,7 @@ def calculate_member_price_index(
     shares_outstanding: Mapping[str, float] | None = None,
     share_history=None,
     weights: Mapping[str, float] | None = None,
+    free_float_factors: Mapping[str, float] | None = None,
     base_value: float = 1000.0,
 ) -> dict:
     """Independently chain-link a price index from official constituent closes.
@@ -129,6 +130,10 @@ def calculate_member_price_index(
         raise ValidationInputError("provide static shares or dated share history, not both")
     if weights is not None and (shares_outstanding is not None or share_history is not None):
         raise ValidationInputError("provide one weighting source only")
+    if free_float_factors is not None and shares_outstanding is None:
+        raise ValidationInputError("free-float factors require static shares outstanding")
+    if free_float_factors is not None and share_history is not None:
+        raise ValidationInputError("free-float factors cannot be combined with dated share history")
 
     prices: dict[str, dict[str, float]] = {code: {} for code in codes}
     for row in member_history:
@@ -184,6 +189,17 @@ def calculate_member_price_index(
         }
         if any(value <= 0 for value in static_shares.values()):
             raise ValidationInputError("shares outstanding must be positive for every official member")
+        if free_float_factors is not None:
+            factors = {
+                code: _finite_decimal(free_float_factors.get(code), f"free_float_factors[{code}]")
+                for code in codes
+            }
+            if any(value <= 0 or value > 1 for value in factors.values()):
+                raise ValidationInputError("free-float factors must be in (0, 1]")
+            static_shares = {
+                code: static_shares[code] * factors[code]
+                for code in codes
+            }
 
     static_weights = None
     if weights is not None:
@@ -264,6 +280,8 @@ def calculate_member_price_index(
     weighting = (
         "dated_shares_market_value"
         if share_rows is not None
+        else "static_free_float_adjusted_market_value"
+        if static_shares is not None and free_float_factors is not None
         else "static_shares_market_value"
         if static_shares is not None
         else "static_weights"
