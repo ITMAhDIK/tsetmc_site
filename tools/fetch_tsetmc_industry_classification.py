@@ -195,6 +195,41 @@ def fetch_identity(code: str, record: dict, timeout: float):
         return code, result
 
 
+def fetch_share_changes(code: str, timeout: float):
+    url = f"{BASE}/Instrument/GetInstrumentShareChange/{code}"
+    try:
+        payload = fetch_json(url, timeout=timeout)
+        rows = records_from(payload, "instrumentShareChange")
+        unique = {}
+        for row in rows:
+            day = text_value(row.get("dEven"))
+            old_shares = payload_number(row.get("numberOfShareOld"))
+            new_shares = payload_number(row.get("numberOfShareNew"))
+            if len(day) != 8 or not day.isdigit() or old_shares is None or new_shares is None:
+                continue
+            key = (day, old_shares, new_shares)
+            unique[key] = {
+                "insCode": code,
+                "dEven": int(day),
+                "numberOfShareOld": old_shares,
+                "numberOfShareNew": new_shares,
+            }
+        return code, {
+            "status": "ok",
+            "source": url,
+            "event_count": len(unique),
+            "events": [unique[key] for key in sorted(unique)],
+        }
+    except Exception as exc:
+        return code, {
+            "status": "fetch_error",
+            "source": url,
+            "event_count": 0,
+            "events": [],
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
 def fetch_index_catalogue(timeout: float):
     payload = fetch_json(f"{BASE}/Index/GetIndexB1LastAll/All/1", timeout=timeout)
     rows = records_from(payload, "indexB1")
@@ -441,6 +476,19 @@ def main():
             if index % 50 == 0 or index == len(futures):
                 print(f"official member and selected identity verification progress: {index}/{len(futures)}")
 
+    official_member_share_changes = {}
+    member_codes = sorted(member_identity_records)
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
+        futures = {
+            executor.submit(fetch_share_changes, code, args.timeout): code
+            for code in member_codes
+        }
+        for index, future in enumerate(as_completed(futures), start=1):
+            code, item = future.result()
+            official_member_share_changes[code] = item
+            if index % 50 == 0 or index == len(futures):
+                print(f"official member share-change progress: {index}/{len(futures)}")
+
     catalogue_by_sector = {item["sector_code"]: item for item in catalogue}
     official_membership_counts = {
         code: int(row.get("member_count", 0))
@@ -559,6 +607,13 @@ def main():
         "official_member_share_count_coverage": sum(
             1 for item in official_member_instrument_details.values()
             if payload_number(item.get("shares_outstanding")) is not None
+        ),
+        "official_member_share_changes": official_member_share_changes,
+        "official_member_share_change_event_count": sum(
+            item.get("event_count", 0) for item in official_member_share_changes.values()
+        ),
+        "official_member_share_change_fetch_success_count": sum(
+            item.get("status") == "ok" for item in official_member_share_changes.values()
         ),
         "official_index_catalogue": catalogue,
         "official_sector_members": official_sector_members,
