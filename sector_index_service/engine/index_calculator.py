@@ -76,7 +76,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     else:
         base_weights = equal_weights(sorted(first_active))
     points = [IndexPoint(dates[0], values, None, None, len(first_active),
-                         {"base": True, "weights": dict(base_weights), "applied_weights": dict(base_weights)})]
+                         {"base": True, "weights": dict(base_weights), "applied_weights": dict(base_weights), "active_constituents": sorted(first_active)})]
     previous_rows = first_rows
     previous_active = first_active
     previous_date = dates[0]
@@ -165,6 +165,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "excluded_stale": 0,
             "weights": closing_weights,
             "applied_weights": applied_weights,
+            "active_constituents": sorted(active),
         }))
         previous_rows, previous_active, previous_date = current_rows, active, date
 
