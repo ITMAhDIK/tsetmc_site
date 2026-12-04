@@ -73,3 +73,10 @@ This is a valuable negative finding: the test collection currently does not prod
 - No p-values, calibrated edge probabilities, causal claims, or social-relationship claims are emitted.
 
 No production DB is mutated. Manual review reads the graph SQLite database with `mode=ro` and `PRAGMA query_only=ON`. No source/Sidecar/Feature Store/Phase 3 DB is written. Phase 5 does not activate or deploy the graph.
+
+
+## Implementation hardening — 2026-12-04
+
+The review sampler now enforces the requested sample limit exactly, including limits smaller than the number of score bands. It samples in deterministic rounds across non-empty score strata and redistributes unused capacity from sparse bands. This prevents a small requested sample from silently selecting more rows internally and then truncating to the first band(s).
+
+Phase 4 identity evidence counts are based on the recorded provenance status, not a numeric confidence threshold. Confidence remains a separate score input. When equivalent share-line observations collapse into one economic-company witness, the witness-level identity status follows the weakest confidence observation (with inferred status winning a confidence tie); the per-instrument evidence ledger still retains every original line status. Regression tests cover mixed verified/inferred family lines and bounded multi-stratum review samples.
