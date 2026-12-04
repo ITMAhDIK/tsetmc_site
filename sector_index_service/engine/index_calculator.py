@@ -68,7 +68,15 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     ineligible_first = sorted(s for s in first_active if not first_rows[s].eligible or first_rows[s].stale)
     if ineligible_first:
         raise IndexCalculationError(f"base-date constituents are ineligible or stale: {ineligible_first}")
-    points = [IndexPoint(dates[0], values, None, None, len(first_active), {"base": True})]
+    if definition.weighting == WeightingMethod.CAPITALIZATION:
+        base_weights = capitalization_weights({
+            symbol: market_cap(symbol, first_rows[symbol].close, first_rows[symbol].shares).value
+            for symbol in sorted(first_active)
+        })
+    else:
+        base_weights = equal_weights(sorted(first_active))
+    points = [IndexPoint(dates[0], values, None, None, len(first_active),
+                         {"base": True, "weights": dict(base_weights)})]
     previous_rows = first_rows
     previous_active = first_active
     previous_date = dates[0]
@@ -114,6 +122,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
 
         if definition.weighting == WeightingMethod.CAPITALIZATION:
             weights = capitalization_weights(previous_caps)
+            applied_weights = dict(weights)
             daily = weighted_return(returns, weights)
             # The divisor implied by the observed market value preserves continuity
             # across share-count changes and composition transitions.
@@ -135,6 +144,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
                     equal_weight_state = equal_weights(sorted(continuing))
                 else:
                     equal_weight_state = {s: w / total for s, w in equal_weight_state.items()}
+            applied_weights = dict(equal_weight_state)
             daily = weighted_return(returns, equal_weight_state)
             equal_weight_state = _drift_weights(equal_weight_state, returns, daily)
             # Effective membership changes trigger a one-off equal-weight reset;
@@ -150,6 +160,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "entrants": sorted(entrants),
             "removed": sorted(previous_active - active),
             "excluded_stale": 0,
+            "weights": applied_weights,
         }))
         previous_rows, previous_active, previous_date = current_rows, active, date
 
