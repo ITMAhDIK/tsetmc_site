@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
+from datetime import date
 from typing import Iterable
 
 from ..engine.index_calculator import DailyObservation
@@ -70,6 +71,7 @@ def apply_phase2_events(
             continue
         event_type = str(row["event_type"])
         day = str(row["effective_date"])
+        date.fromisoformat(day)
         if event_type in {"suspension", "resumption"}:
             halts[ins_code].append((day, event_type))
             continue
