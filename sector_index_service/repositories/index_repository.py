@@ -48,9 +48,8 @@ class IndexRepository:
 
     def replace_series(self, series: IndexSeries) -> None:
         """Replace a complete backfill result, removing dates absent from its output."""
-        with self.connection:
-            self.connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (series.definition.code,))
-            self.save_series(series)
+        self.connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (series.definition.code,))
+        self.save_series(series)
 
     def load_series(self, code: str) -> IndexSeries | None:
         row = self.connection.execute("SELECT * FROM sector_index_definitions WHERE code=?", (code,)).fetchone()
