@@ -107,6 +107,22 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(DataAdapterError, "no point-in-time share count"):
             load_group_inputs(str(self.db_path), "10", str(self.reference_path))
 
+    def test_group_member_without_price_history_is_not_silently_omitted(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO equity_universe VALUES ('C','TSE','10','Group 10')")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(DataAdapterError, "no price history"):
+            load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+
+    def test_capital_action_without_share_transition_is_rejected(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE corporate_actions SET old_total_shares=NULL, new_total_shares=NULL, action_type='capital_increase'")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(DataAdapterError, "lacks old/new total shares"):
+            load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+
     def test_unverified_corporate_action_is_rejected_by_phase1(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("UPDATE corporate_actions SET verification_status='pending'")
