@@ -766,7 +766,8 @@ def build_reports(
     ]
     write_csv(output_dir / "benchmark_comparison.csv", benchmark_csv_rows, benchmark_fields)
     market_benchmark_fields = [
-        "index_key", "index_name", "official_index_code", "weighting_method",
+        "index_key", "index_name", "official_index_key", "official_index_code",
+        "return_basis", "weighting_method",
         "official_index_members", "member_history_rows", "official_index_history_rows",
         "comparison_status", "weighting_status", "weighting_basis", "matching_sessions",
         "daily_return_correlation", "daily_return_mae", "daily_return_rmse",
