@@ -1,7 +1,9 @@
 # Phase 2 — Effective-Dated Constituents and Corporate Events
 
 **Branch:** `own_index`  
-**Status:** Implemented for the tested SQLite contract; CI passes (48 tests). Production data acceptance remains deferred.\n\n**Latest CI:** [run 47420756644](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420048511) — 5 Phase 0 + 16 Phase 1 + 14 integration + 13 Phase 2 tests passed.  
+**Status:** Implemented for the tested SQLite contract; CI passes (48 tests). Production data acceptance remains deferred.
+
+**Latest CI:** [run 47420756644](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420756644) — 5 Phase 0 + 16 Phase 1 + 14 integration + 13 Phase 2 tests passed.  
 **Scope:** Sector indices only. This phase is independent of Investor Network.
 
 ## Data model
