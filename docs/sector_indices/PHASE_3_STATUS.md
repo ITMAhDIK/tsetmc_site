@@ -17,7 +17,7 @@
 
 ## CI verification
 
-Latest Phase 3 workflow: [run 47427027415](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47427027415) — success.
+Latest Phase 3 workflow: [run 47427265255](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47427027415) — success.
 
 - Phase 1 engine regression: 19 tests passed.
 - Phase 0→Phase 2 integration regression: 20 tests passed.
@@ -34,7 +34,7 @@ The Phase 3 tests cover idempotent reruns, append-only continuation, changed his
 
 The audit was run against the exact repository `ITMAhDIK/tsetmc-affinity-test-data`, checked out by the dedicated GitHub Actions workflow.
 
-Structural dataset audit: [run 47426159343](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47426159343) — success. A deeper streaming validation using the workbook adapter is running separately; its result will supersede metadata-only estimates when complete.
+Structural dataset audit: [run 47426159343](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47426159343) — success. A deeper streaming validation using the workbook adapter is running in [run 47427122283](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47427122283); its result will supersede metadata-only estimates when complete.
 
 | Audit item | Result |
 |---|---:|
