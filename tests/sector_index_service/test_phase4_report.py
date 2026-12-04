@@ -64,8 +64,9 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
         "official_index_catalogue": [
             {"sector_code": "01", "index_code": "IDX-01", "sector_name_official": "کشاورزی"},
             {"sector_code": "27", "index_code": "IDX-27", "sector_name_official": "فلزات اساسی"},
+            {"sector_code": "33", "index_code": "IDX-33", "sector_name_official": "ابزار پزشکی"},
         ],
-        "official_index_membership_counts": {"01": 2, "27": 1},
+        "official_index_membership_counts": {"01": 2, "27": 1, "33": 0},
         "official_sector_members": {
             "01": [{"insCode": "I1"}, {"insCode": "I2"}],
             "27": [{"insCode": "I3"}],
@@ -115,19 +116,23 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
         audit_path,
     )
 
-    assert result["group_count"] == 3
+    assert result["group_count"] == 4
     with (tmp_path / "reports" / "group_coverage.csv").open(
         encoding="utf-8-sig", newline=""
     ) as handle:
         rows = {row["group_code"]: row for row in csv.DictReader(handle)}
 
-    assert set(rows) == {"01", "27", "46"}
+    assert set(rows) == {"01", "27", "33", "46"}
     assert rows["01"]["official_index_member_count"] == "2"
     assert rows["01"]["matched_selected_instruments"] == "1"
     assert rows["01"]["selected_sample_coverage_pct"] == "50.0"
     assert rows["27"]["official_index_member_count"] == "1"
     assert rows["27"]["matched_selected_instruments"] == "1"
     assert rows["27"]["selected_sample_coverage_pct"] == "100.0"
+    assert rows["33"]["official_index_published"] == "True"
+    assert rows["33"]["official_index_member_count"] == "0"
+    assert rows["33"]["official_membership_status"] == "empty_membership_snapshot"
+    assert "membership snapshot is empty" in rows["33"]["status_reason"]
     assert rows["46"]["official_index_published"] == "False"
     assert rows["46"]["official_index_history_status"] == "not_published"
     assert rows["46"]["official_index_member_count"] == "0"
