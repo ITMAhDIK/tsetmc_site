@@ -24,6 +24,9 @@ _ACTION_TYPES = {
     "bonus_issue": CorporateActionType.BONUS_ISSUE,
     "rights_issue": CorporateActionType.RIGHTS_ISSUE,
     "share_count_change": CorporateActionType.SHARE_COUNT_CHANGE,
+    "issued_shares_increase": CorporateActionType.SHARE_COUNT_CHANGE,
+    "issued_shares_decrease": CorporateActionType.SHARE_COUNT_CHANGE,
+    "capital_decrease": CorporateActionType.SHARE_COUNT_CHANGE,
     "price_adjustment": CorporateActionType.PRICE_ADJUSTMENT,
 }
 
@@ -126,7 +129,9 @@ def _read_price_history(ws, warnings: list[str], instrument_id: str) -> dict[str
     return result
 
 
-def _read_share_history(ws, warnings: list[str], instrument_id: str) -> dict[str, float]:
+def _read_share_history(
+    ws, warnings: list[str], instrument_id: str
+) -> tuple[dict[str, float], set[str]]:
     headers, indexes = _sheet_headers(ws)
     required = {"date_gregorian", "total_company_shares"}
     if not required.issubset(indexes):
@@ -141,11 +146,40 @@ def _read_share_history(ws, warnings: list[str], instrument_id: str) -> dict[str
         if day is not None and amount is not None:
             shares[day].add(round(amount, 8))
     result = {}
+    conflicts: set[str] = set()
     for day, values in sorted(shares.items()):
         if len(values) != 1:
             warnings.append(f"{instrument_id}/{day}: conflicting issued-share counts {sorted(values)}")
+            conflicts.add(day)
             continue
         result[day] = next(iter(values))
+    return result, conflicts
+
+
+def _align_shares_asof(
+    prices: dict[str, float],
+    share_history: dict[str, float],
+    conflicting_share_dates: set[str],
+) -> dict[str, float]:
+    """Carry the latest unambiguous issued-share count forward to each price date.
+
+    A conflicting share-count snapshot invalidates the prior as-of value from that
+    date until a later unambiguous share-count observation is available.
+    """
+    share_dates = sorted(set(share_history) | set(conflicting_share_dates))
+    result: dict[str, float] = {}
+    cursor = 0
+    current_shares: float | None = None
+    for price_day in sorted(prices):
+        while cursor < len(share_dates) and share_dates[cursor] <= price_day:
+            share_day = share_dates[cursor]
+            current_shares = (
+                None if share_day in conflicting_share_dates
+                else share_history.get(share_day)
+            )
+            cursor += 1
+        if current_shares is not None:
+            result[price_day] = current_shares
     return result
 
 
@@ -212,8 +246,9 @@ def load_workbook_dataset(
     """Load validated daily prices and issued shares from the designated workbook dataset.
 
     Prices are deduplicated across repeated holder rows and are accepted only when
-    price_date equals date_gregorian. Issued shares are exact-date observations;
-    this adapter does not forward-fill missing values. Group membership is explicitly
+    price_date equals date_gregorian. Issued shares are carried forward from the latest
+    unambiguous company_history observation on or before each price date; conflicts
+    invalidate the as-of value until a later unambiguous count. Group membership is explicitly
     labelled as a current-sector snapshot and is not certified historical membership.
     """
     root = Path(dataset_root)
@@ -253,16 +288,19 @@ def load_workbook_dataset(
             if "holdings_history" not in workbook.sheetnames or "company_history" not in workbook.sheetnames:
                 raise WorkbookDatasetError(f"{instrument_id}: required history worksheet is missing")
             prices = _read_price_history(workbook["holdings_history"], warnings, instrument_id)
-            shares = _read_share_history(workbook["company_history"], warnings, instrument_id)
-            common = set(prices) & set(shares)
+            share_history, conflicting_share_dates = _read_share_history(
+                workbook["company_history"], warnings, instrument_id
+            )
+            shares_asof = _align_shares_asof(prices, share_history, conflicting_share_dates)
+            common = set(shares_asof)
             if not common:
-                warnings.append(f"{instrument_id}: no exact-date intersection of price and issued shares")
+                warnings.append(f"{instrument_id}: no price dates have a valid as-of issued-share count")
             actions = (
                 _read_verified_actions(workbook["corporate_actions"], instrument_id, warnings)
                 if "corporate_actions" in workbook.sheetnames else ()
             )
             per_group[group_code][instrument_id] = {
-                "prices": prices, "shares": shares, "common_dates": common,
+                "prices": prices, "shares": shares_asof, "common_dates": common,
                 "actions": actions, "warnings": warnings, "filename": path.name,
             }
         finally:
