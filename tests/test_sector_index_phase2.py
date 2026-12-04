@@ -64,7 +64,7 @@ class SectorIndexPhase2Tests(unittest.TestCase):
 
     def test_cash_dividend_is_explicitly_series_scoped(self):
         event = IndexEvent("A", "cash_dividend", "2026-01-15", "sector:10:cap_total_return",
-                           source_reference="DIV-1", metadata={"cash_per_share": 25})
+                           source_reference="DIV-1", metadata={"cash_per_share": 25, "verified": True})
         self.repo.append_event(event)
         self.assertEqual(self.repo.events_on("sector:10:cap_price", "2026-01-15"), ())
         self.assertEqual(len(self.repo.events_on("sector:10:cap_total_return", "2026-01-15")), 1)
@@ -116,7 +116,7 @@ class SectorIndexPhase2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported"):
             IndexEvent("A", "mystery", "2026-01-01", "idx")
         with self.assertRaisesRegex(ValueError, "non-unit"):
-            IndexEvent("A", "capital_increase", "2026-01-01", "idx")
+            IndexEvent("A", "capital_increase", "2026-01-01", "idx", source_reference="CAP-INVALID")
 
 
 
