@@ -33,7 +33,7 @@ Append-only event log with `event_id`, `index_id`, `ins_code`, `event_type`, `ef
 
 Supported event types:
 - Membership: `membership_added`, `membership_removed`, `group_changed`.
-- Capital and price events: `capital_increase`, `stock_split`, `rights_issue`, `price_adjustment`.
+- Capital and price events: `capital_increase`, `stock_split`, `bonus_issue`, `rights_issue`, `share_count_change`, `price_adjustment`.
 - Distribution: `cash_dividend`.
 - Trading status: `suspension`, `resumption`.
 - Weights: `weight_rebalance`.
