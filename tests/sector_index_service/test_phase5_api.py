@@ -599,3 +599,53 @@ def test_phase5_filter_uses_latest_data_quality_not_calculation_status(tmp_path)
     assert total == 1
     assert [row["group_code"] for row in rows] == ["G2"]
 
+def test_phase5_api_reports_coverage_unknown_separately_from_calculation_validity(tmp_path, monkeypatch):
+    path = tmp_path / "api-unknown-coverage.sqlite"
+    _seed(path)
+    client = _client(path, monkeypatch)
+    try:
+        listed = client.get("/api/v1/sector-indices")
+        assert listed.status_code == 200
+        row = next(x for x in listed.json()["data"] if x["sector_code"] == "G1")
+        assert row["calculation_status"] == "valid"
+        assert row["validation_status"] == "coverage_unknown"
+        assert row["data_completeness"] is None
+
+        detail = client.get("/api/v1/sector-indices/G1")
+        assert detail.status_code == 200
+        cap = next(x for x in detail.json()["data"]["indices"]
+                   if x["index_type"] == "sector_cap_price")
+        assert cap["calculation_status"] == "valid"
+        assert cap["validation_status"] == "coverage_unknown"
+    finally:
+        api.app.dependency_overrides.clear()
+
+
+def test_phase5_api_quality_filter_uses_validation_status(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "api-quality-filter.sqlite"
+    _seed(path)
+    with sqlite3.connect(path) as connection:
+        connection.executemany(
+            """INSERT INTO index_data_quality
+            (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
+             missing_observations,quality_status,calculated_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            [
+                ("G1:sector_cap_price", "2026-01-03", None, 2, None, None,
+                 "coverage_unknown", "2026-01-03T16:00:00Z"),
+                ("G2:sector_cap_price", "2026-01-03", 4, 2, 0.5, 2,
+                 "incomplete", "2026-01-03T16:00:00Z"),
+            ],
+        )
+    client = _client(path, monkeypatch)
+    try:
+        response = client.get("/api/v1/sector-indices", params={"status": "incomplete"})
+        assert response.status_code == 200
+        assert [x["sector_code"] for x in response.json()["data"]] == ["G2"]
+        unknown = client.get("/api/v1/sector-indices", params={"status": "coverage_unknown"})
+        assert unknown.status_code == 200
+        assert [x["sector_code"] for x in unknown.json()["data"]] == ["G1"]
+    finally:
+        api.app.dependency_overrides.clear()
+
