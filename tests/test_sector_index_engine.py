@@ -1,0 +1,76 @@
+import sqlite3
+import unittest
+from sector_index_service.api import calculate_sector_indices
+from sector_index_service.engine.index_calculator import DailyObservation, calculate_index, IndexCalculationError
+from sector_index_service.engine.divisor_adjustment import adjust_divisor, index_level
+from sector_index_service.engine.equal_weight import equal_weights, rebalance_key
+from sector_index_service.models.index import IndexDefinition, WeightingMethod, ReturnMethod
+from sector_index_service.models.constituent import Constituent
+from sector_index_service.models.corporate_action import CorporateAction, CorporateActionType
+from sector_index_service.repositories.index_repository import IndexRepository
+from sector_index_service.repositories.constituent_repository import ConstituentRepository
+
+class SectorIndexEngineTests(unittest.TestCase):
+    def members(self, symbols=("A", "B")):
+        return [Constituent(s, "10", "2026-01-01") for s in symbols]
+
+    def observations(self):
+        return [DailyObservation("A", "2026-01-01", 100, 100), DailyObservation("B", "2026-01-01", 100, 50),
+                DailyObservation("A", "2026-01-02", 110, 100), DailyObservation("B", "2026-01-02", 90, 50)]
+
+    def test_four_series_are_separate_and_base_at_1000(self):
+        result = calculate_sector_indices("10", self.observations(), self.members())
+        self.assertEqual(set(result), {"sector_cap_price", "sector_equal_price", "sector_cap_total_return", "sector_equal_total_return"})
+        self.assertTrue(all(s.points[0].value == 1000 for s in result.values()))
+        self.assertAlmostEqual(result["sector_cap_price"].points[-1].value, 1033.3333333333, places=6)
+        self.assertAlmostEqual(result["sector_equal_price"].points[-1].value, 1000, places=6)
+        self.assertIsNot(result["sector_cap_price"], result["sector_cap_total_return"])
+
+    def test_total_return_adds_verified_cash_distribution(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 95, 10)]
+        event = CorporateAction("A", "2026-01-02", CorporateActionType.CASH_DIVIDEND, cash_per_share=5, verified=True)
+        price = calculate_index(IndexDefinition("p", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.PRICE), rows, self.members(("A",)))
+        total = calculate_index(IndexDefinition("tr", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.TOTAL_RETURN), rows, self.members(("A",)), [event])
+        self.assertAlmostEqual(price.points[-1].value, 950)
+        self.assertAlmostEqual(total.points[-1].value, 1000)
+
+    def test_unverified_action_is_rejected(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 95, 10)]
+        event = CorporateAction("A", "2026-01-02", CorporateActionType.CASH_DIVIDEND, cash_per_share=5, verified=False)
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            calculate_index(IndexDefinition("tr", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.TOTAL_RETURN), rows, self.members(("A",)), [event])
+
+    def test_split_does_not_create_price_return(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 50, 20)]
+        event = CorporateAction("A", "2026-01-02", CorporateActionType.STOCK_SPLIT, share_multiplier=2, verified=True)
+        series = calculate_index(IndexDefinition("p", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.PRICE), rows, self.members(("A",)), [event])
+        self.assertAlmostEqual(series.points[-1].value, 1000)
+
+    def test_equal_weight_rebalance_frequency_keys(self):
+        self.assertEqual(equal_weights(["B", "A"]), {"A": .5, "B": .5})
+        self.assertEqual(rebalance_key("2026-04-15", "monthly"), "2026-04")
+        self.assertEqual(rebalance_key("2026-04-15", "quarterly"), "2026-Q2")
+
+    def test_missing_and_stale_observations_fail_closed(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 101, 10, stale=True)]
+        with self.assertRaises(IndexCalculationError):
+            calculate_index(IndexDefinition("p", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE), rows, self.members(("A",)))
+
+    def test_divisor_continuity_helpers(self):
+        divisor = adjust_divisor(1000, 120000)
+        self.assertEqual(divisor, 120)
+        self.assertEqual(index_level(120000, divisor), 1000)
+
+    def test_sqlite_repositories_round_trip(self):
+        db = sqlite3.connect(":memory:")
+        indices, constituents = IndexRepository(db), ConstituentRepository(db)
+        indices.initialize(); constituents.initialize()
+        result = calculate_sector_indices("10", self.observations(), self.members())
+        indices.save_series(result["sector_cap_price"])
+        loaded = indices.load_series("sector_cap_price")
+        self.assertEqual(loaded, result["sector_cap_price"])
+        constituents.replace_group("10", self.members())
+        self.assertEqual(constituents.list_group("10"), tuple(self.members()))
+
+if __name__ == "__main__":
+    unittest.main()
