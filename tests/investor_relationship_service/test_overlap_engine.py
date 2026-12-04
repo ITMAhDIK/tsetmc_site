@@ -259,7 +259,9 @@ def test_inferred_identity_reduces_score_and_is_reported_separately():
     inferred, _, _ = build(inferred_rows, ("A", "B"))
 
     assert inferred[0]["score"] < verified[0]["score"]
-    assert inferred[0]["inferred_identity_evidence_count"] > 0
+    # Count both sides of each shared observation from provenance status,
+    # not from a confidence threshold (which is a separate signal).
+    assert inferred[0]["inferred_identity_evidence_count"] == 8
     assert inferred[0]["verified_or_direct_identity_evidence_count"] == 0
 
 
