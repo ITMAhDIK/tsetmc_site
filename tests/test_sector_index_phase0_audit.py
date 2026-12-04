@@ -75,6 +75,10 @@ class SectorIndexPhase0AuditTests(unittest.TestCase):
         self.assertEqual(sources["daily close price"]["status"], "present_requires_completeness_validation")
         self.assertEqual(sources["cash dividends"]["status"], "candidate_source_requires_action_type_validation")
         self.assertIn("corporate_actions", sources["cash dividends"]["available_tables_or_files"])
+        contract = report["phase1_input_contract"]
+        self.assertTrue(contract["price_indices_structurally_loadable"])
+        self.assertFalse(contract["total_return_structurally_loadable"])
+        self.assertFalse(contract["membership_is_historical"])
 
     def test_history_coverage_reports_ranges_and_duplicates(self):
         report = audit_database(self.db, self.reference)
