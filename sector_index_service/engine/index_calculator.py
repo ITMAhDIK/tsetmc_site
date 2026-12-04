@@ -163,7 +163,8 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "entrants": sorted(entrants),
             "removed": sorted(previous_active - active),
             "excluded_stale": 0,
-            "weights": closing_weights,\n            "applied_weights": applied_weights,
+            "weights": closing_weights,
+            "applied_weights": applied_weights,
         }))
         previous_rows, previous_active, previous_date = current_rows, active, date
 
