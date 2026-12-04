@@ -56,3 +56,18 @@ Integration cases include as-of share counts, reference-only exclusion, missing 
 - Current sector classification is used as a snapshot; historical group membership is not inferred.
 - Divisor methodology for IPOs, removals, rights issues, and full basket turnover still needs further implementation and validation.
 - Full production data coverage and dividend completeness are not certified by structural tests.
+
+
+## Real-data cross-phase validation — 47 newly uploaded workbooks
+
+The additional Phase 1–3 integration run is [47437483034](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47437483034) and succeeded. Its report artifact is named `sector-index-phase123-47-real-data-report`.
+
+- The 47 smallest workbooks from the 102 newly added XLSX files were selected by Git blob size and pinned in `tests/fixtures/sector_index_phase123_47_manifest.json`.
+- All 47 file hashes, workbook sheets, and required price/share headers validated.
+- 26 workbooks matched the current `cSecVal` sector reference; 21 did not. The separate classification workbook only contains market/board classification, not `cSecVal`, so no group codes were guessed.
+- Fourteen mapped groups were exercised. Phase 2 membership persistence and event adaptation passed in all fourteen.
+- Six groups completed all four series; full Phase 1 and Phase 3 outputs matched, including index values, daily returns, divisors, weights, and active constituents. Exact reruns were idempotent.
+- Eight groups had one or more missing active-constituent price observations. For each, Phase 1 and Phase 3 identified the same first gap; Phase 3 logged the error, persisted no point on the failed date, kept the last valid checkpoint, and resumed idempotently. Phase 1 and Phase 3 also matched across all four series up to the last valid date.
+- There were zero workbook-integrity failures, zero workbook-structure failures, and zero unexpected cross-phase integration errors.
+
+The overall report is `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`, not a production pass. Missing price observations and the 21 unresolved sector mappings remain source-data blockers. Historical membership and complete verified cash-dividend coverage are still not certified by this test.
