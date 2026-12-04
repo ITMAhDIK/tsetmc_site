@@ -150,6 +150,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
         errors = self.checkpoints.errors("10")
         self.assertEqual(errors[-1]["error_date"], "2026-01-02")
         self.assertIn("B", errors[-1]["message"])
+        self.assertEqual(errors[-1]["instrument_id"], "B")
 
     def test_algorithm_version_change_requires_rebuild_from_origin(self):
         rows = self.observations([
