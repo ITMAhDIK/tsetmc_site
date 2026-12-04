@@ -1,3 +1,4 @@
+import math
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -290,6 +291,39 @@ class IndexRepository:
         definition_rows = self._definition_rows(definitions)
         if not definition_rows:
             raise ValueError("cannot promote a run without definitions")
+        data_quality = list(data_quality or ())
+        normalized_quality = []
+        for item in data_quality:
+            expected = item.get("expected_constituents")
+            observed = int(item["observed_constituents"])
+            supplied_ratio = item.get("coverage_ratio")
+            supplied_missing = item.get("missing_observations")
+            if expected is None:
+                if supplied_ratio is not None or supplied_missing is not None:
+                    raise ValueError("coverage ratio and missing count require an expected constituent denominator")
+                status = "coverage_unknown"
+                missing = None
+                ratio = None
+            else:
+                expected = int(expected)
+                if expected <= 0 or observed < 0 or observed > expected:
+                    raise ValueError("coverage counts are outside the valid range")
+                ratio = observed / expected
+                missing = expected - observed
+                if supplied_ratio is not None and (
+                    not math.isfinite(float(supplied_ratio))
+                    or not math.isclose(float(supplied_ratio), ratio, rel_tol=1e-9, abs_tol=1e-9)
+                ):
+                    raise ValueError("coverage ratio does not reconcile with observed and expected constituents")
+                if supplied_missing is not None and int(supplied_missing) != missing:
+                    raise ValueError("coverage missing count does not reconcile with expected constituents")
+                status = "complete" if missing == 0 else "incomplete"
+            normalized_quality.append({
+                **item, "expected_constituents": expected,
+                "observed_constituents": observed, "coverage_ratio": ratio,
+                "missing_observations": missing, "quality_status": status,
+            })
+        data_quality = normalized_quality
         group_code = definitions[0].group_code
         all_index_ids = [f"{group_code}:{variant.value}" for variant in IndexVariant]
         placeholders = ",".join("?" for _ in all_index_ids)
@@ -375,7 +409,7 @@ class IndexRepository:
                     f"""INSERT INTO index_data_quality
                     (index_id,date,expected_constituents,observed_constituents,coverage_ratio,
                      missing_observations,quality_status,calculated_at)
-                    SELECT index_id,date,NULL,constituent_count,NULL,NULL,quality_status,?
+                    SELECT index_id,date,NULL,constituent_count,NULL,NULL,'coverage_unknown',?
                     FROM index_daily_values WHERE index_id IN ({selected_placeholders})""",
                     [completed_at, *index_ids],
                 )
