@@ -6,6 +6,7 @@ on:
       - 'sector_index_service/**'
       - 'tools/sector_index_phase0_audit.py'
       - 'tests/test_sector_index_engine.py'
+      - 'tests/test_sector_index_phase0_audit.py'
       - 'tests/test_sector_index_integration.py'
       - '.github/workflows/sector-index-phase1.yml'
   pull_request:
@@ -14,6 +15,7 @@ on:
       - 'sector_index_service/**'
       - 'tools/sector_index_phase0_audit.py'
       - 'tests/test_sector_index_engine.py'
+      - 'tests/test_sector_index_phase0_audit.py'
       - 'tests/test_sector_index_integration.py'
   workflow_dispatch:
 jobs:
@@ -26,6 +28,8 @@ jobs:
           python-version: '3.12'
       - name: Compile Phase 0 and Phase 1
         run: python -m compileall -q sector_index_service tools/sector_index_phase0_audit.py
+      - name: Run Phase 0 audit tests
+        run: python -m unittest discover -s tests -p 'test_sector_index_phase0_audit.py' -v
       - name: Run Phase 1 engine tests
         run: python -m unittest discover -s tests -p 'test_sector_index_engine.py' -v
       - name: Run Phase 0 to Phase 1 integration tests
