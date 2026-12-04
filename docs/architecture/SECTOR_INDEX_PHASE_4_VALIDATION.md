@@ -116,6 +116,16 @@ The Phase 4 fetcher now uses the TSETMC CDN routes:
 - `Index/GetIndexB2History/{index_code}` for the available published
   index-level history.
 
+The fetcher also requests the official current member snapshot and
+`relatedCompanyThirtyDayHistory` for the official TEDPIX and equal-weight market
+indices. The independent runner compares TEDPIX only with free-float-adjusted
+market-cap weights and compares the official equal-weight index only with equal
+constituent weights. These comparisons are reported separately in
+`market_benchmark_comparison.csv` and in
+`benchmark_metrics.json.market_index_comparisons`. Missing free-float inputs
+are reported as unavailable; issued-share market value is never substituted for
+TEDPIX free-float weighting.
+
 The independent validation runner uses the official membership count as the
 group denominator and reports selected-sample coverage against that count.
 It also builds a fixed-current-membership 30-day diagnostic price index:
@@ -157,7 +167,7 @@ reinvestment methodology are available.
 | Phase 4 implementation validation gate | **BLOCKED_PENDING_METHODOLOGY_ALIGNMENT**; 30-day diagnostics are available but do not certify historical membership, free-float weights or divisor treatment |
 | Historical price index for all groups | incomplete |
 | Total-return index | not supported by current sample |
-| Official market and equal-weight benchmark | published histories are collected; full-universe member-price comparison is not yet certified |
+| Official market and equal-weight benchmark | current membership and 30-day member-price diagnostics are compared when available; historical membership and full methodology alignment are not certified |
 | Official industry benchmarks | 30-day equal/cap-weight diagnostics are calculated where inputs permit; methodology alignment remains blocked |
 | Historical completeness | observed overlap reported; expected-session completeness unavailable |
 | Reproducibility evidence | selected workbook snapshot pinned by Git commit and tree SHA; production historical rebuild equivalence not certified |
