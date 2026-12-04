@@ -79,9 +79,19 @@ jobs:
               groups = list(csv.DictReader(f))
           assert audit["inventory"]["instrument_workbook_count"] >= 240, audit["inventory"]
           assert official["status"] == "pass"
-          assert len(groups) == official["counts"]["official_industry_index_count"], (len(groups), official["counts"])
+          expected_groups = set(official["official_index_membership_counts"]) | {
+              str(item.get("sector_code") or "").strip()
+              for item in official["instruments"].values()
+              if str(item.get("sector_code") or "").strip()
+          }
+          assert {row["group_code"] for row in groups} == expected_groups
           assert len(groups) > 0
-          assert all(int(row["official_index_member_count"]) > 0 for row in groups)
+          for row in groups:
+              if row["official_index_published"] == "True":
+                  assert int(row["official_index_member_count"]) > 0, row
+              else:
+                  assert int(row["official_index_member_count"]) == 0, row
+                  assert row["official_index_history_status"] == "not_published", row
           assert metrics["status"] == "diagnostic_comparison_available", metrics["status"]
           assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
           assert provenance["input_dataset_revision"] == "679ecac29ecf182da00c64c2400ef84664947ab2"
@@ -89,7 +99,7 @@ jobs:
           assert provenance["production_database_touched"] is False
           print(json.dumps({
               "instrument_workbooks_scanned": audit["inventory"]["instrument_workbook_count"],
-              "official_industry_groups": len(groups),
+              "classified_or_published_industry_groups": len(groups),
               "official_member_total": official["counts"]["official_index_member_total"],
               "official_reference_observations": metrics["official_reference_observations"],
               "benchmark_status": metrics["status"],
