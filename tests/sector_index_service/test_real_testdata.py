@@ -495,6 +495,11 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
         f"skipped={skipped_groups}"
     )
 
+    unique_instrument_codes = {
+        constituent.ins_code
+        for job in jobs.values()
+        for constituent in job["constituents"]
+    }
     repository = IndexRepository(tmp_path / "official-sector-index-integration.sqlite")
     results = run_backfill_groups(
         repository, jobs, max_workers=4, batch_size=20, writer_queue_size=8
@@ -520,7 +525,7 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
         ).fetchone()[0] > 0
         assert connection.execute(
             "SELECT COUNT(*) FROM instrument_metadata"
-        ).fetchone()[0] == total_constituents
+        ).fetchone()[0] == len(unique_instrument_codes)
         invalid_weight_sets = connection.execute(
             """SELECT COUNT(*) FROM (
             SELECT index_id,valid_from,SUM(weight) AS total_weight
@@ -545,6 +550,7 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
     print(json.dumps({
         "official_groups_built": len(jobs),
         "official_constituents_built": total_constituents,
+        "unique_official_instruments_built": len(unique_instrument_codes),
         "skipped_groups": skipped_groups,
         "common_sessions_by_group": {
             group: len({row.date for row in job["observations"]})
