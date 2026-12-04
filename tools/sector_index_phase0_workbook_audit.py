@@ -10,7 +10,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 DATA_REPO = "ITMAhDIK/tsetmc-affinity-test-data"
-DATA_REF = "main"
+DATA_REF = "679ecac29ecf182da00c64c2400ef84664947ab2"
 REQUIRED_SHEETS = {
     "company_history": {"symbol", "date", "total_company_shares", "total_shares_basis"},
     "shareholders": {"symbol", "shareholder_id", "id_scheme", "identity_verification_status"},
