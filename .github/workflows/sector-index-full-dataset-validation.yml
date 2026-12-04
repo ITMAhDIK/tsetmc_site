@@ -62,7 +62,7 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python tools/run_sector_index_phase4_validation.py .test-data/tsetmc-affinity-test-data --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/tsetmc_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --output reports/sector_index_validation
+          python tools/run_sector_index_phase4_validation.py .test-data/tsetmc-affinity-test-data --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/tsetmc_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --audit-report output/sector_index_phase0_testdata_audit.json --output reports/sector_index_validation
       - name: Verify Phase 4 coverage report and preserve the methodology gate
         env:
           PYTHONPATH: .
