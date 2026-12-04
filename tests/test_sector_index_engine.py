@@ -92,6 +92,12 @@ class SectorIndexEngineTests(unittest.TestCase):
         self.assertEqual(rebalance_key("2026-04-15", "monthly"), "2026-04")
         self.assertEqual(rebalance_key("2026-04-15", "quarterly"), "2026-Q2")
 
+    def test_empty_base_date_membership_is_rejected(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10)]
+        with self.assertRaisesRegex(IndexCalculationError, "no eligible constituents"):
+            calculate_index(IndexDefinition("p", "different-group", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+                            rows, self.members(("A",)))
+
     def test_missing_and_stale_observations_fail_closed(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 101, 10, stale=True)]
         with self.assertRaises(IndexCalculationError):
