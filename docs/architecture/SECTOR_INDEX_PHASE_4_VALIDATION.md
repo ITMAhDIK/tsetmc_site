@@ -20,7 +20,7 @@ weights, divisor adjustments, corporate-action treatment or trading-state
 semantics across the full published index history. The runner intentionally
 exits non-zero while those methodology gates remain open.
 
-The pinned 147-workbook sample is not the exchange-wide universe. Its
+The selected workbook sample is not the exchange-wide universe. Its
 shareholder valuation prices are not silently relabeled as certified exchange
 closes, and its dated share observations are not treated as a complete
 historical issued-share ledger.
@@ -53,8 +53,12 @@ The independent examples verify:
 
 ## Selected real workbook sample
 
-The test-data repository is pinned to
-`ITMAhDIK/tsetmc-affinity-test-data@d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`. These are official TSETMC-published instrument/workbook records curated into a selected research sample; the sample provenance is official, while its coverage is not exchange-wide.
+The dedicated Phase 1–3 selected-workbook smoke-test repository is pinned to
+`ITMAhDIK/tsetmc-affinity-test-data@d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`.
+These are official TSETMC-published instrument/workbook records curated into a
+selected research sample; the sample provenance is official, while its
+coverage is not exchange-wide. The separate full-dataset Phase 4 audit uses
+the 249-workbook snapshot and revision recorded below.
 The current full-dataset validation workflow audits 249 instrument workbooks
 from the pinned dataset revision
 `679ecac29ecf182da00c64c2400ef84664947ab2`. The latest audit found 1,173
@@ -64,7 +68,12 @@ sample, and 52 workbooks outside the eligible classification. The sample is
 therefore not the exchange-wide universe, even though its source records are
 official TSETMC workbooks.
 
-The Phase 4 job regenerates machine-readable reports from the selected sample. The immutable dataset Git tree is `f158113e0324ff587152972042927a776ca151a2`, pinned by commit `d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`:
+The Phase 1–3 smoke-test job regenerates machine-readable reports from the
+older selected sample. Its immutable dataset Git tree is
+`f158113e0324ff587152972042927a776ca151a2`, pinned by commit
+`d6ea5a653bdb33725631d3c1e3aa4f3810ec8667`. The current Phase 4 full-dataset
+workflow separately regenerates its reports from the 249-workbook revision
+`679ecac29ecf182da00c64c2400ef84664947ab2`:
 `group_coverage.csv`, `universe_reconciliation.csv`, `data_quality.csv`,
 `corporate_action_validation.csv`, `historical_continuity.csv`,
 `benchmark_comparison.csv`, `anomaly_register.csv`,
