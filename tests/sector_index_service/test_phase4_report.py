@@ -149,7 +149,9 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     assert metrics["comparison_counts"]["groups_with_equal_weight_diagnostic"] == 2
     assert metrics["comparison_counts"]["groups_with_cap_weight_diagnostic"] == 2
     assert {row["index_key"] for row in metrics["market_index_comparisons"]} == {
-        "tedpix_issued_shares", "tedpix_free_float_candidate", "equal_weight"
+        "tedpix_total_return", "equal_weight_total_return",
+        "price_weighted_issued_shares", "price_weighted_free_float_candidate",
+        "price_equal_weight",
     }
     assert all(row["comparison_status"] == "insufficient_data" for row in metrics["market_index_comparisons"])
 
