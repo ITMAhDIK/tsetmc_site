@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Phase 4 read-only validation artifacts from the selected workbook sample."""
+"""Build Phase 4 read-only validation artifacts from the complete pinned workbook repository."""
 from __future__ import annotations
 
 import argparse
@@ -157,8 +157,9 @@ def build_reports(
     output_dir: Path,
     dataset_revision: str,
     industry_classification_path: Path | None = None,
+    dataset_tree_sha: str | None = None,
 ) -> dict:
-    audit = audit_dataset(dataset_dir, minimum_workbooks=140)
+    audit = audit_dataset(dataset_dir, minimum_workbooks=240)
     if not audit["acceptance"]["phase0_dataset_gate_pass"]:
         raise SystemExit("Phase 0 selected-dataset audit failed; Phase 4 report not certified")
     if industry_classification_path is None or not industry_classification_path.is_file():
@@ -408,10 +409,10 @@ def build_reports(
         "methodology_version": "1.2",
         "input_dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
         "input_dataset_revision": dataset_revision,
-        "input_dataset_tree_sha": "f158113e0324ff587152972042927a776ca151a2",
+        "input_dataset_tree_sha": dataset_tree_sha,
         "input_audit_version": audit["audit_version"],
-        "input_snapshot_fingerprint": "git-tree-sha1:f158113e0324ff587152972042927a776ca151a2",
-        "note": "The immutable Git tree identifies the exact selected workbook repository snapshot. It is a repository-level content identifier, not a row-level hash of parsed or normalized records; production historical rebuild equivalence remains unverified.",
+        "input_snapshot_fingerprint": f"git-tree-sha1:{dataset_tree_sha}" if dataset_tree_sha else None,
+        "note": "The immutable Git tree identifies the exact complete workbook repository snapshot used for this run. It is a repository-level content identifier, not a row-level hash of parsed or normalized records; production historical rebuild equivalence remains unverified.",
         "production_database_touched": False,
         "isolated_read_only_audit": True,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -422,9 +423,9 @@ def build_reports(
         "- Production database modified: **No**",
         "- Phase 4 implementation gate: **BLOCKED** pending official index weighting and divisor methodology alignment",
         "- Industry classification: **official cSecVal/lSecVal** fetched from TSETMC; cgrValCot retained separately as market-group metadata",
-        "- Source data: **official TSETMC-published instrument records**, selected sample (not the full exchange universe)",
+        "- Source data: **all instrument workbooks in the pinned test-data repository** (not the full exchange universe)",
         f"- Official index-level benchmark status: **{benchmark['status']}** ({benchmark['comparison_counts']['groups_with_equal_weight_diagnostic']} equal-weight and {benchmark['comparison_counts']['groups_with_cap_weight_diagnostic']} cap-weight diagnostics computed across official industry indices)",
-        "- Price-series status: **incomplete** for all groups (selected workbook sample is not the full universe)",
+        "- Price-series status: **incomplete** for all groups (the repository is a test sample, not the full exchange universe)",
         "- Total-return status: **not supported** (validated complete dividend ledger absent)",
         "- Suspension-state status: **incomplete** (PriceObservation has no explicit trading_state/suspension field)",
         "",
@@ -454,10 +455,11 @@ def main():
     parser.add_argument("--output", default="reports/sector_index_validation")
     parser.add_argument("--dataset-revision", default="d6ea5a653bdb33725631d3c1e3aa4f3810ec8667")
     parser.add_argument("--industry-classification", required=True)
+    parser.add_argument("--dataset-tree-sha", required=True)
     args = parser.parse_args()
     result = build_reports(
         Path(args.dataset_dir), Path(args.output), args.dataset_revision,
-        Path(args.industry_classification),
+        Path(args.industry_classification), args.dataset_tree_sha,
     )
     print(json.dumps({
         "group_count": result["group_count"],
