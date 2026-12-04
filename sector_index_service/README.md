@@ -24,6 +24,7 @@ All series use one common group base date and base value (default 1000). The two
 - \`share_change\` does not masquerade as a split or dividend. The dated shares input and divisor handle its non-market market-cap change.
 - \`valid_to\` on membership is exclusive. A removed constituent still needs a valid observation on the removal date to calculate its final included return.
 - Missing active or removal-date prices, invalid prices/shares, duplicate records, overlapping membership, and unverified corporate actions fail closed. No zero-return substitution or forward-fill is performed.
+- A suspended member must carry an explicitly marked official carried-forward close with a source reference; a changed price while marked suspended is rejected. Resumption is valued from the last official close, and prior-close weights remain in force for the suspension session.
 - Calculation uses Decimal arithmetic at precision 34. SQLite REAL conversion occurs only at the persistence boundary. An SHA-256 fingerprint binds the immutable inputs and algorithm version.
 
 ## Total-return data gate
