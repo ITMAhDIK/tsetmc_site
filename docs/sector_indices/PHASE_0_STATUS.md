@@ -58,3 +58,33 @@ Replace the example database path with the actual read-only source database path
 ## Phase 0 exit gate
 
 Do not start index formulas until the real-database report is generated, every database-only/reference-only/unclassified instrument is explained, market-segment coverage is reconciled, source-field completeness is reviewed, and the synthetic tests plus real-data validation have been executed successfully.
+
+
+## Real workbook sample validation — 2026-12-04
+
+A deterministic real-data sample was added from `ITMAhDIK/tsetmc-affinity-test-data`:
+
+- Selection: the 47 smallest `.xlsx` files by Git tree blob size, plus the explicitly requested `وسپهر3_7938050719939504.xlsx` because that workbook is not among the 47 smallest (rank 140 by size).
+- Total selected: **48 workbooks**, **8,484,284 bytes** (about 8.1 MiB).
+- The manifest is pinned at `tests/fixtures/sector_index_phase0_workbooks.tsv`; the selection is deterministic for the inspected dataset commit.
+- All 48 workbooks downloaded and opened successfully with openpyxl.
+- All 48 passed the required worksheet and header contract checks for `company_history`, `shareholders`, `holdings_history`, `corporate_actions`, `reconciliation`, `data_gaps`, `errors`, and `metadata`.
+- Workbook-level quality summaries include date ranges, duplicate instrument/date and instrument/date/holder keys, missing/nonpositive share observations, action types, reconciliation severities, and data-gap categories.
+- GitHub Actions run **47410336874** completed successfully on `own_index` commit `92f765e4077829f91689058472de48e4d348a372`. The five synthetic SQLite audit tests passed, the audit modules compiled, and all 48 workbook schema/data-quality audits completed. The JSON report is uploaded as the `sector-index-phase0-workbook-audit` workflow artifact.
+
+### What the sample reveals
+
+Across the 48 workbooks, the audit counted:
+
+- `company_history`: 11,084 data rows; 1,625 rows have missing `total_company_shares`.
+- `holdings_history`: 30,407 data rows; 4,410 rows have missing `shares`; 2,317 rows have missing `total_company_shares`.
+- `corporate_actions`: 17 records in total, with action labels including `capital_increase`, `issued_shares_increase`, and `price_adjustment`. These labels and their verification fields must be reviewed before treating them as fully verified corporate-action history.
+- `reconciliation`: 28,920 records.
+- `data_gaps`: 9,136 records.
+- `errors`: 3,899 records.
+
+For the explicitly requested `وسپهر3` workbook alone, the sample contains 1,657 company-history rows, 4,173 holder-history rows, one corporate-action row, 5,114 reconciliation rows, and 406 data-gap rows. Its data-gap sheet includes missing holder snapshots, price/market-value observations, and share observations. The workbook therefore supplies useful real historical share/holder evidence, but it also demonstrates material incompleteness that must remain visible.
+
+### Remaining Phase 0 blockers
+
+**Acceptance remains NOT PASSED.** This workbook sample is not a substitute for the live Tloomberg database audit. It does not establish the complete instrument universe or TSE/IFB/ETF/commodity/energy coverage, complete daily adjusted price history, point-in-time shares for every instrument/date, historical group membership, or complete verified cash-dividend history. The real SQLite audit and its reconciliation/coverage evidence are still required before Phase 0 can pass or any index formulas can be implemented.
