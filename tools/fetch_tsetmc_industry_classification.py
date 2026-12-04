@@ -257,6 +257,22 @@ def fetch_market_index_history(key: str, code: str, timeout: float):
     }
 
 
+def classification_fetch_status(
+    selected_coverage: float,
+    membership_mismatches: list[str],
+    groups_with_history_failure: list[str],
+    market_history_ok: bool,
+    *,
+    classification_only: bool = False,
+) -> str:
+    """An absent published industry index is reportable, not a failed API fetch."""
+    if selected_coverage != 1.0 or membership_mismatches:
+        return "blocked"
+    if not classification_only and (groups_with_history_failure or not market_history_ok):
+        return "blocked"
+    return "pass"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("dataset_dir")
@@ -384,10 +400,16 @@ def main():
         fetched[code]["sector_code"] for code in selected_codes
         if fetched.get(code, {}).get("sector_code")
     }
-    selected_groups_missing_official_index = sorted(
-        code for code in selected_sector_codes
-        if code not in catalogue_by_sector or histories.get(code, {}).get("history_status") != "ok"
+    selected_groups_without_official_index = sorted(
+        code for code in selected_sector_codes if code not in catalogue_by_sector
     ) if not args.classification_only else []
+    selected_groups_with_history_failure = sorted(
+        code for code in selected_sector_codes
+        if code in catalogue_by_sector and histories.get(code, {}).get("history_status") != "ok"
+    ) if not args.classification_only else []
+    selected_groups_missing_official_index = sorted(
+        set(selected_groups_without_official_index) | set(selected_groups_with_history_failure)
+    )
     selected_membership_mismatches = sorted(
         code for code in selected_codes
         if fetched.get(code, {}).get("identity_membership_mismatch")
@@ -418,15 +440,12 @@ def main():
         else bool(market_histories) and all(x.get("history_status") == "ok" for x in market_histories.values())
     )
     successful_history_count = sum(x.get("history_status") == "ok" for x in histories.values())
-    status = (
-        "pass"
-        if selected_coverage == 1.0
-        and not selected_membership_mismatches
-        and (
-            args.classification_only
-            or (not selected_groups_missing_official_index and market_history_ok)
-        )
-        else "blocked"
+    status = classification_fetch_status(
+        selected_coverage,
+        selected_membership_mismatches,
+        selected_groups_with_history_failure,
+        market_history_ok,
+        classification_only=args.classification_only,
     )
 
     for code, record in fetched.items():
@@ -458,6 +477,8 @@ def main():
             "official_index_unique_member_count": len(membership_to_group),
             "official_industry_histories_successful": successful_history_count,
             "official_industry_histories_total": len(histories),
+            "selected_groups_without_official_index_count": len(selected_groups_without_official_index),
+            "selected_groups_with_history_failure_count": len(selected_groups_with_history_failure),
             "market_index_histories_ok": market_history_ok,
         },
         "classification_semantics": {
@@ -473,6 +494,8 @@ def main():
         "official_index_membership_counts": dict(sorted(official_membership_counts.items())),
         "selected_workbook_missing_sector_codes": selected_missing,
         "selected_groups_missing_official_index": selected_groups_missing_official_index,
+        "selected_groups_without_official_index": selected_groups_without_official_index,
+        "selected_groups_with_history_failure": selected_groups_with_history_failure,
         "selected_membership_mismatches": selected_membership_mismatches,
         "selected_not_in_official_membership": selected_not_in_official_membership,
         "membership_ambiguous_codes": sorted(membership_ambiguous_codes),
