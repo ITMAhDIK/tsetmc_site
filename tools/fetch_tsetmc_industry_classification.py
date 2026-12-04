@@ -158,6 +158,27 @@ def fetch_identity(code: str, record: dict, timeout: float):
             "identity_status": "ok" if sector_code else "missing_sector_code",
             "mapping_source": "Instrument/GetInstrumentIdentity",
         })
+        info_url = f"{BASE}/Instrument/GetInstrumentInfo/{code}"
+        try:
+            info_payload = fetch_json(info_url, timeout=timeout)
+            info = info_payload.get("instrumentInfo") or info_payload
+            if not isinstance(info, dict):
+                raise RuntimeError("instrument info payload is not an object")
+            result.update({
+                "instrument_info_status": "ok",
+                "instrument_info_source": info_url,
+                "free_float_pct": payload_number(info.get("kAjCapValCpsIdx")),
+                "shares_outstanding": (
+                    shares_value or payload_number(info.get("zTitad"))
+                ),
+            })
+        except Exception as info_exc:
+            result.update({
+                "instrument_info_status": "fetch_error",
+                "instrument_info_source": info_url,
+                "instrument_info_error": f"{type(info_exc).__name__}: {info_exc}",
+                "free_float_pct": None,
+            })
         return code, result
     except Exception as exc:
         result = dict(record)
