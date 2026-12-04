@@ -287,13 +287,33 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
                 _pick(action_cols, ("old_total_shares", "old_shares")) and
                 _pick(action_cols, ("new_total_shares", "new_shares"))
             )
+        dividend_contract = {"table": None, "ready": False, "missing_columns": ["cash dividend source"]}
+        for candidate in ("dividends", "cash_dividends", "corporate_actions"):
+            if candidate not in tables:
+                continue
+            dividend_cols = set(tables[candidate])
+            dividend_fields = {
+                "instrument_id": _pick(dividend_cols, ("ins_code", "instrument_id")),
+                "effective_date": _pick(dividend_cols, ("ex_date", "effective_date", "date")),
+                "cash_per_share": _pick(dividend_cols, ("cash_per_share", "dividend_per_share", "amount_per_share")),
+                "verification": _pick(dividend_cols, ("verification_status", "verified", "status")),
+            }
+            missing = [key for key, value in dividend_fields.items() if value is None]
+            if not missing:
+                dividend_contract = {"table": candidate, "ready": True,
+                                     "columns": dividend_fields, "missing_columns": []}
+                break
+            if candidate == "corporate_actions":
+                dividend_contract = {"table": candidate, "ready": False,
+                                     "columns": dividend_fields, "missing_columns": missing}
         price_index_ready = price_contract["ready"] and shares_contract["ready"] and sector_contract["ready"]
-        total_return_ready = price_index_ready and action_contract["ready"] and action_contract.get("cash_per_share_available", False)
+        total_return_ready = price_index_ready and dividend_contract["ready"]
         phase1_input_contract = {
             "price_history": price_contract,
             "historical_total_shares": shares_contract,
             "sector_membership_snapshot": sector_contract,
             "corporate_actions": action_contract,
+            "cash_dividend_source": dividend_contract,
             "price_indices_structurally_loadable": price_index_ready,
             "total_return_structurally_loadable": total_return_ready,
             "membership_is_historical": False,
