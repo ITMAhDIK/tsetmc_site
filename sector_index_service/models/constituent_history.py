@@ -60,7 +60,35 @@ class IndexEvent:
         date.fromisoformat(self.effective_date)
         if not isfinite(self.adjustment_factor) or self.adjustment_factor <= 0:
             raise ValueError("adjustment_factor must be finite and positive")
-        if self.event_type in {"capital_increase", "stock_split", "bonus_issue", "rights_issue", "share_count_change"} and self.adjustment_factor == 1:
-            raise ValueError("share-changing events require an explicit non-unit adjustment_factor")
-        if self.event_type == "cash_dividend" and self.adjustment_factor != 1:
-            raise ValueError("cash dividends are applied to total-return series; adjustment_factor must remain 1")
+        corporate_types = {"capital_increase", "stock_split", "bonus_issue", "rights_issue",
+                           "share_count_change", "price_adjustment", "cash_dividend"}
+        if self.event_type in corporate_types | {"suspension", "resumption", "group_changed"}:
+            if not (self.source_reference or "").strip():
+                raise ValueError(f"{self.event_type} event requires a source_reference")
+        if self.event_type in {"capital_increase", "stock_split", "bonus_issue", "rights_issue", "share_count_change"}:
+            if self.adjustment_factor == 1:
+                raise ValueError("share-changing events require an explicit non-unit adjustment_factor")
+            metadata = self.metadata or {}
+            if str(metadata.get("verified") or "").strip().lower() not in {"1", "true", "yes", "verified", "confirmed", "approved"}:
+                raise ValueError("share-changing events must be verified")
+            try:
+                old_shares = float(metadata["old_shares"])
+                new_shares = float(metadata["new_shares"])
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("share-changing events require old_shares and new_shares")
+            if not isfinite(old_shares) or not isfinite(new_shares) or old_shares <= 0 or new_shares <= 0:
+                raise ValueError("old_shares and new_shares must be finite and positive")
+            if abs((new_shares / old_shares) - self.adjustment_factor) > 1e-6:
+                raise ValueError("adjustment_factor must equal new_shares / old_shares")
+        if self.event_type == "cash_dividend":
+            if self.adjustment_factor != 1:
+                raise ValueError("cash dividends are applied to total-return series; adjustment_factor must remain 1")
+            metadata = self.metadata or {}
+            try:
+                cash = float(metadata["cash_per_share"])
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("cash_dividend events require cash_per_share")
+            if not isfinite(cash) or cash <= 0:
+                raise ValueError("cash_per_share must be finite and positive")
+            if str(metadata.get("verified") or "").strip().lower() not in {"1", "true", "yes", "verified", "confirmed", "approved"}:
+                raise ValueError("cash_dividend events must be verified")
