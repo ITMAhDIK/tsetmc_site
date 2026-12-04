@@ -88,7 +88,9 @@ jobs:
           assert len(groups) > 0
           for row in groups:
               if row["official_index_published"] == "True":
-                  assert int(row["official_index_member_count"]) > 0, row
+                  assert int(row["official_index_member_count"]) >= 0, row
+                  if int(row["official_index_member_count"]) == 0:
+                      assert row["official_membership_status"] == "empty_membership_snapshot", row
               else:
                   assert int(row["official_index_member_count"]) == 0, row
                   assert row["official_index_history_status"] == "not_published", row
