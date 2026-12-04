@@ -1,7 +1,7 @@
 # Phase 2 — Effective-Dated Constituents and Corporate Events
 
 **Branch:** `own_index`  
-**Status:** Implemented for the tested SQLite contract; isolated CI validation required before acceptance.  
+**Status:** Implemented for the tested SQLite contract; CI passes (47 tests). Production data acceptance remains deferred.\n\n**Latest CI:** [run 47420048511](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47420048511) — 5 Phase 0 + 16 Phase 1 + 14 integration + 12 Phase 2 tests passed.  
 **Scope:** Sector indices only. This phase is independent of Investor Network.
 
 ## Data model
@@ -21,7 +21,7 @@ This is the canonical effective-dated membership table. The previous Phase 1 gro
 | `eligible`, `exclusion_reason` | Explicit eligibility and exclusion state |
 | `source_reference` | Provenance reference |
 
-Membership intervals are scoped to an index namespace and instrument. Overlapping intervals for the same pair are rejected. Closing membership writes an effective end date; older intervals are not overwritten by current group snapshots.
+Membership intervals are scoped to an index namespace and instrument. Overlapping intervals for the same pair are rejected. Closing membership writes an effective end date; older intervals are not overwritten by current group snapshots. `add_membership()` and `close_membership()` also append membership lifecycle events. `transfer_membership()` atomically closes the old group interval on the day before the transfer, opens the new group interval on the effective date, and records the group-change event in both group namespaces.
 
 ### `sector_index_constituent_weights`
 
