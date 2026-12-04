@@ -101,7 +101,7 @@ def main():
         if actual_size != item["size_bytes"]:
             integrity_errors.append({"file": item["filename"], "error": "size_mismatch", "expected": item["size_bytes"], "actual": actual_size})
         hasher = hashlib.sha1()
-        hasher.update(f"blob {actual_size}\\0".encode("ascii"))
+        hasher.update(f"blob {actual_size}\0".encode("ascii"))
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 hasher.update(chunk)
