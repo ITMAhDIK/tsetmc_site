@@ -116,12 +116,12 @@ def calculate_member_price_index(
     free_float_factors: Mapping[str, float] | None = None,
     base_value: float = 1000.0,
 ) -> dict:
-    """Independently chain-link a price index from official constituent closes.
+    """Independently chain-link synchronous observations from official member closes.
 
-    Missing daily closes are carried forward after each member's first valid
-    close, matching the treatment of a suspended constituent with an unchanged
-    exchange-published close. Membership is fixed to the supplied official
-    indexCompany snapshot for this calculation window.
+    A missing price row is not sufficient evidence of a suspension or official
+    carry-forward close. Diagnostics therefore use only dates with an observed
+    close for every supplied official member. Membership is fixed to the
+    supplied current indexCompany snapshot for this calculation window.
     """
     codes = sorted({str(code).strip() for code in member_codes if str(code).strip()})
     if not codes:
@@ -210,11 +210,15 @@ def calculate_member_price_index(
         if any(value <= 0 for value in static_weights.values()):
             raise ValidationInputError("weights must be positive for every official member")
 
-    first_dates = {code: min(prices[code]) for code in codes}
-    start_date = max(first_dates.values())
-    dates = sorted({day for code in codes for day in prices[code] if day >= start_date})
+    # Only compare sessions with an observed close for every official member.
+    # A missing row is not proof of a suspension, so never synthesize a stale close.
+    common_dates = set.intersection(*(set(prices[code]) for code in codes))
+    dates = sorted(common_dates)
     if len(dates) < 2:
-        raise ValidationInputError("at least two member-price dates are required")
+        raise ValidationInputError(
+            "at least two common member-price dates are required; stale-price carry-forward is disabled"
+        )
+    start_date = dates[0]
 
     def latest_at_or_before(series: dict[str, float], day: str):
         candidates = [candidate for candidate in series if candidate <= day]
@@ -222,12 +226,7 @@ def calculate_member_price_index(
             return None
         return series[max(candidates)]
 
-    last_prices = {
-        code: latest_at_or_before(prices[code], start_date)
-        for code in codes
-    }
-    if any(value is None for value in last_prices.values()):
-        raise ValidationInputError("not all official members have a base-date close")
+    last_prices = {code: prices[code][start_date] for code in codes}
 
     last_shares = {}
     if share_rows is not None:
@@ -250,11 +249,8 @@ def calculate_member_price_index(
         prior_market_values = {}
         for code in codes:
             previous_price = last_prices[code]
-            current_price = prices[code].get(day, previous_price)
-            if day not in prices[code]:
-                stale_observations += 1
-            else:
-                member_observations += 1
+            current_price = prices[code][day]
+            member_observations += 1
             returns[code] = current_price / previous_price - 1.0
 
             if last_shares:
