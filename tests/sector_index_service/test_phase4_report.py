@@ -8,15 +8,15 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     audit = {
         "audit_version": 2,
         "acceptance": {"phase0_dataset_gate_pass": True},
-        "inventory": {"instrument_workbook_count": 2},
+        "inventory": {"instrument_workbook_count": 3},
         "classification": {
             "exists": True,
             # Phase 0 keeps cgrValCot counts here and omits the instrument map.
             "group_member_counts": {"N1": 900, "N2": 273},
         },
         "reconciliation": {
-            "classified_instrument_count": 3,
-            "matched_classified_workbooks": 2,
+            "classified_instrument_count": 4,
+            "matched_classified_workbooks": 3,
             "classified_instruments_not_in_selected_workbooks": 1,
             "selected_workbooks_not_in_eligible_classification": [],
         },
@@ -25,6 +25,8 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
              "share_dates": ["2026-01-01"], "corporate_action_rows": 0},
             {"ins_code": "I3", "symbol": "BBB", "price_dates": ["2026-01-01"],
              "share_dates": ["2026-01-01"], "corporate_action_rows": 0},
+            {"ins_code": "I4", "symbol": "CCC", "price_dates": ["2026-01-01"],
+             "share_dates": ["2026-01-01"], "corporate_action_rows": 0},
         ],
         "price_and_shares": {
             "price_share_alignment": [
@@ -32,6 +34,9 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
                  "first_aligned_date": "2026-01-01", "last_aligned_date": "2026-01-01",
                  "aligned_date_count": 1},
                 {"ins_code": "I3", "symbol": "BBB", "group_code": "N2",
+                 "first_aligned_date": "2026-01-01", "last_aligned_date": "2026-01-01",
+                 "aligned_date_count": 1},
+                {"ins_code": "I4", "symbol": "CCC", "group_code": "N3",
                  "first_aligned_date": "2026-01-01", "last_aligned_date": "2026-01-01",
                  "aligned_date_count": 1},
             ]
@@ -53,6 +58,8 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
                    "official_index_sector_code": "01", "official_index_member": True},
             "I3": {"sector_code": "27", "sector_name": "فلزات اساسی",
                    "official_index_sector_code": "27", "official_index_member": True},
+            "I4": {"sector_code": "46", "sector_name": "تجارت عمده فروشی به جز وسایل نقلیه موتور",
+                   "official_index_sector_code": "", "official_index_member": False},
         },
         "official_index_catalogue": [
             {"sector_code": "01", "index_code": "IDX-01", "sector_name_official": "کشاورزی"},
@@ -101,19 +108,24 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
         "fixture-tree-sha",
     )
 
-    assert result["group_count"] == 2
+    assert result["group_count"] == 3
     with (tmp_path / "reports" / "group_coverage.csv").open(
         encoding="utf-8-sig", newline=""
     ) as handle:
         rows = {row["group_code"]: row for row in csv.DictReader(handle)}
 
-    assert set(rows) == {"01", "27"}
+    assert set(rows) == {"01", "27", "46"}
     assert rows["01"]["official_index_member_count"] == "2"
     assert rows["01"]["matched_selected_instruments"] == "1"
     assert rows["01"]["selected_sample_coverage_pct"] == "50.0"
     assert rows["27"]["official_index_member_count"] == "1"
     assert rows["27"]["matched_selected_instruments"] == "1"
     assert rows["27"]["selected_sample_coverage_pct"] == "100.0"
+    assert rows["46"]["official_index_published"] == "False"
+    assert rows["46"]["official_index_history_status"] == "not_published"
+    assert rows["46"]["official_index_member_count"] == "0"
+    assert rows["46"]["selected_classified_instruments"] == "1"
+    assert "No official industry index is published" in rows["46"]["status_reason"]
 
     reproducibility = json.loads((tmp_path / "reports" / "reproducibility_report.json").read_text())
     assert reproducibility["input_dataset_tree_sha"] == "fixture-tree-sha"
@@ -134,3 +146,5 @@ def test_phase4_report_uses_official_sector_codes_not_phase0_market_groups(tmp_p
     assert quality["I1"]["membership_history"] == (
         "official_30_day_member_history_only; full_effective_dated_membership_not_proven"
     )
+    assert quality["I4"]["membership_history"] == "no_official_index_published_for_cSecVal_group"
+    assert quality["I4"]["severity"] == "informational_no_official_index_published"
