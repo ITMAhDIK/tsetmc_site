@@ -1,4 +1,4 @@
-"""Read-only smoke test on the selected 147-workbook repository.
+"""Read-only smoke test on the selected immutable TSETMC workbook repository.
 
 The selected fixture has no validated dividend ledger. It is suitable for a
 price-index path smoke test only; total-return output must remain unsupported.
@@ -265,16 +265,23 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         finally:
             workbook.close()
 
-    assert len(matched_codes) == 114, (
-        f"expected 114 eligible sample instruments, found {len(matched_codes)}"
+    expected_eligible_codes = set(eligible)
+    missing_workbooks = sorted(expected_eligible_codes - matched_codes)
+    unexpected_workbooks = sorted(matched_codes - expected_eligible_codes)
+    assert matched_codes == expected_eligible_codes, (
+        "eligible classification/workbook reconciliation failed: "
+        f"expected={len(expected_eligible_codes)}, matched={len(matched_codes)}, "
+        f"missing_workbooks={missing_workbooks[:20]}, "
+        f"unexpected_workbooks={unexpected_workbooks[:20]}"
     )
-    assert len(jobs) == 114
+    expected_instrument_count = len(expected_eligible_codes)
+    assert len(jobs) == expected_instrument_count
 
     repository = IndexRepository(tmp_path / "sector-index-integration.sqlite")
     first = run_backfill_groups(
         repository, jobs, max_workers=4, batch_size=20, writer_queue_size=8
     )
-    assert len(first) == 114
+    assert len(first) == expected_instrument_count
     assert all(result["status"] == "success" for result in first.values())
 
     for group, job in jobs.items():
@@ -321,7 +328,7 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         ).fetchone()[0] > 0
         assert connection.execute(
             "SELECT COUNT(*) FROM instrument_metadata"
-        ).fetchone()[0] == 114
+        ).fetchone()[0] == expected_instrument_count
         invalid_weight_sets = connection.execute(
             """SELECT COUNT(*) FROM (
             SELECT index_id,valid_from,SUM(weight) AS total_weight
@@ -332,8 +339,8 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         assert invalid_weight_sets == 0
 
     quality = membership_service.quality_report()["membership"]
-    assert quality["membership_records"] == 114 * len(variants)
-    assert quality["non_calculation_confidence"] == 114 * len(variants)
+    assert quality["membership_records"] == expected_instrument_count * len(variants)
+    assert quality["non_calculation_confidence"] == expected_instrument_count * len(variants)
     assert quality["overlaps"] == []
 
 
