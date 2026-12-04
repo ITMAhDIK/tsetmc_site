@@ -60,6 +60,8 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     first_active = set(constituents_on_date(members, dates[0], definition.group_code)) if members else {
         s for s, row in first_rows.items() if row.eligible
     }
+    if not first_active:
+        raise IndexCalculationError(f"no eligible constituents on base date {dates[0]}")
     missing_first = sorted(first_active - set(first_rows))
     if missing_first:
         raise IndexCalculationError(f"missing base-date constituent observations: {missing_first}")
