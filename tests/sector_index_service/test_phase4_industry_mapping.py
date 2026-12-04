@@ -119,7 +119,7 @@ def test_independent_member_index_supports_equal_and_market_cap_weighting():
     assert cap["series"]["2026-01-02"] == pytest.approx(966.6666666667)
 
 
-def test_independent_member_index_forward_fills_missing_daily_close():
+def test_independent_member_index_uses_only_synchronous_observed_closes():
     history = [
         {"insCode": "A", "dEven": 20260101, "pClosing": 100},
         {"insCode": "B", "dEven": 20260101, "pClosing": 200},
@@ -128,8 +128,11 @@ def test_independent_member_index_forward_fills_missing_daily_close():
         {"insCode": "B", "dEven": 20260103, "pClosing": 200},
     ]
     result = independent.calculate_member_price_index(history, ["A", "B"])
-    assert result["series"]["2026-01-02"] == pytest.approx(1050.0)
-    assert result["stale_member_day_count"] == 1
+    assert "2026-01-02" not in result["series"]
+    assert result["series"]["2026-01-03"] == pytest.approx(1105.0)
+    assert result["observation_count"] == 2
+    assert result["stale_member_day_count"] == 0
+    assert result["observed_member_day_count"] == 2
 
 
 
