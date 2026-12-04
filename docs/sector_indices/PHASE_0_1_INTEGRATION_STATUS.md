@@ -12,7 +12,11 @@
 4. Passes that audit report into the Phase 1 SQLite adapter.
 5. Loads point-in-time prices, total shares, current sector membership, and verified corporate actions.
 6. Calculates all four independent index series.
-7. Persists and reloads all four series through the Phase 1 SQLite repository.\n8. Uses effective-dated Phase 2 membership in preference to the current group snapshot, and verifies a group exit changes the active basket and reported weights on the correct date.\n9. Loads Phase 2 corporate events into the Phase 1 calculation engine and verifies capital-action and cash-dividend effects in the appropriate return series.\n10. Applies suspension/resumption events and verifies that the fail-closed stale-price policy blocks calculation during a halt.\n11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.
+7. Persists and reloads all four series through the Phase 1 SQLite repository.
+8. Uses effective-dated Phase 2 membership in preference to the current group snapshot, and verifies a group exit changes the active basket and reported weights on the correct date.
+9. Loads Phase 2 corporate events into the Phase 1 calculation engine and verifies capital-action and cash-dividend effects in the appropriate return series.
+10. Applies suspension/resumption events and verifies that the fail-closed stale-price policy blocks calculation during a halt.
+11. Persists all four index series and daily constituent weights through `run_loaded_calculation()` in one explicit SQLite transaction; an injected failure in weight persistence rolls back the entire bundle, including under SQLite autocommit mode.
 
 ## Problems found and fixed
 
@@ -35,7 +39,8 @@
 |---|---:|
 | Phase 0 synthetic SQLite audit | 5 passed |
 | Phase 1 engine and repositories | 17 passed |
-| Phase 0 → Phase 2 end-to-end integration | 18 passed |\n| Phase 2 membership and event tests | 13 passed |
+| Phase 0 → Phase 2 end-to-end integration | 18 passed |
+| Phase 2 membership and event tests | 13 passed |
 | Selected real workbook sample | 48 files schema-validated |
 
 Integration cases include as-of share counts, reference-only exclusion, missing prices, duplicate prices, missing shares, verified and unverified actions, incomplete and separate dividend sources, partial dividend-source reconciliation, unmapped action types, effective-dated membership, group exit, event-driven return effects, suspension fail-closed behavior, four-series calculation, atomic index/weight persistence, and rollback under autocommit.
