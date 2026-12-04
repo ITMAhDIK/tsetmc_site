@@ -191,7 +191,7 @@ class SectorIndexEngineTests(unittest.TestCase):
         db.close()
 
     def test_index_repository_migrates_legacy_group_agnostic_keys_without_losing_points(self):
-        db = sqlite3.connect(":memory:")
+        db = sqlite3.connect(":memory:", isolation_level=None)
         db.executescript("""
             CREATE TABLE sector_index_definitions (
                 code TEXT PRIMARY KEY, group_code TEXT NOT NULL, weighting TEXT NOT NULL,
