@@ -322,6 +322,50 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
                 "Structural readiness does not establish row-level completeness, point-in-time action verification, or final production suitability.",
             ],
         }
+        phase2_membership_contract = contract_source("sector_index_constituents", {
+            "index_id": ("index_id",),
+            "instrument_id": ("ins_code",),
+            "group_code": ("group_code",),
+            "valid_from": ("valid_from",),
+            "valid_to": ("valid_to",),
+            "eligible": ("eligible",),
+            "exclusion_reason": ("exclusion_reason",),
+            "initial_weight": ("initial_weight",),
+            "adjustment_factor": ("adjustment_factor",),
+            "source_reference": ("source_reference",),
+        })
+        phase2_event_contract = contract_source("sector_index_events", {
+            "event_id": ("event_id",),
+            "index_id": ("index_id",),
+            "instrument_id": ("ins_code",),
+            "event_type": ("event_type",),
+            "effective_date": ("effective_date",),
+            "adjustment_factor": ("adjustment_factor",),
+            "source_reference": ("source_reference",),
+            "metadata": ("metadata_json",),
+        })
+        phase2_weight_contract = contract_source("sector_index_constituent_weights", {
+            "index_id": ("index_id",),
+            "instrument_id": ("ins_code",),
+            "date": ("date",),
+            "weight": ("weight",),
+            "weight_type": ("weight_type",),
+            "source_reference": ("source_reference",),
+        })
+        phase2_input_contract = {
+            "membership_history": phase2_membership_contract,
+            "event_log": phase2_event_contract,
+            "daily_weights": phase2_weight_contract,
+            "storage_structurally_ready": (
+                phase2_membership_contract["ready"] and
+                phase2_event_contract["ready"] and
+                phase2_weight_contract["ready"]
+            ),
+            "limitations": [
+                "A structurally valid Phase 2 table does not prove complete historical membership or event coverage.",
+                "Source references and verification status still require reconciliation against official exchange/Codal records.",
+            ],
+        }
         market_counts = Counter(
             item["market"] or "UNKNOWN" for item in universe.values()
         )
@@ -366,6 +410,7 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
             "table_coverage": table_coverage,
             "field_source_matrix": field_sources,
             "phase1_input_contract": phase1_input_contract,
+            "phase2_input_contract": phase2_input_contract,
             "corporate_action_types": action_summary,
             "methodology_readiness": {
                 "sector_cap_price": "requires daily price history plus point-in-time shares and dated membership",
