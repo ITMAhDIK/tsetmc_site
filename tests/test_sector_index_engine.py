@@ -34,6 +34,16 @@ class SectorIndexEngineTests(unittest.TestCase):
         self.assertAlmostEqual(price.points[-1].value, 950)
         self.assertAlmostEqual(total.points[-1].value, 1000)
 
+    def test_verified_share_count_increase_is_divisor_neutral(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10),
+                DailyObservation("A", "2026-01-02", 50, 20)]
+        event = CorporateAction("A", "2026-01-02", CorporateActionType.CAPITAL_INCREASE,
+                                share_multiplier=2, verified=True)
+        series = calculate_index(IndexDefinition("p", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.PRICE),
+                                 rows, self.members(("A",)), [event])
+        self.assertAlmostEqual(series.points[-1].value, 1000.0)
+        self.assertAlmostEqual(series.points[-1].divisor, 1.0)
+
     def test_unverified_action_is_rejected(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 95, 10)]
         event = CorporateAction("A", "2026-01-02", CorporateActionType.CASH_DIVIDEND, cash_per_share=5, verified=False)
