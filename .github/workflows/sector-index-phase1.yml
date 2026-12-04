@@ -1,26 +1,32 @@
-name: Sector Index Phase 1
+name: Sector Index Phase 1 and Integration
 on:
   push:
     branches: [own_index]
     paths:
       - 'sector_index_service/**'
+      - 'tools/sector_index_phase0_audit.py'
       - 'tests/test_sector_index_engine.py'
+      - 'tests/test_sector_index_integration.py'
       - '.github/workflows/sector-index-phase1.yml'
   pull_request:
     branches: [own_index]
     paths:
       - 'sector_index_service/**'
+      - 'tools/sector_index_phase0_audit.py'
       - 'tests/test_sector_index_engine.py'
+      - 'tests/test_sector_index_integration.py'
   workflow_dispatch:
 jobs:
-  engine-tests:
+  engine-and-integration-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Compile service
-        run: python -m compileall -q sector_index_service
-      - name: Run isolated engine and repository tests
+      - name: Compile Phase 0 and Phase 1
+        run: python -m compileall -q sector_index_service tools/sector_index_phase0_audit.py
+      - name: Run Phase 1 engine tests
         run: python -m unittest discover -s tests -p 'test_sector_index_engine.py' -v
+      - name: Run Phase 0 to Phase 1 integration tests
+        run: python -m unittest discover -s tests -p 'test_sector_index_integration.py' -v
