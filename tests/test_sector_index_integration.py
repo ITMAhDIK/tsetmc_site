@@ -225,7 +225,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn.commit()
         conn.close()
         with self.assertRaisesRegex(DataAdapterError, "no valid intervals"):
-            load_group_inputs(str(self.db_path), "20", str(self.reference_path)
+            load_group_inputs(str(self.db_path), "20", str(self.reference_path))
 
 
 if __name__ == "__main__":
