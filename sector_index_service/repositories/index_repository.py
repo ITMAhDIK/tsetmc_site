@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS instrument_metadata(
  ins_code TEXT PRIMARY KEY, symbol TEXT, instrument_name TEXT, market TEXT,
  source TEXT, source_as_of TEXT, updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS sector_metadata(
+ group_code TEXT PRIMARY KEY, sector_name TEXT NOT NULL, source TEXT NOT NULL,
+ source_as_of TEXT, updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS constituent_weight_history(
  index_id TEXT NOT NULL, ins_code TEXT NOT NULL, valid_from TEXT NOT NULL,
  valid_to TEXT, weight REAL NOT NULL CHECK(weight>=0 AND weight<=1),
@@ -285,12 +289,21 @@ class IndexRepository:
             )
         return len(rows)
 
-    def promote_run(self, run_id, definitions, completed_at, *, instrument_metadata=(), weight_history=(), data_quality=()):
+    def promote_run(self, run_id, definitions, completed_at, *, instrument_metadata=(), weight_history=(), data_quality=(), sector_metadata=()):
         """Atomically publish a complete staged generation, preserving old output until commit."""
         self._writable()
         definition_rows = self._definition_rows(definitions)
         if not definition_rows:
             raise ValueError("cannot promote a run without definitions")
+        sector_metadata = list(sector_metadata or ())
+        seen_sector_codes = set()
+        for item in sector_metadata:
+            code = str(item.get("group_code") or "").strip()
+            name = str(item.get("sector_name") or "").strip()
+            source = str(item.get("source") or "").strip()
+            if not code or not name or not source or code in seen_sector_codes:
+                raise ValueError("sector metadata requires unique group codes, names and provenance")
+            seen_sector_codes.add(code)
         data_quality = list(data_quality or ())
         normalized_quality = []
         for item in data_quality:
@@ -362,6 +375,18 @@ class IndexRepository:
                 f"DELETE FROM constituent_weight_history WHERE index_id IN ({selected_placeholders})",
                 index_ids,
             )
+            if sector_metadata:
+                c.executemany(
+                    """INSERT INTO sector_metadata
+                    (group_code,sector_name,source,source_as_of,updated_at)
+                    VALUES(?,?,?,?,?)
+                    ON CONFLICT(group_code) DO UPDATE SET
+                    sector_name=excluded.sector_name,source=excluded.source,
+                    source_as_of=excluded.source_as_of,updated_at=excluded.updated_at""",
+                    [(x["group_code"], x["sector_name"], x["source"],
+                      x.get("source_as_of"), x.get("updated_at", completed_at))
+                     for x in sector_metadata],
+                )
             if instrument_metadata:
                 c.executemany(
                     """INSERT INTO instrument_metadata
