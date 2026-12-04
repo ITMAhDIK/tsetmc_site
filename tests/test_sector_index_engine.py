@@ -56,6 +56,27 @@ class SectorIndexEngineTests(unittest.TestCase):
         # Day 3 return is therefore +1/3, not +1/2 (which daily rebalance would give).
         self.assertAlmostEqual(series.points[-1].value, 2000.0, places=6)
 
+    def test_new_constituent_enters_without_artificial_first_day_return(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10),
+                DailyObservation("A", "2026-01-02", 110, 10), DailyObservation("B", "2026-01-02", 100, 10),
+                DailyObservation("A", "2026-01-03", 110, 10), DailyObservation("B", "2026-01-03", 110, 10)]
+        members = [Constituent("A", "10", "2026-01-01"), Constituent("B", "10", "2026-01-02")]
+        series = calculate_index(IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE), rows, members)
+        self.assertAlmostEqual(series.points[1].value, 1100.0)
+        self.assertAlmostEqual(series.points[2].value, 1205.0)
+        self.assertEqual(series.points[1].metadata["entrants"], ["B"])
+
+    def test_missing_active_member_is_not_silently_dropped(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("B", "2026-01-01", 100, 10),
+                DailyObservation("A", "2026-01-02", 101, 10)]
+        with self.assertRaisesRegex(IndexCalculationError, "missing active constituent"):
+            calculate_index(IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE), rows, self.members())
+
+    def test_total_return_series_does_not_expose_price_divisor(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 101, 10)]
+        series = calculate_index(IndexDefinition("tr", "10", WeightingMethod.CAPITALIZATION, ReturnMethod.TOTAL_RETURN), rows, self.members(("A",)))
+        self.assertIsNone(series.points[-1].divisor)
+
     def test_equal_weight_rebalance_frequency_keys(self):
         self.assertEqual(equal_weights(["B", "A"]), {"A": .5, "B": .5})
         self.assertEqual(rebalance_key("2026-04-15", "monthly"), "2026-04")
