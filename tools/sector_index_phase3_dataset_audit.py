@@ -3,11 +3,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 INSTRUMENT_ID_RE = re.compile(r"_([0-9]{8,})\.xlsx$", re.IGNORECASE)
