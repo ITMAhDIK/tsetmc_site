@@ -1,5 +1,6 @@
 import pytest
 from tools import fetch_tsetmc_industry_classification as source
+from tools import run_sector_index_phase4_validation as runner
 from sector_index_service.validation import independent
 
 
