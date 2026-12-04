@@ -9,6 +9,7 @@ from sector_index_service.models.constituent import Constituent
 from sector_index_service.models.corporate_action import CorporateAction, CorporateActionType
 from sector_index_service.repositories.index_repository import IndexRepository
 from sector_index_service.repositories.constituent_repository import ConstituentRepository
+from sector_index_service.jobs.daily_calculation import run_daily_calculation
 
 class SectorIndexEngineTests(unittest.TestCase):
     def members(self, symbols=("A", "B")):
@@ -121,6 +122,24 @@ class SectorIndexEngineTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             repository.replace_series(original)
         self.assertEqual(repository.load_series("sector_cap_price"), original)
+
+    def test_daily_job_rebuilds_from_common_base_and_replaces_series(self):
+        db = sqlite3.connect(":memory:")
+        repository = IndexRepository(db)
+        repository.initialize()
+        first = calculate_sector_indices("10", self.observations(), self.members())
+        for series in first.values():
+            repository.save_series(series)
+        rows = self.observations() + [
+            DailyObservation("A", "2026-01-03", 120, 100),
+            DailyObservation("B", "2026-01-03", 80, 50),
+        ]
+        result = run_daily_calculation("10", rows, self.members(), [], repository)
+        for code, series in result.items():
+            stored = repository.load_series(code)
+            self.assertEqual(stored, series)
+            self.assertEqual(stored.points[0].value, 1000)
+            self.assertEqual(len(stored.points), 3)
 
     def test_sqlite_repositories_round_trip(self):
         db = sqlite3.connect(":memory:")
