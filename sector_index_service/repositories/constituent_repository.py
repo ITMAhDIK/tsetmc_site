@@ -223,37 +223,54 @@ class ConstituentRepository:
         """, (index_id, day, weight_type)).fetchall()
         return {r["ins_code"]: r["weight"] for r in rows}
 
-    def record_series_weights(self, series, weight_type: str = "actual",
-                               source_reference: str | None = None) -> None:
-        """Persist the applied constituent weights carried by each calculated index point."""
+    def _write_series_weights(self, series, weight_type: str = "actual",
+                               source_reference: str | None = None, replace: bool = False) -> None:
+        """Write daily weights inside the caller's transaction."""
         membership_index_id = f"sector:{series.definition.group_code}"
         index_id = f"{membership_index_id}:{series.definition.code}"
-        pending = []
+        if weight_type not in {"actual", "initial", "rebalance"}:
+            raise ValueError("unsupported weight_type")
+        if replace:
+            self.connection.execute(
+                "DELETE FROM sector_index_constituent_weights WHERE index_id=? AND weight_type=?",
+                (index_id, weight_type),
+            )
         for point in series.points:
-            weights = point.metadata.get("weights")
-            if weights is None:
+            weights = dict(point.metadata.get("weights") or {})
+            if not weights:
                 raise ValueError(f"index point {point.date} has no constituent weight snapshot")
-            pending.append((point.date, dict(weights)))
-        # Validate and persist all dates as one transaction; do not leave partial history.
+            if any(not isinstance(w, (int, float)) or not float(w) >= 0 or float(w) > 1 for w in weights.values()):
+                raise ValueError(f"invalid constituent weight on {point.date}")
+            if abs(sum(float(w) for w in weights.values()) - 1.0) > 1e-6:
+                raise ValueError(f"constituent weights do not sum to 1 on {point.date}")
+            active_snapshot = set(point.metadata.get("active_constituents") or ())
+            if active_snapshot and set(weights) != active_snapshot:
+                raise ValueError(f"weights do not match calculated active constituents on {point.date}")
+            persisted_members = {item.ins_code for item in self.constituents_on(membership_index_id, point.date)}
+            if persisted_members and set(weights) != persisted_members:
+                raise ValueError(f"weights do not match persisted membership on {point.date}")
+            self.connection.execute("""
+                DELETE FROM sector_index_constituent_weights
+                WHERE index_id=? AND date=? AND weight_type=?
+            """, (index_id, point.date, weight_type))
+            self.connection.executemany("""
+                INSERT INTO sector_index_constituent_weights
+                (index_id, ins_code, date, weight, weight_type, source_reference)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, [(index_id, code, point.date, float(weight), weight_type, source_reference)
+                  for code, weight in sorted(weights.items())])
+
+    def record_series_weights(self, series, weight_type: str = "actual",
+                              source_reference: str | None = None) -> None:
+        """Persist weight snapshots without replacing earlier dates."""
         with self.connection:
-            for day, weights in pending:
-                if any(not isinstance(w, (int, float)) or w < 0 or w > 1 for w in weights.values()):
-                    raise ValueError(f"invalid constituent weight on {day}")
-                if weights and abs(sum(weights.values()) - 1.0) > 1e-6:
-                    raise ValueError(f"constituent weights do not sum to 1 on {day}")
-                active = {item.ins_code for item in self.constituents_on(membership_index_id, day)}
-                if set(weights) != active:
-                    raise ValueError(f"weights do not match active membership on {day}")
-                self.connection.execute("""
-                    DELETE FROM sector_index_constituent_weights
-                    WHERE index_id=? AND date=? AND weight_type=?
-                """, (index_id, day, weight_type))
-                self.connection.executemany("""
-                    INSERT INTO sector_index_constituent_weights
-                    (index_id, ins_code, date, weight, weight_type, source_reference)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, [(index_id, code, day, float(weight), weight_type, source_reference)
-                      for code, weight in sorted(weights.items())])
+            self._write_series_weights(series, weight_type, source_reference, replace=False)
+
+    def replace_series_weights(self, series, weight_type: str = "actual",
+                                source_reference: str | None = None) -> None:
+        """Atomically replace all daily weights for one complete index series."""
+        with self.connection:
+            self._write_series_weights(series, weight_type, source_reference, replace=True)
 
     def append_event(self, event: IndexEvent) -> int:
         if event.event_type == "cash_dividend" and "total_return" not in event.index_id:
