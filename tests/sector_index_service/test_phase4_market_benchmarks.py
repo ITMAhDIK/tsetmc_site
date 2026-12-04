@@ -81,20 +81,42 @@ def test_market_benchmarks_use_official_member_endpoint_and_known_index_codes(mo
     assert result["tedpix"]["members"] == [{"insCode": "tedpix-A"}]
 
 
-def test_phase4_compares_tedpix_with_free_float_cap_weights_and_equal_index_with_equal_weights():
+def test_phase4_compares_tedpix_against_issued_share_and_free_float_candidates():
     result = runner._compare_official_market_indices(_market_data())
     by_key = {row["index_key"]: row for row in result}
 
-    assert set(by_key) == {"tedpix", "equal_weight"}
-    assert by_key["tedpix"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
-    assert by_key["tedpix"]["weighting_basis"] == "static_free_float_adjusted_market_value"
-    assert by_key["tedpix"]["daily_return_mae"] == pytest.approx(0.0)
+    assert set(by_key) == {
+        "tedpix_issued_shares", "tedpix_free_float_candidate", "equal_weight"
+    }
+    issued = by_key["tedpix_issued_shares"]
+    free_float = by_key["tedpix_free_float_candidate"]
+    equal = by_key["equal_weight"]
+
+    assert issued["comparison_status"] == "diagnostic_compared_fixed_current_membership"
+    assert issued["weighting_basis"] == "static_shares_market_value"
+    assert issued["daily_return_mae"] == pytest.approx(0.00090909090909091)
+    assert free_float["comparison_status"] == "diagnostic_compared_fixed_current_membership"
+    assert free_float["weighting_basis"] == "static_free_float_adjusted_market_value"
+    assert free_float["daily_return_mae"] == pytest.approx(0.0)
+    assert equal["comparison_status"] == "diagnostic_compared_fixed_current_membership"
+    assert equal["weighting_basis"] == "static_weights"
+    assert equal["daily_return_mae"] == pytest.approx(0.0)
+    assert issued["methodology_alignment"]["status"] == "unverified"
+    assert free_float["methodology_alignment"]["status"] == "unverified"
+    assert equal["methodology_alignment"]["status"] == "unverified"
+    assert "base_date" in issued["methodology_alignment"]["calculated_missing_fields"]
+
+
+def test_phase4_issued_share_tedpix_candidate_does_not_require_free_float_data():
+    result = runner._compare_official_market_indices(_market_data(include_free_float=False))
+    by_key = {row["index_key"]: row for row in result}
+
+    assert by_key["tedpix_issued_shares"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
+    assert by_key["tedpix_issued_shares"]["weighting_basis"] == "static_shares_market_value"
+    assert by_key["tedpix_free_float_candidate"]["comparison_status"] == "insufficient_data"
+    assert by_key["tedpix_free_float_candidate"]["weighting_status"] == "not_available"
+    assert "free-float market value unavailable" in by_key["tedpix_free_float_candidate"]["reason"]
     assert by_key["equal_weight"]["comparison_status"] == "diagnostic_compared_fixed_current_membership"
-    assert by_key["equal_weight"]["weighting_basis"] == "static_weights"
-    assert by_key["equal_weight"]["daily_return_mae"] == pytest.approx(0.0)
-    assert by_key["tedpix"]["methodology_alignment"]["status"] == "unverified"
-    assert by_key["equal_weight"]["methodology_alignment"]["status"] == "unverified"
-    assert "base_date" in by_key["tedpix"]["methodology_alignment"]["calculated_missing_fields"]
 
 
 def test_phase4_does_not_substitute_total_shares_when_tedpix_free_float_is_missing():
