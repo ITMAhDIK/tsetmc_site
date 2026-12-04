@@ -177,5 +177,56 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
             calculate_loaded_indices(inputs)
 
 
+
+    def test_phase2_effective_membership_overrides_current_sector_snapshot(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE equity_universe SET cSecVal='20', lSecVal='Group 20' WHERE ins_code='A'")
+        conn.executescript("""
+            CREATE TABLE sector_index_constituent_history (
+                index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
+                valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
+                adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
+                exclusion_reason TEXT, source_reference TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(index_id, ins_code, valid_from)
+            );
+            INSERT INTO sector_index_constituent_history
+                (index_id, ins_code, group_code, valid_from, valid_to, initial_weight, adjustment_factor)
+            VALUES
+                ('sector:10','A','10','2026-01-01','2026-01-02',0.5,1.0),
+                ('sector:10','B','10','2026-01-01',NULL,0.5,1.0);
+        """)
+        conn.commit()
+        conn.close()
+
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        self.assertEqual(inputs.membership_basis, "effective_dated_history")
+        members = {item.instrument_id: item for item in inputs.constituents}
+        self.assertEqual(set(members), {"A", "B"})
+        self.assertEqual(members["A"].effective_to, "2026-01-02")
+        self.assertEqual(members["A"].effective_from, "2026-01-01")
+        self.assertEqual(len(inputs.observations), 6)
+
+    def test_phase2_history_does_not_fall_back_to_current_group_when_group_has_no_history(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.executescript("""
+            CREATE TABLE sector_index_constituent_history (
+                index_id TEXT NOT NULL, ins_code TEXT NOT NULL, group_code TEXT NOT NULL,
+                valid_from TEXT NOT NULL, valid_to TEXT, initial_weight REAL,
+                adjustment_factor REAL NOT NULL DEFAULT 1.0, eligible INTEGER NOT NULL DEFAULT 1,
+                exclusion_reason TEXT, source_reference TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(index_id, ins_code, valid_from)
+            );
+            INSERT INTO sector_index_constituent_history
+                (index_id, ins_code, group_code, valid_from, valid_to)
+            VALUES ('sector:10','A','10','2026-01-01',NULL);
+        """)
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(DataAdapterError, "no valid intervals"):
+            load_group_inputs(str(self.db_path), "20", str(self.reference_path)
+
+
 if __name__ == "__main__":
     unittest.main()
