@@ -173,8 +173,18 @@ def _read_verified_actions(ws, instrument_id: str, warnings: list[str]) -> tuple
             )
             continue
         multiplier = 1.0
-        if "share_ratio_new_over_old" in indexes:
-            multiplier = _positive(row[indexes["share_ratio_new_over_old"]]) or 1.0
+        if action_type in {
+            CorporateActionType.CAPITAL_INCREASE, CorporateActionType.STOCK_SPLIT,
+            CorporateActionType.BONUS_ISSUE, CorporateActionType.RIGHTS_ISSUE,
+            CorporateActionType.SHARE_COUNT_CHANGE, CorporateActionType.PRICE_ADJUSTMENT,
+        }:
+            multiplier = (
+                _positive(row[indexes["share_ratio_new_over_old"]])
+                if "share_ratio_new_over_old" in indexes else None
+            )
+            if multiplier is None:
+                warnings.append(f"{instrument_id}/{day}: {action_name} has no valid new/old share ratio")
+                continue
         cash = 0.0
         for field in ("cash_per_share", "dividend_per_share", "cash_dividend_per_share"):
             if field in indexes:
