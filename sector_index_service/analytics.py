@@ -93,6 +93,8 @@ class SectorIndexAnalyticsService:
             "advance_decline_ratio": advances / declines if declines else None,
             "coverage_count": len(valid),
             "constituent_count": len(metadata.get("active_constituents") or []),
+            "coverage_pct": (len(valid) / len(metadata.get("active_constituents") or []) * 100.0)
+                if metadata.get("active_constituents") else None,
         }
 
     @staticmethod
@@ -158,20 +160,25 @@ class SectorIndexAnalyticsService:
         peak = None
         current = None
         maximum = 0.0
-        peak_date = None
-        trough_date = None
+        current_peak_date = None
+        maximum_peak_date = None
+        maximum_trough_date = None
         for row in rows:
             value = float(row["close_value"])
             if peak is None or value > peak:
-                peak, peak_date = value, row["date"]
+                peak, current_peak_date = value, row["date"]
             drawdown = value / peak - 1.0
             if drawdown < maximum:
-                maximum, trough_date = drawdown, row["date"]
+                maximum = drawdown
+                maximum_peak_date = current_peak_date
+                maximum_trough_date = row["date"]
             current = drawdown
         return {
             "status": "available", "current_drawdown_pct": current * 100.0,
             "maximum_drawdown_pct": maximum * 100.0,
-            "peak_date": peak_date, "trough_date": trough_date,
+            "current_peak_date": current_peak_date,
+            "maximum_drawdown_peak_date": maximum_peak_date,
+            "maximum_drawdown_trough_date": maximum_trough_date,
         }
 
     def _benchmark_relative_strength(self, sector_code: str, index_type: str, window: int, as_of: str | None = None):
