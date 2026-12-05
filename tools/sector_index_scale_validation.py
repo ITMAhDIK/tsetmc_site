@@ -16,6 +16,7 @@ from sector_index_service.adapters.workbook_dataset_adapter import load_workbook
 from sector_index_service.engine.index_calculator import IndexCalculationError
 from sector_index_service.api import calculate_sector_price_indices
 from sector_index_service.repositories.index_repository import IndexRepository
+from sector_index_service.repositories.constituent_repository import ConstituentRepository
 from sector_index_service.read_api import SectorIndexReadService
 from sector_index_service.analytics import SectorIndexAnalyticsService
 
@@ -52,6 +53,9 @@ def main() -> int:
     api_connection.row_factory = sqlite3.Row
     api_repository = IndexRepository(api_connection)
     api_repository.initialize()
+    # The read API's constituents endpoint depends on the Phase 4 membership/weight schema.
+    # Initialize it explicitly in this isolated API fixture database.
+    ConstituentRepository(api_connection).initialize()
     api_ready_groups = []
 
     report = {
