@@ -7,6 +7,7 @@ import json
 
 from ..engine.index_calculator import calculate_price_indices, calculate_sector_indices
 from ..models.index import IndexDefinition, IndexVariant
+from ..analytics import build_member_daily_analytics
 from .sqlite_writer import SQLiteWriter
 
 
@@ -70,6 +71,10 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
                         "source": f"sector-index-calculator/{row.algorithm_version}/{row.input_fingerprint}",
                     }
     weight_history = chain(job.get("weight_history", ()), calculated_weight_history())
+    member_analytics = build_member_daily_analytics(
+        group, observations, constituents, series, actions=actions,
+        membership_provenance=job.get("membership_provenance", {}),
+    )
 
     def calculated_data_quality():
         if not job.get("membership_complete", False):
@@ -145,7 +150,8 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
                               instrument_metadata=job.get("instrument_metadata", ()),
                               weight_history=weight_history,
                               data_quality=data_quality,
-                              sector_metadata=job.get("sector_metadata", ()))
+                              sector_metadata=job.get("sector_metadata", ()),
+                              member_analytics=member_analytics)
         return {"group_code": group, "run_id": run_id, "status": "success",
                 "dates": len(days), "rows": count, "fingerprint": fingerprint, "series": series}
     except Exception as exc:

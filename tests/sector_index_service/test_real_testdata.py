@@ -246,7 +246,10 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
             # exchange sessions or silently forward-filled.
             test_group = f"{source_group}__sample_{code}"
             observations = [
-                PriceObservation(day, code, prices[day], shares[day], test_group)
+                PriceObservation(
+                    day, code, prices[day], shares[day], test_group,
+                    source_reference=f"selected-testdata://{path.name}#company_history+holdings_history",
+                )
                 for day in aligned
             ]
             official_sector_name = _text(
@@ -256,6 +259,12 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
                 "observations": observations,
                 "constituents": [Constituent(code, test_group, aligned[0])],
                 "base_date": aligned[0],
+                "membership_provenance": {
+                    code: {
+                        "source": "selected-testdata://instrument_classification.xlsx#current-eligible-classification",
+                        "confidence": "inferred",
+                    }
+                },
                 "sector_metadata": ([{
                     "group_code": test_group,
                     "sector_name": official_sector_name,

@@ -62,6 +62,19 @@ CREATE TABLE IF NOT EXISTS index_data_quality(
  missing_observations INTEGER, quality_status TEXT NOT NULL,
  calculated_at TEXT, PRIMARY KEY(index_id,date)
 );
+CREATE TABLE IF NOT EXISTS member_daily_analytics(
+ index_id TEXT NOT NULL, date TEXT NOT NULL, ins_code TEXT NOT NULL,
+ member_return REAL, prior_weight REAL, membership_valid_from TEXT NOT NULL,
+ membership_valid_to TEXT, membership_source TEXT NOT NULL,
+ membership_confidence TEXT NOT NULL, quality_status TEXT NOT NULL,
+ price_source_reference TEXT NOT NULL, input_fingerprint TEXT NOT NULL,
+ algorithm_version TEXT NOT NULL, PRIMARY KEY(index_id,date,ins_code),
+ FOREIGN KEY(index_id) REFERENCES index_definitions(index_id)
+);
+CREATE INDEX IF NOT EXISTS idx_member_analytics_date_index
+ ON member_daily_analytics(date,index_id);
+CREATE INDEX IF NOT EXISTS idx_member_analytics_instrument_date
+ ON member_daily_analytics(ins_code,date);
 """
 
 
@@ -168,6 +181,27 @@ class IndexRepository:
                 algorithm_version=excluded.algorithm_version""", rows,
             )
         return len(rows)
+
+    def member_analytics(self, index_id, *, start_date=None, end_date=None, quality_status=None, limit=100000):
+        """Read the immutable published per-member analytical inputs for one index."""
+        clauses, args = ["index_id=?"], [index_id]
+        if start_date:
+            clauses.append("date>=?")
+            args.append(start_date)
+        if end_date:
+            clauses.append("date<=?")
+            args.append(end_date)
+        if quality_status:
+            clauses.append("quality_status=?")
+            args.append(quality_status)
+        if not 1 <= limit <= 500000:
+            raise ValueError("limit must be between 1 and 500000")
+        args.append(limit)
+        with self.connect() as connection:
+            return [dict(row) for row in connection.execute(
+                "SELECT * FROM member_daily_analytics WHERE " + " AND ".join(clauses) +
+                " ORDER BY date,ins_code LIMIT ?", args
+            )]
 
     def history(self, index_id, start_date=None, end_date=None):
         clauses, args = ["index_id=?"], [index_id]
@@ -289,7 +323,7 @@ class IndexRepository:
             )
         return len(rows)
 
-    def promote_run(self, run_id, definitions, completed_at, *, instrument_metadata=(), weight_history=(), data_quality=(), sector_metadata=()):
+    def promote_run(self, run_id, definitions, completed_at, *, instrument_metadata=(), weight_history=(), data_quality=(), sector_metadata=(), member_analytics=()):
         """Atomically publish a complete staged generation, preserving old output until commit."""
         self._writable()
         definition_rows = self._definition_rows(definitions)
@@ -395,6 +429,10 @@ class IndexRepository:
                 index_ids,
             )
             c.execute(
+                f"DELETE FROM member_daily_analytics WHERE index_id IN ({selected_placeholders})",
+                index_ids,
+            )
+            c.execute(
                 f"DELETE FROM constituent_weight_history WHERE index_id IN ({selected_placeholders})",
                 index_ids,
             )
@@ -434,6 +472,39 @@ class IndexRepository:
                     [(x["index_id"],x["ins_code"],x["valid_from"],x.get("valid_to"),
                       float(x["weight"]),x["weight_kind"],x["source"])
                      for x in weight_history],
+                )
+            if member_analytics:
+                seen_analytics = set()
+                analytics_rows = []
+                for item in member_analytics:
+                    key = (item["index_id"], item["date"], item["ins_code"])
+                    if key in seen_analytics:
+                        raise ValueError("duplicate member analytics row")
+                    seen_analytics.add(key)
+                    if item["index_id"] not in index_ids:
+                        raise ValueError("member analytics row references an unpublished index")
+                    member_return = item.get("member_return")
+                    prior_weight = item.get("prior_weight")
+                    if member_return is not None and not math.isfinite(float(member_return)):
+                        raise ValueError("member return must be finite")
+                    if prior_weight is not None and (
+                        not math.isfinite(float(prior_weight)) or not 0 <= float(prior_weight) <= 1
+                    ):
+                        raise ValueError("prior weight must be finite and in [0,1]")
+                    analytics_rows.append((
+                        item["index_id"], item["date"], item["ins_code"], member_return,
+                        prior_weight, item["membership_valid_from"], item.get("membership_valid_to"),
+                        item["membership_source"], item["membership_confidence"],
+                        item["quality_status"], item["price_source_reference"],
+                        item["input_fingerprint"], item["algorithm_version"],
+                    ))
+                c.executemany(
+                    """INSERT INTO member_daily_analytics
+                    (index_id,date,ins_code,member_return,prior_weight,membership_valid_from,
+                     membership_valid_to,membership_source,membership_confidence,quality_status,
+                     price_source_reference,input_fingerprint,algorithm_version)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    analytics_rows,
                 )
             if data_quality:
                 c.executemany(

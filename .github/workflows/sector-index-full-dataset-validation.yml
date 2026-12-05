@@ -111,6 +111,7 @@ jobs:
           tests/sector_index_service/test_phase4_market_benchmarks.py
           tests/sector_index_service/test_phase4_acceptance.py
           tests/sector_index_service/test_phase5_api.py
+          tests/sector_index_service/test_phase7_1_analytics.py
           tests/test_sector_indices_phase6_ui.py
       - name: Audit only the selected 47 workbooks (Phase 0)
         run: |

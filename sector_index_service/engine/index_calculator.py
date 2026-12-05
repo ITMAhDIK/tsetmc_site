@@ -38,6 +38,7 @@ class PriceObservation:
     group_code: str = ""
     trading_status: str = "trading"
     trading_status_source_ref: str = ""
+    source_reference: str = ""
 
     def __post_init__(self):
         try:
