@@ -142,14 +142,20 @@ class SectorIndexAnalyticsService:
     def _volatility(rows, window: int):
         returns = [float(row["daily_return"]) for row in rows if row["daily_return"] is not None
                    and math.isfinite(float(row["daily_return"]))]
-        returns = returns[-window:]
-        if len(returns) < MIN_VOLATILITY_OBSERVATIONS:
+        # Five-session analytics requests still require a statistically usable
+        # minimum sample; use the most recent 20 returns and report that fact.
+        calculation_window = max(window, MIN_VOLATILITY_OBSERVATIONS)
+        returns = returns[-calculation_window:]
+        if len(returns) < calculation_window:
             return {"status": "unavailable", "reason": "insufficient daily observations",
-                    "observations": len(returns), "required": MIN_VOLATILITY_OBSERVATIONS}
+                    "observations": len(returns), "required": calculation_window,
+                    "requested_window": window, "calculation_window": calculation_window}
+        daily = statistics.stdev(returns)
         return {
             "status": "available", "observations": len(returns),
-            "daily_volatility": statistics.stdev(returns),
-            "annualized_volatility": statistics.stdev(returns) * math.sqrt(252),
+            "requested_window": window, "calculation_window": calculation_window,
+            "daily_volatility": daily,
+            "annualized_volatility": daily * math.sqrt(252),
             "annualization_factor": 252,
         }
 
