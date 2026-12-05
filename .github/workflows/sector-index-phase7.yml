@@ -1,0 +1,57 @@
+name: Sector Indices Phase 7 Advanced Analytics
+on:
+  push:
+    branches: [own_index]
+    paths:
+      - "sector_index_service/analytics.py"
+      - "sector_index_service/benchmark_repository.py"
+      - "sector_index_service/repositories/index_repository.py"
+      - "site_api/dispatch.py"
+      - "tests/test_sector_index_phase7_analytics.py"
+      - "docs/index.html"
+      - "docs/sector-indices-data.js"
+      - "docs/sector-indices.css"
+      - ".github/workflows/sector-index-phase7.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analytics-and-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install test dependencies
+        run: python -m pip install pytest openpyxl pandas
+      - name: Run Phase 7 analytics tests
+        run: python -m pytest -q tests/test_sector_index_phase7_analytics.py
+      - name: Run Phase 0-6 regression tests
+        run: |
+          python -m pytest -q \
+            tests/test_sector_index_phase0_audit.py \
+            tests/test_sector_index_engine.py \
+            tests/test_sector_index_integration.py \
+            tests/test_sector_index_phase2.py \
+            tests/test_sector_index_phase3_checkpoint.py \
+            tests/test_sector_index_phase4_validation.py \
+            tests/test_sector_index_phase5_api.py
+          node --test tests/pages/sector_indices.test.cjs tests/pages/analytics.test.cjs
+      - name: Parse embedded React JSX
+        run: |
+          npm install --no-save @babel/parser
+          node - <<'JS'
+          const fs=require('node:fs'); const {parse}=require('@babel/parser');
+          const html=fs.readFileSync('docs/index.html','utf8'); const marker='<script type="text/babel"';
+          const scripts=[]; let rest=html;
+          while(rest.includes(marker)){rest=rest.slice(rest.indexOf(marker)+marker.length);const body=rest.slice(rest.indexOf('>')+1);scripts.push(body.slice(0,body.indexOf('</script>')));rest=body.slice(body.indexOf('</script>')+9);}
+          if(!scripts.length) throw new Error('No embedded Babel script found');
+          for(const script of scripts) parse(script,{sourceType:'script',plugins:['jsx']});
+          console.log('Embedded JSX parse passed');
+          JS
