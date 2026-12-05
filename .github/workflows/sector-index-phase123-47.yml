@@ -6,6 +6,7 @@ on:
       - 'sector_index_service/**'
       - 'tools/sector_index_phase123_47_integration.py'
       - 'tools/sector_index_data_gap_diagnostic.py'
+      - 'tools/sector_index_observation_gap_diagnostic.py'
       - 'tests/fixtures/sector_index_phase123_47_manifest.json'
       - 'tests/test_sector_index_engine.py'
       - 'tests/test_sector_index_phase3_checkpoint.py'
@@ -64,6 +65,20 @@ jobs:
             --dataset-root designated-dataset \
             --instrument-ids 70219663893822560 50185721305191887 63600824877528094 33691604510941113 7938050719939504 \
             --output output/sector_index_gap_diagnostic.json
+      - name: Diagnose exact price and shares observations around prior failures
+        run: |
+          cat > output/sector_index_gap_targets.json <<'JSON'
+          {
+            "70219663893822560": ["2009-04-28"],
+            "50185721305191887": ["2026-11-10"],
+            "63600824877528094": ["2026-11-10"],
+            "33691604510941113": ["2026-11-10"]
+          }
+          JSON
+          python tools/sector_index_observation_gap_diagnostic.py \
+            --dataset-root designated-dataset \
+            --targets output/sector_index_gap_targets.json \
+            --output output/sector_index_observation_gap_diagnostic.json
       - name: Run all three phases on the 47 real workbooks
         run: |
           python tools/sector_index_phase123_47_integration.py \
@@ -79,4 +94,6 @@ jobs:
           path: |
             output/sector_index_phase123_47_report.json
             output/sector_index_gap_diagnostic.json
+            output/sector_index_observation_gap_diagnostic.json
+            output/sector_index_gap_targets.json
           if-no-files-found: warn
