@@ -301,7 +301,7 @@ def admin_user_timeline(user_id:_TimelineUUID,limit:int=Query(default=50,ge=1,le
 
 # Phase 4: self-scoped, bounded loop projection inspection. No GET path
 # triggers detection; the asynchronous worker owns all expensive computation.
-@app.get("/analytics/loops")
+@router.get("/loops")
 def own_loops(
     limit: int = Query(default=50, ge=1, le=100),
     after_created_at: datetime | None = None,
@@ -366,7 +366,7 @@ def own_loops(
     }
 
 
-@app.get("/analytics/loops/sessions/{analytics_session_id}")
+@router.get("/loops/sessions/{analytics_session_id}")
 def own_session_loops(
     analytics_session_id: UUID,
     limit: int = Query(default=50, ge=1, le=100),
@@ -424,7 +424,7 @@ def own_session_loops(
     }
 
 
-@app.get("/analytics/loops/{loop_id}")
+@router.get("/loops/{loop_id}")
 def own_loop_detail(
     loop_id: UUID,
     user=Depends(current_user),
