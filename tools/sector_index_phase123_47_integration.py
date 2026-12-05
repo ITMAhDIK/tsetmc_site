@@ -345,7 +345,7 @@ def main():
                     checkpoint_repository=checkpoint_repo,
                     historical_membership_ready=True,
                     total_return_ready=True,
-                    algorithm_version="phase123-real-48-subset-test-v2",
+                    algorithm_version="phase123-real-48-subset-test-v3",
                 )[group_code]
                 group_report["phase3_checkpointed_backfill"] = "passed"
             except Exception as exc:
