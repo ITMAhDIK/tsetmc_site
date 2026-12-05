@@ -170,9 +170,9 @@ def test_cycle_starting_at_different_state_has_one_canonical_pattern():
 
 def test_rotation_canonicalization_handles_null_and_non_null_tab_dimensions():
     rows = [
-        entry(1, None), entry(2, "overview"),
-        entry(3, None), entry(4, "overview"),
-        entry(5, None), entry(6, "overview"),
+        entry(1, None, event="page_view"), entry(2, "overview"),
+        entry(3, None, event="page_view"), entry(4, "overview"),
+        entry(5, None, event="page_view"), entry(6, "overview"),
     ]
     found = detect_loops(rows)
     assert found
