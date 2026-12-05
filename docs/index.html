@@ -3017,7 +3017,12 @@
         } catch (e) {
           const preview = window.SectorIndicesPreview;
           if (preview && preview.list && Array.isArray(preview.list.items)) {
-            setNames(preview.names || {});
+            const registry = await fetch('./data/instrument_sectors.json').then(r => r.ok ? r.json() : null).catch(() => null);
+            const labelMap = {};
+            Object.values(registry?.instruments || {}).forEach(row => {
+              if (row.cSecVal && row.lSecVal) labelMap[String(row.cSecVal)] = row.lSecVal;
+            });
+            setNames({...labelMap, ...(preview.names || {})});
             setItems(preview.list.items);
             setRankings(preview.rankings?.rankings || preview.rankings || {});
             setAdvanced(preview.analytics || {items:[],momentum_rankings:{},volatility_rankings:[]});
