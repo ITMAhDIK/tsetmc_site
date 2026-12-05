@@ -296,9 +296,13 @@ def load_workbook_dataset(
             membership_source = (
                 reference_row.get("source", "sector_reference") if reference_group else "workbook_metadata"
             )
-            if not reference_group:
+            if membership_source == "workbook_metadata":
                 warnings.append(
                     f"{instrument_id}: group code sourced from explicit workbook metadata field, not the enriched sector reference"
+                )
+            elif membership_source == "tsetmc_current_instrument_metadata":
+                warnings.append(
+                    f"{instrument_id}: group code sourced from current TSETMC metadata; this is not historical membership evidence"
                 )
             if "holdings_history" not in workbook.sheetnames or "company_history" not in workbook.sheetnames:
                 raise WorkbookDatasetError(f"{instrument_id}: required history worksheet is missing")
