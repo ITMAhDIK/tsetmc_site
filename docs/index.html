@@ -2932,6 +2932,33 @@
 
 
     // --- Sector Indices Phase 6: API-backed dashboard (no demo values) ---
+    function SectorRotationPlot({ points = [], onSelect }) {
+      const valid = points.filter(p => Number.isFinite(p.rs) && Number.isFinite(p.momentum));
+      if (!valid.length) return <div className="si-empty compact">برای رسم نمودار چرخش، حداقل دو پنجرهٔ تاریخی معتبر لازم است.</div>;
+      const extent = Math.max(0.25, ...valid.flatMap(p => [Math.abs(p.rs), Math.abs(p.momentum)])) * 1.18;
+      const x = v => 400 + (v / extent) * 350;
+      const y = v => 180 - (v / extent) * 145;
+      const colors = {Leading:'#4ade80',Weakening:'#facc15',Lagging:'#f87171',Improving:'#60a5fa'};
+      return <div className="si-rrg-wrap"><svg viewBox="0 0 800 360" role="img" aria-label="نمودار چرخش نسبی گروه‌ها">
+        <rect x="50" y="24" width="350" height="156" fill="rgba(59,130,246,.07)"/>
+        <rect x="400" y="24" width="350" height="156" fill="rgba(34,197,94,.07)"/>
+        <rect x="50" y="180" width="350" height="156" fill="rgba(239,68,68,.07)"/>
+        <rect x="400" y="180" width="350" height="156" fill="rgba(234,179,8,.07)"/>
+        <path d="M400 24V336 M50 180H750" stroke="var(--border-subtle)" strokeWidth="1.5" strokeDasharray="5 5"/>
+        <g fill="var(--text-muted)" fontSize="11" fontWeight="700">
+          <text x="64" y="43">IMPROVING</text><text x="735" y="43" textAnchor="end">LEADING</text>
+          <text x="64" y="324">LAGGING</text><text x="735" y="324" textAnchor="end">WEAKENING</text>
+          <text x="400" y="354" textAnchor="middle">قدرت نسبی ←</text>
+          <text x="17" y="180" textAnchor="middle" transform="rotate(-90 17 180)">مومنتوم ↑</text>
+        </g>
+        {valid.map(p => <g key={p.sector_code} role="button" tabIndex="0" onClick={() => onSelect(p.sector_code)} onKeyDown={e => {if(e.key === 'Enter' || e.key === ' ') onSelect(p.sector_code);}} style={{cursor:'pointer'}}>
+          <circle cx={x(p.rs)} cy={y(p.momentum)} r="9" fill={colors[p.quadrant]} opacity=".18"/>
+          <circle cx={x(p.rs)} cy={y(p.momentum)} r="4.5" fill={colors[p.quadrant]} stroke="#0b0e14" strokeWidth="1"/>
+          <text x={Math.min(735,x(p.rs)+10)} y={Math.max(18,y(p.momentum)-9)} fill={colors[p.quadrant]} fontSize="10" fontWeight="700">{p.name}</text>
+        </g>)}
+      </svg></div>;
+    }
+
     function SectorMiniChart({ points = [], color = '#22c55e', height = 88 }) {
       const valid = points.filter(p => Number.isFinite(Number(p.value)));
       if (valid.length < 2) return <div className="si-chart-empty">دادهٔ تاریخی کافی نیست</div>;
@@ -3078,7 +3105,7 @@
           <section className="si-panel">
             <div className="si-section-head"><div><h2>چرخش و رتبه‌بندی گروه‌ها</h2><p>قدرت نسبی به‌صورت بازده ۲۰روزهٔ هر گروه نسبت به میانهٔ گروه‌های موجود محاسبه می‌شود؛ مومنتوم، تغییر قدرت نسبی بین دو پنجرهٔ متوالی است.</p></div></div>
             <div className="si-rrg-legend"><span>Improving · در حال بهبود</span><span>Leading · پیشرو</span><span>Weakening · در حال تضعیف</span><span>Lagging · عقب‌مانده</span></div>
-            {historyBusy && !Object.keys(histories).length ? <div className="si-loading">در حال محاسبهٔ موقعیت گروه‌ها…</div> : <div className="si-rotation-grid">{rotation.map(g=><button type="button" key={g.sector_code} onClick={()=>openDetail(g.sector_code)} className={`si-rotation-card si-${g.quadrant.toLowerCase()}`}><strong>{g.name}</strong><span>{g.quadrant}</span><small>قدرت نسبی: {g.rs==null?'—':fmtPct(g.rs)} · مومنتوم: {g.momentum==null?'—':fmtPct(g.momentum)}</small></button>)}</div>}
+            {historyBusy && !Object.keys(histories).length ? <div className="si-loading">در حال محاسبهٔ موقعیت گروه‌ها…</div> : <SectorRotationPlot points={rotation} onSelect={openDetail} /><div className="si-rotation-grid">{rotation.map(g=><button type="button" key={g.sector_code} onClick={()=>openDetail(g.sector_code)} className={`si-rotation-card si-${g.quadrant.toLowerCase()}`}><strong>{g.name}</strong><span>{g.quadrant}</span><small>قدرت نسبی: {g.rs==null?'—':fmtPct(g.rs)} · مومنتوم: {g.momentum==null?'—':fmtPct(g.momentum)}</small></button>)}</div>}
             <p className="si-disclaimer">این دسته‌بندی یک ابزار توصیفی و نسبی بر پایهٔ داده‌های موجود است؛ شاخص رسمی قدرت بازار نیست و توصیهٔ قطعی خرید یا فروش محسوب نمی‌شود.</p>
           </section>
 
