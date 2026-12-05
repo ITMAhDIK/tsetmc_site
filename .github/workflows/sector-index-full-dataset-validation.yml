@@ -10,6 +10,7 @@ on:
       - "tools/sector_index_scale_validation.py"
       - "tools/build_sector_indices_static_preview.py"
       - "tools/resolve_sector_reference_from_tsetmc.py"
+      - "tools/inspect_sector_classification.py"
       - "tests/test_sector_index_tsetmc_sector_resolver.py"
       - "tests/test_sector_index_static_preview.py"
       - "tests/test_sector_index_security.py"
@@ -58,6 +59,11 @@ jobs:
           print(f"Verified {len(files)} immutable instrument workbooks at {os.environ['DATASET_COMMIT']}")
           print(f"Input bytes: {sum(p.stat().st_size for p in files):,}")
           PY
+      - name: Inspect market and instrument classification workbook
+        run: |
+          python tools/inspect_sector_classification.py \
+            designated-dataset/instrument_classification.xlsx \
+            --output output/sector_instrument_classification_inspection.json
       - name: Resolve missing current sector codes from verified TSETMC metadata
         run: |
           python tools/resolve_sector_reference_from_tsetmc.py \
@@ -96,6 +102,7 @@ jobs:
             output/sector_index_browser_fixture.json
             output/sector_reference_enriched.json
             output/tsetmc_sector_resolution_audit.json
+            output/sector_instrument_classification_inspection.json
             docs/sector-indices-preview.js
           if-no-files-found: warn
 
