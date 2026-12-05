@@ -11,6 +11,7 @@ on:
       - "tools/build_sector_indices_static_preview.py"
       - "tools/resolve_sector_reference_from_tsetmc.py"
       - "tools/inspect_sector_classification.py"
+      - "tools/sector_index_data_gap_diagnostic.py"
       - "tests/test_sector_index_tsetmc_sector_resolver.py"
       - "tests/test_sector_index_static_preview.py"
       - "tests/test_sector_index_security.py"
@@ -85,6 +86,12 @@ jobs:
             --sector-reference output/sector_reference_enriched.json \
             --scale-factor 5 \
             --output output/sector_index_scale_report.json
+      - name: Diagnose source gap evidence for all blocked price-history groups
+        run: |
+          python tools/sector_index_data_gap_diagnostic.py \
+            --dataset-root designated-dataset \
+            --instrument-ids 70219663893822560 26824673819862694 1822787329898392 63600824877528094 33691604510941113 63830424809501048 \
+            --output output/sector_index_full_data_gap_diagnostic.json
       - name: Build guarded static GitHub Pages preview from real dataset output
         run: |
           python tools/build_sector_indices_static_preview.py \
@@ -103,6 +110,7 @@ jobs:
             output/sector_reference_enriched.json
             output/tsetmc_sector_resolution_audit.json
             output/sector_instrument_classification_inspection.json
+            output/sector_index_full_data_gap_diagnostic.json
             docs/sector-indices-preview.js
           if-no-files-found: warn
 
