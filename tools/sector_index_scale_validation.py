@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import resource
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from sector_index_service.adapters.workbook_dataset_adapter import load_workbook_dataset
+from sector_index_service.engine.index_calculator import IndexCalculationError
+from sector_index_service.api import build_four_indices
+
+
+def peak_rss_bytes() -> int:
+    # Linux reports KiB; macOS reports bytes. CI runs on Linux.
+    value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(value * 1024)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Full designated TSETMC workbook scale validation")
+    parser.add_argument("--dataset-root", type=Path, required=True)
+    parser.add_argument("--sector-reference", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scale-factor", type=float, default=5.0)
+    args = parser.parse_args()
+
+    started = time.perf_counter()
+    files = sorted(
+        p for p in args.dataset_root.glob("*.xlsx")
+        if p.name != "instrument_classification.xlsx" and not p.name.startswith("~$")
+    )
+    if not files:
+        raise RuntimeError("no instrument workbooks found")
+    dataset_bytes = sum(p.stat().st_size for p in files)
+
+    load_started = time.perf_counter()
+    groups = load_workbook_dataset(args.dataset_root, args.sector_reference)
+    load_seconds = time.perf_counter() - load_started
+    peak_after_load = peak_rss_bytes()
+
+    report = {
+        "dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
+        "dataset_commit": os.environ.get("DATASET_COMMIT", "un-pinned"),
+        "workbook_count": len(files),
+        "workbook_bytes": dataset_bytes,
+        "group_count_loaded": len(groups),
+        "load_seconds": round(load_seconds, 3),
+        "peak_rss_bytes_after_load": peak_after_load,
+        "groups": {},
+        "unexpected_errors": [],
+        "scale_projection": {
+            "factor": args.scale_factor,
+            "projected_workbook_count": round(len(files) * args.scale_factor),
+            "projected_input_bytes": round(dataset_bytes * args.scale_factor),
+            "projected_load_seconds_linear": round(load_seconds * args.scale_factor, 3),
+            "projected_peak_rss_bytes_linear": round(peak_after_load * args.scale_factor),
+            "note": "Linear projection is a planning estimate, not a substitute for a 5x physical load test; memory may scale non-linearly.",
+        },
+    }
+
+    total_observations = 0
+    successful_groups = 0
+    blocked_groups = 0
+    for code, inputs in sorted(groups.items()):
+        group = {
+            "constituent_count": len(inputs.constituents),
+            "observation_count": len(inputs.observations),
+            "corporate_action_count": len(inputs.actions),
+            "warnings_count": len(inputs.warnings),
+            "membership_basis": inputs.membership_basis,
+            "historical_membership_ready": inputs.historical_membership_ready,
+            "total_return_ready": inputs.total_return_ready,
+        }
+        total_observations += len(inputs.observations)
+        if not inputs.constituents or not inputs.observations:
+            group["calculation_status"] = "blocked_no_common_base"
+            blocked_groups += 1
+        else:
+            try:
+                series = build_four_indices(code, inputs.observations, inputs.constituents, inputs.actions)
+                expected = {
+                    "sector_cap_price", "sector_equal_price",
+                    "sector_cap_total_return", "sector_equal_total_return",
+                }
+                if set(series) != expected:
+                    raise RuntimeError(f"group {code}: expected four series, got {sorted(series)}")
+                group["calculation_status"] = "passed"
+                group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
+                successful_groups += 1
+            except IndexCalculationError as exc:
+                group["calculation_status"] = "blocked_data_quality"
+                group["data_quality_error"] = str(exc)
+                blocked_groups += 1
+            except Exception as exc:
+                report["unexpected_errors"].append({
+                    "group_code": code, "error_type": type(exc).__name__, "message": str(exc),
+                })
+                group["calculation_status"] = "unexpected_error"
+        report["groups"][code] = group
+
+    report.update({
+        "total_observations_loaded": total_observations,
+        "groups_with_four_series_calculated": successful_groups,
+        "groups_blocked_by_source_data": blocked_groups,
+        "peak_rss_bytes_after_calculation": peak_rss_bytes(),
+        "elapsed_seconds": round(time.perf_counter() - started, 3),
+    })
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({k: report[k] for k in (
+        "workbook_count", "workbook_bytes", "group_count_loaded", "total_observations_loaded",
+        "groups_with_four_series_calculated", "groups_blocked_by_source_data",
+        "load_seconds", "elapsed_seconds", "peak_rss_bytes_after_calculation", "scale_projection",
+    )}, ensure_ascii=False, indent=2))
+    if report["unexpected_errors"]:
+        print(json.dumps(report["unexpected_errors"], ensure_ascii=False, indent=2), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
