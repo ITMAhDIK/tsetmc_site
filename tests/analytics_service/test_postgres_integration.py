@@ -1886,3 +1886,236 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
     assert before_features["session_feature_interaction_count"]["value"]+1 == after_features["session_feature_interaction_count"]["value"]
     assert before_features["session_repeated_click_burst_count"]["availability_status"]=="unavailable"
 
+
+
+
+def test_phase6_session_and_user_job_claims_are_concurrency_safe_and_recover_expired_leases(db):
+    from concurrent.futures import ThreadPoolExecutor
+    from analytics_service.feature_store.worker import claim_job
+    from analytics_service.feature_store.user_rollups import claim_user_job
+
+    user_id, session_id, identity_session_id = uuid4(), uuid4(), uuid4()
+    now = datetime.now(timezone.utc)
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            "INSERT INTO analytics_consents(user_id,product_analytics,consent_version) VALUES (%s,TRUE,'v1')",
+            (user_id,),
+        )
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                session_policy_version,reconstruction_status,reconstruction_version,event_count)
+               VALUES (%s,%s,%s,%s,%s,'ended_observed',
+                       'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',1)""",
+            (session_id,user_id,identity_session_id,now,now),
+        )
+        conn.execute(
+            """INSERT INTO analytics_reconstruction_checkpoints
+               (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
+               VALUES (%s,%s,1,1,'journey-v1')""",
+            (user_id,identity_session_id),
+        )
+        conn.execute(
+            """INSERT INTO analytics_feature_jobs
+               (analytics_session_id,source_timeline_generation,source_friction_generation,computation_version)
+               VALUES (%s,1,0,'behavioral-feature-store-v1')""",
+            (session_id,),
+        )
+        conn.execute(
+            "INSERT INTO analytics_user_feature_jobs(user_id,requested_generation,status) VALUES (%s,1,'pending')",
+            (user_id,),
+        )
+
+    def claim_session(owner):
+        with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+            return claim_job(conn, owner)
+
+    def claim_user(owner):
+        with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+            return claim_user_job(conn, owner)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        session_claims = list(pool.map(claim_session, ("session-worker-a", "session-worker-b")))
+    claimed_session = [item for item in session_claims if item is not None]
+    assert len(claimed_session) == 1
+    session_job_id = claimed_session[0]["id"]
+    with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+        conn.execute(
+            "UPDATE analytics_feature_jobs SET lease_expires_at=now()-interval '1 second' WHERE id=%s",
+            (session_job_id,),
+        )
+        reclaimed_session = claim_job(conn, "session-worker-restart")
+        assert reclaimed_session["id"] == session_job_id
+        assert reclaimed_session["attempts"] == 2
+        assert reclaimed_session["lease_owner"] == "session-worker-restart"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        user_claims = list(pool.map(claim_user, ("user-worker-a", "user-worker-b")))
+    claimed_user = [item for item in user_claims if item is not None]
+    assert len(claimed_user) == 1
+    with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+        conn.execute(
+            "UPDATE analytics_user_feature_jobs SET lease_expires_at=now()-interval '1 second' WHERE user_id=%s",
+            (user_id,),
+        )
+        reclaimed_user = claim_user_job(conn, "user-worker-restart")
+        assert reclaimed_user["user_id"] == user_id
+        assert reclaimed_user["attempts"] == 2
+        assert reclaimed_user["lease_owner"] == "user-worker-restart"
+
+
+def test_phase6_session_publication_rejects_a_lost_lease(db):
+    from analytics_service.feature_store.worker import FeatureSourceStale, _publish
+
+    user_id, session_id, identity_session_id = uuid4(), uuid4(), uuid4()
+    owner = "expired-feature-worker"
+    now = datetime.now(timezone.utc)
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            "INSERT INTO analytics_consents(user_id,product_analytics,consent_version) VALUES (%s,TRUE,'v1')",
+            (user_id,),
+        )
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                session_policy_version,reconstruction_status,reconstruction_version,event_count)
+               VALUES (%s,%s,%s,%s,%s,'ended_observed',
+                       'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',0)""",
+            (session_id,user_id,identity_session_id,now,now),
+        )
+        conn.execute(
+            """INSERT INTO analytics_reconstruction_checkpoints
+               (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
+               VALUES (%s,%s,1,0,'journey-v1')""",
+            (user_id,identity_session_id),
+        )
+        conn.execute(
+            """INSERT INTO analytics_feature_jobs
+               (analytics_session_id,source_timeline_generation,source_friction_generation,
+                computation_version,status,lease_owner,lease_expires_at)
+               VALUES (%s,1,0,'behavioral-feature-store-v1','running',%s,now()-interval '1 second')""",
+            (session_id,owner),
+        )
+        job=conn.execute(
+            "SELECT * FROM analytics_feature_jobs WHERE analytics_session_id=%s",(session_id,)
+        ).fetchone()
+        session=conn.execute(
+            "SELECT id,user_id,identity_session_id FROM analytics_sessions WHERE id=%s",(session_id,)
+        ).fetchone()
+        with pytest.raises(FeatureSourceStale,match="feature_job_lease_lost"):
+            _publish(conn,job,owner,session,[],{"phase3_timeline":1})
+
+
+def test_phase6_user_rollup_publication_rolls_back_and_recovers_after_worker_crash(db):
+    from analytics_service.feature_store.user_rollups import claim_user_job, process_user_job
+
+    user_id, session_id, identity_session_id = uuid4(), uuid4(), uuid4()
+    owner = "user-rollup-crashed-worker"
+    now = datetime.now(timezone.utc)
+    with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+        conn.execute(
+            "INSERT INTO analytics_consents(user_id,product_analytics,consent_version) VALUES (%s,TRUE,'v1')",
+            (user_id,),
+        )
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                session_policy_version,reconstruction_status,reconstruction_version,event_count)
+               VALUES (%s,%s,%s,%s,%s,'ended_observed',
+                       'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',5)""",
+            (session_id,user_id,identity_session_id,now,now),
+        )
+        conn.execute(
+            """INSERT INTO analytics_user_feature_contributions
+               (analytics_session_id,user_id,session_started_at,session_last_activity_at,
+                source_timeline_generation,source_friction_generation,event_count,page_keys,
+                tab_keys,panel_keys,feature_view_count,interaction_count,
+                repeated_click_candidate_count,friction_available,quality_status)
+               VALUES (%s,%s,%s,%s,1,0,5,ARRAY['market']::text[],
+                       ARRAY['overview']::text[],ARRAY[]::text[],0,1,0,FALSE,'valid')""",
+            (session_id,user_id,now,now),
+        )
+        conn.execute(
+            "INSERT INTO analytics_user_feature_jobs(user_id,requested_generation,status) VALUES (%s,1,'pending')",
+            (user_id,),
+        )
+        job=claim_user_job(conn,owner)
+        assert job is not None
+        conn.execute(
+            """CREATE OR REPLACE FUNCTION analytics_test_fail_user_feature_value()
+               RETURNS trigger LANGUAGE plpgsql AS $$
+               BEGIN
+                 IF NEW.feature_key='user_observed_event_count' THEN
+                   RAISE EXCEPTION 'injected_phase6_user_rollup_failure';
+                 END IF;
+                 RETURN NEW;
+               END; $$"""
+        )
+        conn.execute(
+            """CREATE TRIGGER analytics_test_fail_user_feature_value_trigger
+               BEFORE INSERT ON analytics_feature_values
+               FOR EACH ROW EXECUTE FUNCTION analytics_test_fail_user_feature_value()"""
+        )
+        with pytest.raises(psycopg.Error,match="injected_phase6_user_rollup_failure"):
+            process_user_job(conn,job,owner)
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",
+            (user_id,),
+        ).fetchone()["n"] == 0
+        conn.execute("DROP TRIGGER analytics_test_fail_user_feature_value_trigger ON analytics_feature_values")
+        conn.execute("DROP FUNCTION analytics_test_fail_user_feature_value()")
+        conn.execute(
+            "UPDATE analytics_user_feature_jobs SET lease_expires_at=now()-interval '1 second' WHERE user_id=%s",
+            (user_id,),
+        )
+        recovered=claim_user_job(conn,"user-rollup-recovery-worker")
+        assert recovered is not None
+        assert recovered["attempts"] == 2
+        assert process_user_job(conn,recovered,"user-rollup-recovery-worker") is True
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user' AND publication_status='published'",
+            (user_id,),
+        ).fetchone()["n"] == 1
+
+
+def test_phase6_backfill_resumes_from_durable_cursor_after_interruption(db):
+    from analytics_service.feature_store.backfill import resume_backfill
+
+    user_id=uuid4()
+    now=datetime.now(timezone.utc)
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        conn.execute(
+            "INSERT INTO analytics_consents(user_id,product_analytics,consent_version) VALUES (%s,TRUE,'v1')",
+            (user_id,),
+        )
+        for offset in range(3):
+            session_id,identity_session_id=uuid4(),uuid4()
+            started=now+timedelta(seconds=offset)
+            conn.execute(
+                """INSERT INTO analytics_sessions
+                   (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                    session_policy_version,reconstruction_status,reconstruction_version,event_count)
+                   VALUES (%s,%s,%s,%s,%s,'ended_observed',
+                           'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',1)""",
+                (session_id,user_id,identity_session_id,started,started),
+            )
+            conn.execute(
+                """INSERT INTO analytics_reconstruction_checkpoints
+                   (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
+                   VALUES (%s,%s,1,1,'journey-v1')""",
+                (user_id,identity_session_id),
+            )
+        backfill=create_backfill(
+            conn,now-timedelta(days=1),now+timedelta(days=1),dry_run=False,requested_by=user_id
+        )
+        first=run_backfill_batch(conn,backfill["id"],batch_size=1)
+        assert first["status"]=="running"
+        assert first["processed_sessions"]==1
+        resumed=resume_backfill(conn,backfill["id"])
+        assert resumed["status"]=="pending"
+        second=run_backfill_batch(conn,backfill["id"],batch_size=1)
+        assert second["processed_sessions"]==2
+        final=run_backfill_batch(conn,backfill["id"],batch_size=1)
+        assert final["status"]=="completed"
+        assert final["processed_sessions"]==3
+        assert conn.execute("SELECT count(*) AS n FROM analytics_feature_jobs").fetchone()["n"]==3
