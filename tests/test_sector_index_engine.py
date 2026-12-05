@@ -78,11 +78,27 @@ class SectorIndexEngineTests(unittest.TestCase):
         self.assertEqual(series.points[1].metadata["entrants"], ["B"])
         self.assertEqual(series.points[1].constituent_count, 2)
 
-    def test_missing_active_member_is_not_silently_dropped(self):
+    def test_missing_active_member_uses_bounded_stale_close_and_marks_point(self):
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("B", "2026-01-01", 100, 10),
+                DailyObservation("A", "2026-01-02", 101, 10),
+                DailyObservation("A", "2026-01-05", 102, 10), DailyObservation("B", "2026-01-05", 101, 10)]
+        series = calculate_index(
+            IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+            rows, self.members(), max_stale_sessions=2,
+        )
+        self.assertEqual(series.points[1].metadata["stale_constituents"], ["B"])
+        self.assertEqual(series.points[1].metadata["stale_count"], 1)
+        self.assertAlmostEqual(series.points[1].metadata["constituent_returns"]["B"], 0.0)
+        self.assertEqual(series.points[2].metadata["stale_constituents"], [])
+
+    def test_stale_price_limit_blocks_after_configured_consecutive_sessions(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("B", "2026-01-01", 100, 10),
                 DailyObservation("A", "2026-01-02", 101, 10)]
-        with self.assertRaisesRegex(IndexCalculationError, "missing active constituent"):
-            calculate_index(IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE), rows, self.members())
+        with self.assertRaisesRegex(IndexCalculationError, "stale-price limit"):
+            calculate_index(
+                IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+                rows, self.members(), max_stale_sessions=0,
+            )
 
     def test_total_return_series_does_not_expose_price_divisor(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 101, 10)]
