@@ -364,6 +364,38 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         ).fetchone()[0]
         assert invalid_weight_sets == 0
 
+    # Phase 7.1 must be exercised on the same real selected-workbook run,
+    # not only by synthetic unit fixtures. Current classification is inferred,
+    # so these rows must remain explicitly non-valid for historical analytics.
+    expected_analytics_rows = sum(
+        len({row.date for row in job["observations"]}) * len(variants)
+        for job in jobs.values()
+    )
+    with repository.connect() as connection:
+        analytics_summary = connection.execute(
+            """SELECT COUNT(*) AS row_count,
+                      COUNT(DISTINCT ins_code) AS instrument_count,
+                      COUNT(DISTINCT index_id) AS index_count,
+                      SUM(CASE WHEN quality_status='base_observation' THEN 1 ELSE 0 END) AS base_rows,
+                      SUM(CASE WHEN quality_status='membership_not_verified' THEN 1 ELSE 0 END) AS unverified_rows,
+                      SUM(CASE WHEN member_return IS NOT NULL AND prior_weight IS NOT NULL THEN 1 ELSE 0 END) AS populated_return_rows,
+                      SUM(CASE WHEN price_source_reference='' THEN 1 ELSE 0 END) AS missing_source_rows
+               FROM member_daily_analytics"""
+        ).fetchone()
+        assert analytics_summary["row_count"] == expected_analytics_rows
+        assert analytics_summary["instrument_count"] == expected_instrument_count
+        assert analytics_summary["index_count"] == expected_instrument_count * len(variants)
+        assert analytics_summary["base_rows"] == expected_instrument_count * len(variants)
+        assert analytics_summary["unverified_rows"] > 0
+        assert analytics_summary["populated_return_rows"] > 0
+        assert analytics_summary["missing_source_rows"] == 0
+        assert connection.execute(
+            "SELECT COUNT(*) FROM member_daily_analytics WHERE quality_status='valid'"
+        ).fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT COUNT(*) FROM member_daily_analytics WHERE membership_confidence!='inferred'"
+        ).fetchone()[0] == 0
+
     quality = membership_service.quality_report()["membership"]
     assert quality["membership_records"] == expected_instrument_count * len(variants)
     assert quality["non_calculation_confidence"] == expected_instrument_count * len(variants)
