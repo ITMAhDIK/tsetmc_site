@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install Python test dependencies
+        run: python -m pip install pytest openpyxl pandas
       - name: Test sector-index UI data contracts
         run: node --test tests/pages/sector_indices.test.cjs tests/pages/analytics.test.cjs
       - name: Verify JSX and page integration markers
