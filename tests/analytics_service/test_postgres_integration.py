@@ -772,3 +772,111 @@ def test_phase3_late_event_requeues_and_rebuilds_same_projection_idempotently(cl
         assert [row["event_name"] for row in ordered]==["tab_view","page_view"]
         assert not any(row["sequence_gap_before"] for row in ordered)
         assert conn.execute("SELECT status FROM analytics_reconstruction_jobs").fetchone()["status"]=="completed"
+
+
+def test_loop_worker_materializes_idempotent_session_scoped_results(client, db):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid5, NAMESPACE_URL
+    from analytics_service.loop_worker import run_once
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+    user_id = principal["id"]
+    identity_session_id = uuid4()
+    analytics_session_id = uuid5(
+        NAMESPACE_URL,
+        f"tloomberg-analytics-session:{user_id}:{identity_session_id}",
+    )
+    instance_id = uuid4()
+    base = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+    tabs = ["overview", "holders", "overview", "holders", "overview", "holders"]
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                session_policy_version,reconstruction_status,reconstruction_version,event_count)
+               VALUES (%s,%s,%s,%s,%s,'open_unknown','identity-session-v1/no-inactivity-timeout',
+                       'trusted','journey-v1',6)""",
+            (analytics_session_id,user_id,identity_session_id,base,base+timedelta(seconds=50)),
+        )
+        for index, tab in enumerate(tabs, 1):
+            occurred = base + timedelta(seconds=index * 10)
+            source_id = uuid4()
+            conn.execute(
+                """INSERT INTO analytics_events
+                   (id,user_id,session_id,event_name,page_path,occurred_at,received_at,
+                    client_event_id,client_instance_id,client_sequence,client_occurred_at,
+                    event_schema_version,timestamp_validation_status,page_key,tab_key)
+                   VALUES (%s,%s,%s,'tab_change','/stock',%s,%s,%s,%s,%s,%s,1,'trusted',
+                           'stock_detail',%s)""",
+                (source_id,user_id,identity_session_id,occurred,occurred,uuid4(),
+                 instance_id,index,occurred,tab),
+            )
+            conn.execute(
+                """INSERT INTO analytics_timeline_entries
+                   (analytics_session_id,source_event_id,user_id,identity_session_id,
+                    client_instance_id,event_name,page_key,tab_key,effective_event_time,
+                    received_at,event_order,client_sequence,timeline_position,chronology_status,
+                    sequence_gap_before,description_code,reconstruction_version,entry_status)
+                   VALUES (%s,%s,%s,%s,%s,'tab_change','stock_detail',%s,%s,%s,%s,%s,%s,
+                           'trusted',FALSE,'tab_change','journey-v1','observed')""",
+                (analytics_session_id,source_id,user_id,identity_session_id,instance_id,
+                 tab,occurred,occurred,index,index,index),
+            )
+        conn.execute(
+            """INSERT INTO analytics_reconstruction_checkpoints
+               (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
+               VALUES (%s,%s,1,6,'journey-v1')""",
+            (user_id,identity_session_id),
+        )
+        conn.execute(
+            """INSERT INTO analytics_loop_detection_jobs
+               (analytics_session_id,source_generation,status)
+               VALUES (%s,1,'pending')""",
+            (analytics_session_id,),
+        )
+        conn.commit()
+
+        assert run_once(conn, "phase4-test-worker", max_entries=100) is True
+        first = conn.execute(
+            """SELECT loop_id,pattern_hash,classification,occurrence_count
+               FROM analytics_loop_detections WHERE analytics_session_id=%s""",
+            (analytics_session_id,),
+        ).fetchall()
+        assert first
+        assert any(row["classification"] == "confirmed" and row["occurrence_count"] == 3 for row in first)
+
+        # A completed job is not claimed again; a deliberate replay is coalesced
+        # and replaces, rather than duplicates, the deterministic projection.
+        conn.execute(
+            """UPDATE analytics_loop_detection_jobs
+               SET status='pending',available_at=now() WHERE analytics_session_id=%s""",
+            (analytics_session_id,),
+        )
+        conn.commit()
+        assert run_once(conn, "phase4-test-worker", max_entries=100) is True
+        second = conn.execute(
+            """SELECT loop_id,pattern_hash,classification,occurrence_count
+               FROM analytics_loop_detections WHERE analytics_session_id=%s""",
+            (analytics_session_id,),
+        ).fetchall()
+        assert [(r["loop_id"],r["pattern_hash"],r["classification"],r["occurrence_count"]) for r in first] == [
+            (r["loop_id"],r["pattern_hash"],r["classification"],r["occurrence_count"]) for r in second
+        ]
+
+    own = client.get(
+        f"/analytics/loops/sessions/{analytics_session_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert own.status_code == 200, own.text
+    assert own.json()["processing"]["status"] == "completed"
+
+    other_token, other = actor()
+    _PRINCIPALS[other_token] = other
+    denied = client.get(
+        f"/analytics/loops/sessions/{analytics_session_id}",
+        headers={"Authorization": f"Bearer {other_token}"},
+    )
+    assert denied.status_code == 404
