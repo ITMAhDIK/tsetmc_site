@@ -73,6 +73,7 @@
   <script src="./analytics-config.js"></script>
   <script src="./analytics.js"></script>
   <script src="./sector-indices-data.js"></script>
+  <script src="./sector-indices-preview.js"></script>
   <script type="text/babel" data-presets="react">
     const { useState, useEffect, useMemo, useRef, useCallback, useContext } = React;
     const ChartAccessContext = React.createContext({ allowed: false, onUpgrade: () => {} });
@@ -613,6 +614,7 @@
       const [offset, setOffset] = useState(savedMarketState.offset || 0);
       const [loading, setLoading] = useState(true);
       const [error, setError] = useState('');
+      const [previewMode, setPreviewMode] = useState(false);
       const [sectorRegistry, setSectorRegistry] = useState(null);
       const [selectedSector, setSelectedSector] = useState(savedMarketState.selectedSector || '');
       const [sectorOpen, setSectorOpen] = useState(Boolean(savedMarketState.selectedSector));
@@ -3011,8 +3013,21 @@
           setRankings(rank.rankings || {});
           setAdvanced(analytics);
           setAdvancedTotal(analyticsTotal);
+          setPreviewMode(false);
         } catch (e) {
-          setError(e.message || 'دریافت اطلاعات شاخص‌ها ناموفق بود');
+          const preview = window.SectorIndicesPreview;
+          if (preview && preview.list && Array.isArray(preview.list.items)) {
+            setNames(preview.names || {});
+            setItems(preview.list.items);
+            setRankings(preview.rankings?.rankings || preview.rankings || {});
+            setAdvanced(preview.analytics || {items:[],momentum_rankings:{},volatility_rankings:[]});
+            setAdvancedTotal(preview.analytics_total || {items:[],rotation:[]});
+            setHistories(preview.histories || {});
+            setPreviewMode(true);
+            setError('');
+          } else {
+            setError(e.message || 'دریافت اطلاعات شاخص‌ها ناموفق بود');
+          }
         } finally { setLoading(false); }
       }, []);
 
@@ -3077,10 +3092,11 @@
 
       return <section className="si-page" dir="rtl">
         <div className="si-heading">
-          <div><span className="si-eyebrow">TLOOMBERG · SECTOR INTELLIGENCE</span><h1>شاخص‌های گروه‌های بورسی</h1><p>عملکرد گروه‌ها بر پایهٔ شاخص‌های وزنی و هم‌وزن؛ داده‌ها مستقیماً از سرویس شاخص‌ها دریافت می‌شوند.</p></div>
+          <div><span className="si-eyebrow">TLOOMBERG · SECTOR INTELLIGENCE</span><h1>شاخص‌های گروه‌های بورسی</h1><p>{previewMode ? "پیش‌نمایش داده‌های واقعی دیتاست؛ نه دادهٔ زندهٔ بازار" : "عملکرد گروه‌ها بر پایهٔ شاخص‌های وزنی و هم‌وزن؛ داده‌ها مستقیماً از سرویس شاخص‌ها دریافت می‌شوند."}</p></div>
           <button type="button" className="si-refresh" onClick={refresh} disabled={loading}>↻ به‌روزرسانی</button>
         </div>
         {error && <div className="si-alert" role="alert">{error}</div>}
+        {previewMode && <div className="si-alert" role="note">این پیش‌نمایش از داده‌های واقعی فایل‌های دیتاست ساخته شده است، اما دادهٔ زنده نیست. عضویت تاریخی گروه‌ها و شاخص‌های بازده کل هنوز تأیید نشده‌اند.</div>}
         {loading ? <div className="si-loading">در حال دریافت داده‌های واقعی شاخص‌ها…</div> : groups.length === 0 ? <div className="si-empty"><strong>هنوز داده‌ای برای نمایش وجود ندارد</strong><span>پس از محاسبه و ذخیرهٔ شاخص‌ها توسط موتور فازهای قبل، گروه‌های فعال در این صفحه ظاهر می‌شوند. هیچ مقدار نمونه‌ای جایگزین دادهٔ واقعی نمی‌شود.</span></div> : <>
           <div className="si-kpis">
             <article><small>گروه‌های فعال</small><strong>{fmtNum(groups.length)}</strong><span>دارای حداقل یک سری ثبت‌شده</span></article>
@@ -3091,7 +3107,7 @@
           </div>
 
           <section className="si-panel">
-            <div className="si-section-head"><div><h2>نمای کلی گروه‌ها</h2><p>مقادیر شاخص آخرین روز موجود؛ بازده ماهانه بر مبنای ۲۰ مشاهدهٔ معاملاتی.</p></div><span className="si-live-dot">دادهٔ API</span></div>
+            <div className="si-section-head"><div><h2>نمای کلی گروه‌ها</h2><p>مقادیر شاخص آخرین روز موجود؛ بازده ماهانه بر مبنای ۲۰ مشاهدهٔ معاملاتی.</p></div><span className="si-live-dot">{previewMode ? "پیش‌نمایش دیتاست" : "دادهٔ API"}</span></div>
             <div className="si-table-wrap"><table className="si-table"><thead><tr><th>گروه</th><th>شاخص وزنی</th><th>شاخص هم‌وزن</th><th>بازده روزانه</th><th>بازده ماهانه</th><th>نمادها</th><th></th></tr></thead>
               <tbody>{groups.map(g=><tr key={g.sector_code} className={selected===g.sector_code?'is-selected':''}>
                 <td><strong>{g.name}</strong><small>کد گروه: {toFa(g.sector_code)}</small></td>
