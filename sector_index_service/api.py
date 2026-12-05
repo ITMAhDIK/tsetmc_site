@@ -2,7 +2,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Iterable
 from .engine.index_calculator import DailyObservation, calculate_index, build_four_indices
-from .models.index import IndexDefinition, IndexSeries
+from .models.index import IndexDefinition, IndexSeries, WeightingMethod, ReturnMethod
 from .models.constituent import Constituent
 from .models.corporate_action import CorporateAction
 
