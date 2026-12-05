@@ -5,19 +5,41 @@ the index calculator. No source database is opened or modified here.
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 from .engine.constituent_manager import active_constituents
 from .engine.corporate_actions import actions_by_instrument_date
 from .engine.total_return import constituent_return
 
 
+_TOTAL_RETURN_VARIANTS = {
+    "sector_cap_total_return",
+    "sector_equal_total_return",
+}
+
+
 def build_member_daily_analytics(
     group_code, observations, constituents, series, *, actions=(),
-    membership_provenance=None,
+    membership_provenance=None, tax_rate=Decimal("0"),
 ):
+    """Build per-member returns consistent with each published index variant.
+
+    Price-index rows use price returns; total-return-index rows include verified
+    cash distributions using the same tax convention as the index calculation.
+    Weights are always taken from the previous published close.
+    """
     membership_provenance = membership_provenance or {}
+    tax_rate = Decimal(str(tax_rate))
+    if not tax_rate.is_finite() or tax_rate < 0 or tax_rate >= 1:
+        raise ValueError("tax_rate must be finite and in [0,1)")
     by_day = {}
     for observation in observations:
-        by_day.setdefault(observation.date, {})[observation.ins_code] = observation
+        day_rows = by_day.setdefault(observation.date, {})
+        if observation.ins_code in day_rows:
+            raise ValueError(
+                f"duplicate member observation {observation.date}/{observation.ins_code}"
+            )
+        day_rows[observation.ins_code] = observation
     days = sorted(by_day)
     action_map = actions_by_instrument_date(actions, total_return=False)
     members_by_day = {
@@ -31,6 +53,8 @@ def build_member_daily_analytics(
 
     output = []
     for index_id, index_rows in series.items():
+        variant = index_id.rsplit(":", 1)[-1]
+        is_total_return = variant in _TOTAL_RETURN_VARIANTS
         previous_weights = None
         previous_day = None
         for index_row in index_rows:
@@ -54,7 +78,9 @@ def build_member_daily_analytics(
                 if prior is not None and current is not None and prior_weight is not None:
                     member_return = float(constituent_return(
                         prior.close, current.close,
-                        action_map.get((code, day), ()), total_return=False,
+                        action_map.get((code, day), ()),
+                        total_return=is_total_return,
+                        tax_rate=tax_rate,
                     ))
                 if previous_day is None:
                     quality = "base_observation"
