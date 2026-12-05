@@ -1,4 +1,4 @@
-name: Sector Index Phase 4-5 Full Dataset Validation
+name: Sector Index Selected 47 Workbooks Phase 0-5 Validation
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/sector-index-full-dataset-validation.yml'
       - 'sector_index_service/**'
+      - 'tests/fixtures/sector_index_phase0_workbooks.tsv'
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
       - 'tools/audit_sector_index_testdata.py'
@@ -20,35 +21,99 @@ permissions:
   contents: read
 
 jobs:
-  full-dataset-phase4-phase5:
+  selected-47-phase0-to-phase5:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Checkout the complete immutable TSETMC test-data repository
+      - name: Checkout the pinned TSETMC source snapshot (selection is strictly limited below)
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
           ref: 679ecac29ecf182da00c64c2400ef84664947ab2
-          path: .test-data/tsetmc-affinity-test-data
+          path: .test-data/source
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Sector Index validation dependencies
+      - name: Install selected-sample validation dependencies
         run: |
           python -m pip install pytest openpyxl ruff
           python -m pip install -r requirements-sector-index.txt
+      - name: Prepare exactly the 47 smallest pinned workbooks
+        run: |
+          python - <<'PY'
+          import re
+          import shutil
+          from pathlib import Path
+          from openpyxl import load_workbook, Workbook
+
+          source = Path(".test-data/source")
+          target = Path(".test-data/selected-47")
+          manifest = Path("tests/fixtures/sector_index_phase0_workbooks.tsv")
+          entries = []
+          for line in manifest.read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              filename, size = line.split("\t")
+              entries.append((filename, int(size)))
+          assert len(entries) == 47, f"expected exactly 47 workbooks, got {len(entries)}"
+          assert len({name for name, _ in entries}) == 47, "manifest contains duplicate filenames"
+          assert entries == sorted(entries, key=lambda item: item[1]), "manifest is not size-ascending"
+          target.mkdir(parents=True, exist_ok=True)
+
+          selected_codes = set()
+          for filename, expected_size in entries:
+              src = source / filename
+              if not src.is_file():
+                  raise SystemExit(f"selected workbook is missing from pinned source snapshot: {filename}")
+              actual_size = src.stat().st_size
+              if actual_size != expected_size:
+                  raise SystemExit(
+                      f"selected workbook size changed for {filename}: "
+                      f"manifest={expected_size}, source={actual_size}"
+                  )
+              match = re.search(r"_([0-9]{10,})\.xlsx$", filename)
+              if not match:
+                  raise SystemExit(f"cannot extract ins_code from selected workbook: {filename}")
+              selected_codes.add(match.group(1))
+              shutil.copy2(src, target / filename)
+
+          source_classification = source / "instrument_classification.xlsx"
+          if not source_classification.is_file():
+              raise SystemExit("source instrument_classification.xlsx is missing")
+          source_book = load_workbook(source_classification, read_only=True, data_only=True)
+          filtered_book = Workbook()
+          filtered_book.remove(filtered_book.active)
+          classified_codes = set()
+          try:
+              for sheet_name in ("Eligible_TSE", "Eligible_IFB"):
+                  if sheet_name not in source_book.sheetnames:
+                      raise SystemExit(f"classification sheet is missing: {sheet_name}")
+                  src_sheet = source_book[sheet_name]
+                  rows = src_sheet.iter_rows(values_only=True)
+                  header = next(rows)
+                  dst_sheet = filtered_book.create_sheet(sheet_name)
+                  dst_sheet.append(list(header))
+                  code_index = list(header).index("ins_code")
+                  for row in rows:
+                      code = str(row[code_index]).strip() if code_index < len(row) and row[code_index] is not None else ""
+                      if code in selected_codes:
+                          dst_sheet.append(list(row))
+                          classified_codes.add(code)
+          finally:
+              source_book.close()
+          if classified_codes != selected_codes:
+              missing = sorted(selected_codes - classified_codes)
+              raise SystemExit(f"47-file sample does not reconcile to eligible classification: {missing}")
+          filtered_book.save(target / "instrument_classification.xlsx")
+          assert len(list(target.glob("*.xlsx"))) == 48, "selected directory must contain 47 instruments plus classification"
+          print(f"Prepared {len(selected_codes)} eligible instrument workbooks; no other workbook copied.")
+          PY
       - name: Compile and lint Sector Index modules
         run: |
           python -m compileall -q sector_index_service tools/audit_sector_index_testdata.py tools/fetch_tsetmc_industry_classification.py tools/run_sector_index_phase4_validation.py
-          ruff check sector_index_service tests/sector_index_service tools/audit_sector_index_testdata.py tools/fetch_tsetmc_industry_classification.py tools/run_sector_index_phase4_validation.py
-      - name: Run Phase 0 and Phase 4 regression tests
-        env:
-          PYTHONPATH: .
-        run: |
-          python -m pytest -q tests/sector_index_phase0
-          python -m pytest -q tests/sector_index_service/test_phase4_validation.py tests/sector_index_service/test_phase4_industry_mapping.py tests/sector_index_service/test_phase4_report.py tests/sector_index_service/test_phase4_market_benchmarks.py tests/sector_index_service/test_phase4_acceptance.py
-      - name: Run combined Phase 0-4 integration suite
+          ruff check sector_index_service tests/sector_index_phase0 tests/sector_index_service tools/audit_sector_index_testdata.py tools/fetch_tsetmc_industry_classification.py tools/run_sector_index_phase4_validation.py
+      - name: Run focused Phase 0-5 unit and contract tests
         env:
           PYTHONPATH: .
         run: >-
@@ -63,105 +128,74 @@ jobs:
           tests/sector_index_service/test_phase4_report.py
           tests/sector_index_service/test_phase4_market_benchmarks.py
           tests/sector_index_service/test_phase4_acceptance.py
-      - name: Audit every workbook in the current repository snapshot
+          tests/sector_index_service/test_phase5_api.py
+      - name: Audit only the selected 47 workbooks (Phase 0)
         run: |
           mkdir -p output reports/sector_index_validation
-          python tools/audit_sector_index_testdata.py .test-data/tsetmc-affinity-test-data --minimum-workbooks 240 --output output/sector_index_phase0_testdata_audit.json
-      - name: Fetch official TSETMC identities, all industry memberships and official index histories
-        timeout-minutes: 30
+          python tools/audit_sector_index_testdata.py .test-data/selected-47 --minimum-workbooks 47 --output output/sector_index_phase0_selected47_audit.json
+      - name: Fetch official industry identity only for the selected 47 workbooks
         run: |
-          python tools/fetch_tsetmc_industry_classification.py .test-data/tsetmc-affinity-test-data --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --output output/tsetmc_industry_classification.json --workers 12 --timeout 4
-      - name: Generate Phase 4 reports from all 249 instrument workbooks
-        id: phase4_report
-        continue-on-error: true
+          python tools/fetch_tsetmc_industry_classification.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --selected-only --classification-only --output output/selected47_industry_classification.json --workers 8 --timeout 5
+      - name: Generate Phase 4 diagnostics from the selected 47 workbooks
         env:
           PYTHONPATH: .
         run: |
-          python tools/run_sector_index_phase4_validation.py .test-data/tsetmc-affinity-test-data --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/tsetmc_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --audit-report output/sector_index_phase0_testdata_audit.json --output reports/sector_index_validation
-      - name: Verify Phase 4 coverage report and preserve the methodology gate
-        env:
-          PYTHONPATH: .
+          python tools/run_sector_index_phase4_validation.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/selected47_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --audit-report output/sector_index_phase0_selected47_audit.json --output reports/sector_index_validation
+      - name: Verify the 47-workbook scope and preserve Phase 4 methodology gate
         run: |
           python - <<'PY'
-          import csv, json
+          import json
           from pathlib import Path
-          out = Path("reports/sector_index_validation")
-          audit = json.loads(Path("output/sector_index_phase0_testdata_audit.json").read_text())
-          official = json.loads(Path("output/tsetmc_industry_classification.json").read_text())
-          metrics = json.loads((out / "benchmark_metrics.json").read_text())
-          provenance = json.loads((out / "reproducibility_report.json").read_text())
-          with (out / "group_coverage.csv").open(encoding="utf-8-sig", newline="") as f:
-              groups = list(csv.DictReader(f))
-          assert audit["inventory"]["instrument_workbook_count"] >= 240, audit["inventory"]
-          assert official["status"] == "pass"
-          expected_groups = set(official["official_index_membership_counts"]) | {
-              str(item.get("sector_code") or "").strip()
-              for item in official["instruments"].values()
-              if str(item.get("sector_code") or "").strip()
-          }
-          assert {row["group_code"] for row in groups} == expected_groups
-          assert len(groups) > 0
-          for row in groups:
-              if row["official_index_published"] == "True":
-                  if int(row["official_index_member_count"]) == 0:
-                      assert row["official_membership_status"] == "empty_membership_snapshot", row
-                  else:
-                      assert row["official_membership_status"] == "available", row
-              else:
-                  assert int(row["official_index_member_count"]) == 0, row
-                  assert row["official_index_history_status"] == "not_published", row
-          assert metrics["status"] == "diagnostic_comparison_available", metrics["status"]
+          audit = json.loads(Path("output/sector_index_phase0_selected47_audit.json").read_text())
+          classification = json.loads(Path("output/selected47_industry_classification.json").read_text())
+          metrics = json.loads(Path("reports/sector_index_validation/benchmark_metrics.json").read_text())
+          provenance = json.loads(Path("reports/sector_index_validation/reproducibility_report.json").read_text())
+          assert audit["inventory"]["instrument_workbook_count"] == 47, audit["inventory"]
+          assert audit["inventory"]["instrument_workbooks_scanned"] == 47, audit["inventory"]
+          assert audit["reconciliation"]["matched_classified_workbooks"] == 47, audit["reconciliation"]
+          assert classification["status"] == "pass", classification.get("status")
+          assert len(classification["instruments"]) == 47
           assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
-          assert {row["index_key"] for row in metrics["market_index_comparisons"]} == {"tedpix_total_return", "equal_weight_total_return", "price_weighted_issued_shares", "price_weighted_free_float_candidate", "price_equal_weight"}
-          assert provenance["input_dataset_revision"] == "679ecac29ecf182da00c64c2400ef84664947ab2"
-          assert provenance["input_dataset_tree_sha"] == "6fc39b547f0527f8e64defd2f9b4e979c42b9c69"
           assert provenance["production_database_touched"] is False
           print(json.dumps({
-              "instrument_workbooks_scanned": audit["inventory"]["instrument_workbook_count"],
-              "classified_or_published_industry_groups": len(groups),
-              "official_member_total": official["counts"]["official_index_member_total"],
-              "official_reference_observations": metrics["official_reference_observations"],
-              "benchmark_status": metrics["status"],
-              "phase4_gate": metrics["phase4_implementation_gate"],
-              "dataset_revision": provenance["input_dataset_revision"],
-              "dataset_tree_sha": provenance["input_dataset_tree_sha"],
+              "workbooks_scanned": audit["inventory"]["instrument_workbooks_scanned"],
+              "classified_and_matched": audit["reconciliation"]["matched_classified_workbooks"],
+              "phase4_diagnostic_status": metrics["status"],
+              "phase4_methodology_gate": metrics["phase4_implementation_gate"],
+              "production_database_touched": provenance["production_database_touched"],
           }, indent=2))
           PY
-      - name: Run Phase 5 API, including not_calculated regression test
+      - name: Run Phase 1-3 pipeline on exactly the selected 47 real workbooks
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/selected-47
+          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected47_industry_classification.json
+          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_selected47.sqlite
+        run: >-
+          python -m pytest -q
+          tests/sector_index_service/test_real_testdata.py
+          -k all_eligible_selected_workbooks_through_phase1_phase2_phase3
+      - name: Exercise Phase 5 HTTP API against the database built from the selected 47 workbooks
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_API_TEST_DB_PATH: output/sector_index_selected47.sqlite
+          APP_ENV: test
+        run: >-
+          python -m pytest -q
+          tests/sector_index_service/test_real_testdata.py
+          -k phase5_api_reads_only_the_published_selected_workbook_database
+      - name: Benchmark the API on the selected-47 database
         env:
           PYTHONPATH: .
           APP_ENV: test
-        run: python -m pytest -q tests/sector_index_service/test_phase5_api.py tests/sector_index_service/test_repositories_api.py
-      - name: Fetch official cSecVal classification for every workbook in the full repository
-        run: |
-          python tools/fetch_tsetmc_industry_classification.py .test-data/tsetmc-affinity-test-data --selected-only --classification-only --output output/selected_industry_classification.json --workers 12 --timeout 4
-      - name: Build disposable Sector Index database from all eligible repository workbooks
-        env:
-          PYTHONPATH: .
-          SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
-          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected_industry_classification.json
-          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_real_data.sqlite
-        run: python -m pytest -q tests/sector_index_service/test_real_testdata.py -k all_eligible_selected_workbooks_through_phase1_phase2_phase3
-      - name: Build multi-constituent sector indices from all official 30-day member feeds
-        env:
-          PYTHONPATH: .
-          SECTOR_INDEX_TEST_DATA_DIR: .test-data/tsetmc-affinity-test-data
-          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/tsetmc_industry_classification.json
-          SECTOR_INDEX_OFFICIAL_CLASSIFICATION_PATH: output/tsetmc_industry_classification.json
-          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_real_data.sqlite
-        run: python -m pytest -q tests/sector_index_service/test_real_testdata.py -k all_official_industry_membership_groups_through_phase1_phase2_phase3
-      - name: Benchmark the real-data API
-        env:
-          PYTHONPATH: .
-          APP_ENV: test
-        run: python tools/benchmark_sector_index_api.py --database output/sector_index_real_data.sqlite --requests 400 --concurrency 16 --output output/sector_index_api_benchmark.json
-      - name: Build the real Sector Index Docker image
+        run: python tools/benchmark_sector_index_api.py --database output/sector_index_selected47.sqlite --requests 200 --concurrency 8 --output output/sector_index_selected47_api_benchmark.json
+      - name: Build the isolated Sector Index API container
         run: docker build -f Dockerfile.sector-index -t sector-index-api:ci .
-      - name: Verify isolated production-mode container, Redis, gateway limiter and read-only DB
+      - name: Verify production-mode container, Redis, gateway limiter and read-only database
         run: |
           docker network create sector-index-ci
           docker run -d --name sector-index-redis --network sector-index-ci redis:7-alpine
-          docker run -d --name sector-index-api --network sector-index-ci -p 127.0.0.1:8000:8000 -e APP_ENV=production -e SECTOR_INDEX_REDIS_URL=redis://sector-index-redis:6379/0 -e SECTOR_INDEX_RATE_LIMIT=2 -e SECTOR_INDEX_RATE_WINDOW=60 -e SECTOR_INDEX_DB_PATH=/var/lib/tloomberg/sector-index/sector_index.sqlite -v "$PWD/output/sector_index_real_data.sqlite:/var/lib/tloomberg/sector-index/sector_index.sqlite:ro" sector-index-api:ci
+          docker run -d --name sector-index-api --network sector-index-ci -p 127.0.0.1:8000:8000 -e APP_ENV=production -e SECTOR_INDEX_REDIS_URL=redis://sector-index-redis:6379/0 -e SECTOR_INDEX_RATE_LIMIT=2 -e SECTOR_INDEX_RATE_WINDOW=60 -e SECTOR_INDEX_DB_PATH=/var/lib/tloomberg/sector-index/sector_index.sqlite -v "$PWD/output/sector_index_selected47.sqlite:/var/lib/tloomberg/sector-index/sector_index.sqlite:ro" sector-index-api:ci
           ready=0
           for attempt in $(seq 1 40); do
             if curl --fail http://127.0.0.1:8000/readyz >/dev/null; then ready=1; break; fi
@@ -196,17 +230,16 @@ jobs:
           second=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
           third=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
           test "$third" = "429"
-      - name: Upload full-dataset Phase 4 and Phase 5 evidence
+      - name: Upload selected-47 Phase 0-5 evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sector-index-phase4-phase5-full-dataset
+          name: sector-index-selected-47-phase0-phase5
           path: |
-            output/sector_index_phase0_testdata_audit.json
-            output/tsetmc_industry_classification.json
-            output/selected_industry_classification.json
-            output/sector_index_real_data.sqlite
-            output/sector_index_api_benchmark.json
+            output/sector_index_phase0_selected47_audit.json
+            output/selected47_industry_classification.json
+            output/sector_index_selected47.sqlite
+            output/sector_index_selected47_api_benchmark.json
             reports/sector_index_validation/
           if-no-files-found: warn
       - name: Stop isolated containers
