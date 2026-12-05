@@ -8,25 +8,26 @@
 - `sector_index_service/engine/incremental_calculator.py` calculates a single trading session from a persisted prior state. The state contains the previous session's closes and issued shares, active constituents, index level, constituent weights, and equal-weight rebalance key.
 - `sector_index_service/repositories/backfill_checkpoint_repository.py` stores per-group/per-series/per-date checkpoints and an idempotent error ledger.
 - `sector_index_service/jobs/checkpointed_backfill.py` runs the four series one trading date at a time.
-- `sector_index_service/adapters/workbook_dataset_adapter.py` reads the designated XLSX dataset in read-only mode, deduplicates repeated same-day prices, requires `price_date == date_gregorian`, reconciles exact-date issued shares, rejects conflicting values, and does not forward-fill missing prices or shares. It labels the available group map as a current snapshot, not historical membership.
+- `sector_index_service/adapters/workbook_dataset_adapter.py` reads the designated XLSX dataset in read-only mode, deduplicates repeated same-day prices, requires `price_date == date_gregorian` for fresh closes, reconciles issued shares as-of each price date, and rejects conflicting values. It only materializes a previous close when the workbook's `data_gaps` sheet explicitly identifies a `no_price_record_for_date` gap and states that `prev_close_price` is separately available for the `closing_price_daily_list` endpoint. Such rows are marked `stale`, `carried_forward`, and `source_gap_verified`, and are capped at three group sessions. Shareholder-snapshot gaps never authorize price carry. Explicit Phase 2 suspension events override this evidence and remain fail-closed. It labels the available group map as a current snapshot, not historical membership.
 - Each date's four index points, four constituent-weight snapshots, and four checkpoint states are persisted in one `BEGIN IMMEDIATE` transaction. A failure rolls back the complete date bundle.
-- A cumulative input fingerprint is stored at every checkpoint. Appending later dates preserves the existing prefix fingerprint and resumes after the last completed date.
+- A cumulative input fingerprint is stored at every checkpoint. It includes stale/carry-forward/source-gap provenance as well as price, shares, eligibility, membership, and actions. Appending later dates preserves the existing prefix fingerprint and resumes after the last completed date.
 - A changed historical prefix is rejected by default. A caller must supply `rebuild_from_date`; the runner verifies that the prefix before that date is unchanged before deleting/rebuilding the affected suffix.
 - Existing index points without checkpoints cannot be silently treated as resumable; an explicit rebuild is required.
 - The runner refuses to create the four-series bundle unless the caller explicitly certifies both effective-dated historical membership and complete verified dividend history. Both readiness flags default to false.
 
 ## CI verification
 
-Latest Phase 3 workflow: [run 47427265255](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47427027415) — success.
+Latest Phase 3 workflow: [run 47550644794](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644794) — success.
 
-- Phase 1 engine regression: 19 tests passed.
+- Phase 1 engine regression: 24 tests passed.
 - Phase 0→Phase 2 integration regression: 20 tests passed.
-- Phase 2 membership/events: 13 tests passed.
-- Phase 3 checkpoint/resume: 10 tests passed.
-- Phase 3 workbook adapter: 5 tests passed.
+- Phase 2 membership/events: 15 tests passed.
+- Phase 3 checkpoint/resume: 17 tests passed.
+- Phase 3 workbook adapter: 12 tests passed.
 
-Total in the Phase 3 workflow: 67 tests passed.
+Total in the Phase 3 workflow: 88 tests passed.
 - Compile step passed.
+- The checkpoint algorithm version is now `sector-index-phase3-v3`; prior v2 checkpoints require an explicit rebuild.
 
 The Phase 3 tests cover idempotent reruns, append-only continuation, changed historical input rejection, controlled suffix rebuild, preservation of an unchanged prefix, algorithm-version gating, missing-member error logging, all-series transaction rollback, legacy points without checkpoints, and source-readiness gates.
 
@@ -66,11 +67,11 @@ The workbook adapter and checkpoint engine are implemented and covered by synthe
 **Do not mark Phase 3 complete or publish historical sector indices on the basis of the synthetic checkpoint tests or current-sector snapshot mapping.**
 
 
-## Targeted integration test on the 47 smallest newly uploaded workbooks
+## Targeted integration test on the 48 designated newly uploaded workbooks
 
 Latest run: [GitHub Actions run 47437483034](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47437483034) — workflow succeeded. The machine-readable report is published as the `sector-index-phase123-47-real-data-report` artifact.
 
-The manifest pins the 47 smallest XLSX files (by Git blob size) among the 102 XLSX files added in dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`. Total selected size: 651,422,876 bytes. All 47 Git blob hashes and workbook structures passed validation.
+The manifest pins the 47 smallest XLSX files (by Git blob size) among the 102 XLSX files added in dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`, plus the explicitly designated 48th workbook `وسپهر3_7938050719939504.xlsx`. Total selected size: 652,501,394 bytes. All 48 Git blob hashes and workbook structures are checked by the current workflow.
 
 | Measure | Result |
 |---|---:|
@@ -105,3 +106,8 @@ The exact IDs and every incomplete session are recorded in the JSON artifact. No
 The separate `instrument_classification.xlsx` file provides market/board classification (for example `cgrValCot`) but does not contain the industry group field `cSecVal`; therefore the 21 unmatched workbooks remain unresolved rather than being assigned guessed sectors. The run status is `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`: software integration was verified for all 14 mapped groups, but complete index histories cannot be produced from this subset until missing price observations and the 21 sector mappings are reconciled.
 
 This targeted test does not certify historical group membership or complete cash-dividend coverage. The production gates below remain in force.
+
+
+## Current 48-workbook integration rerun
+
+The Phase 1–3 workflow now uses the complete user-designated 48-workbook set, not just the 47 smallest files. It also checks the actual price/share rows around previously blocked dates, audits explicit stale rows separately from missing observations, preserves stale-price provenance through the Phase 2 adapter, and verifies that a failed date cannot advance any of the four checkpoints. The latest run is [47550644786](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644786); it is queued behind the previous immutable 48-workbook validation run. Its report will supersede the older 47-workbook figures above when complete.
