@@ -11,7 +11,7 @@ def read(path: str) -> str:
 
 def test_analytics_is_a_separate_production_compose_service():
     compose = read("docker-compose.saas.production.yml")
-    for service in ("analytics-migrate:", "analytics-api:", "analytics-retention-worker:"):
+    for service in ("analytics-migrate:", "analytics-api:", "analytics-retention-worker:", "analytics-loop-worker:"):
         assert service in compose
     analytics_api = compose.split("  analytics-api:", 1)[1].split("\n  analytics-retention-worker:", 1)[0]
     assert "ANALYTICS_DATABASE_URL:" in analytics_api
@@ -42,6 +42,21 @@ def test_analytics_runtime_image_is_non_root_and_has_healthcheck():
     retention = compose.split("  analytics-retention-worker:", 1)[1].split("\n  saas-migrate:", 1)[0]
     assert "- analytics_service.retention_worker" in retention
     assert "HEALTHCHECK" in dockerfile
+
+def test_phase4_loop_worker_is_separately_supervised_and_uses_analytics_database():
+    compose = read("docker-compose.saas.production.yml")
+    worker = compose.split("  analytics-loop-worker:", 1)[1].split("\\n  analytics-retention-worker:", 1)[0]
+    assert "- analytics_service.loop_worker" in worker
+    assert "ANALYTICS_DATABASE_URL:" in worker
+    assert "ANALYTICS_EXPECTED_DATABASE_NAME:" in worker
+    assert "restart: unless-stopped" in worker
+    assert "read_only: true" in worker
+    assert "cap_drop:" in worker and "- ALL" in worker
+    assert "ports:" not in worker
+    source = read("analytics_service/loop_worker.py")
+    assert "FOR UPDATE SKIP LOCKED" in source
+    assert "sslmode" in source
+
 
 
 def test_analytics_schema_has_no_cross_database_identity_foreign_keys():
