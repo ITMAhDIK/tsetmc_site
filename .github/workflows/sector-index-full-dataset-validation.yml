@@ -161,6 +161,8 @@ jobs:
         with:
           name: sector-index-full-dataset-scale-reports
           path: output
+      - name: Install generated static preview into the Pages document root
+        run: cp output/sector-indices-preview.js docs/sector-indices-preview.js
       - name: Install browser test dependencies
         run: |
           npm init -y
