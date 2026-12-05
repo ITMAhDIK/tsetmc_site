@@ -135,11 +135,11 @@ class SectorIndexReadService:
                    c.exclusion_reason, w.weight, w.weight_type, w.source_reference
             FROM sector_index_constituents c
             LEFT JOIN sector_index_constituent_weights w
-              ON w.index_id=c.index_id AND w.ins_code=c.ins_code AND w.date=? AND w.weight_type='actual'
+              ON w.index_id=? AND w.ins_code=c.ins_code AND w.date=? AND w.weight_type='actual'
             WHERE c.index_id=? AND c.eligible=1 AND c.valid_from<=?
               AND (c.valid_to IS NULL OR c.valid_to>=?)
             ORDER BY w.weight DESC, c.ins_code
-        """, (day, f"sector:{sector_code}", day, day)).fetchall()
+        """, (index_id, day, f"sector:{sector_code}", day, day)).fetchall()
         if not rows:
             # Backward-compatible fallback to weight index identity for deployments
             # that stored index-specific membership intervals.
@@ -148,11 +148,11 @@ class SectorIndexReadService:
                        c.exclusion_reason, w.weight, w.weight_type, w.source_reference
                 FROM sector_index_constituents c
                 LEFT JOIN sector_index_constituent_weights w
-                  ON w.index_id=c.index_id AND w.ins_code=c.ins_code AND w.date=? AND w.weight_type='actual'
+                  ON w.index_id=? AND w.ins_code=c.ins_code AND w.date=? AND w.weight_type='actual'
                 WHERE c.index_id=? AND c.eligible=1 AND c.valid_from<=?
                   AND (c.valid_to IS NULL OR c.valid_to>=?)
                 ORDER BY w.weight DESC, c.ins_code
-            """, (day, index_id, day, day)).fetchall()
+            """, (index_id, day, index_id, day, day)).fetchall()
         return {"sector_code": sector_code, "index_type": index_type, "date": day,
                 "items": [self._dict(row) for row in rows], "count": len(rows)}
 
