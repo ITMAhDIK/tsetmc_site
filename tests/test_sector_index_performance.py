@@ -12,11 +12,13 @@ from site_api.dispatch import dispatch_api
 
 
 class ApiHarness:
-    def __init__(self, connection):
-        self.connection = connection
+    def __init__(self, path):
+        self.path = str(path)
 
     def sidecar(self):
-        return self.connection
+        connection = sqlite3.connect(self.path)
+        connection.row_factory = sqlite3.Row
+        return connection
 
 
 def _build_load_fixture(connection, group_count=47, constituents_per_group=30, sessions=80):
@@ -56,11 +58,12 @@ def _build_load_fixture(connection, group_count=47, constituents_per_group=30, s
     connection.commit()
 
 
-def test_api_query_load_with_47_groups_188_series_and_1410_constituents():
-    connection = sqlite3.connect(":memory:")
+def test_api_query_load_with_47_groups_188_series_and_1410_constituents(tmp_path):
+    path = tmp_path / "sector-index-api-load.sqlite"
+    connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     _build_load_fixture(connection)
-    api = ApiHarness(connection)
+    api = ApiHarness(path)
 
     started = time.perf_counter()
     listed, status, _ = dispatch_api(api, "GET", "/api/v1/sector-indices", {}, {})
