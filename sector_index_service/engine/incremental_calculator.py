@@ -64,7 +64,7 @@ def initialize_index_state(
 
     if definition.weighting == WeightingMethod.CAPITALIZATION:
         weights = capitalization_weights({
-            key: market_cap(key, current_rows[key].close, current_rows[key].shares).value
+            key: market_cap(key, rows[key].close, rows[key].shares).value
             for key in sorted(active)
         })
     else:
@@ -189,7 +189,7 @@ def calculate_next_index_point(
         applied_weights = capitalization_weights(previous_caps)
         daily = weighted_return(returns, applied_weights)
         closing_caps = {
-            key: market_cap(key, rows[key].close, rows[key].shares).value
+            key: market_cap(key, current_rows[key].close, current_rows[key].shares).value
             for key in sorted(active)
         }
         closing_weights = capitalization_weights(closing_caps)
