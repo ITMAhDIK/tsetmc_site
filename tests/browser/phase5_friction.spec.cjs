@@ -3,7 +3,7 @@ const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 
 (async () => {
-  const server = spawn("python", ["-m", "http.server", "8765", "--directory", "."], {
+  const server = spawn("python", ["-m", "http.server", "8000", "--directory", "."], {
     stdio: "ignore",
   });
   let browser;
@@ -42,7 +42,7 @@ const { chromium } = require("playwright");
       });
     });
 
-    await page.goto("http://127.0.0.1:8765/docs/index.html", { waitUntil: "domcontentloaded" });
+    await page.goto("http://127.0.0.1:8000/docs/index.html", { waitUntil: "domcontentloaded" });
     const marketNav = page.locator('.app-nav [data-analytics-target="nav_market"]');
     await marketNav.waitFor({ state: "visible", timeout: 30000 });
     await page.waitForFunction(() => Boolean(window.TloombergAnalytics));
