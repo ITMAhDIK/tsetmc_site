@@ -10,14 +10,7 @@ if (!fs.existsSync(fixturePath)) {
 }
 const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
 let offlinePreview = false;
-const previewFixture = JSON.parse(JSON.stringify(apiFixture));
-const previewGroup = previewFixture.list.items?.[0]?.sector_code;
-if (previewGroup != null) {
-  previewFixture.analytics_total.rotation = [
-    ...(Array.isArray(previewFixture.analytics_total.rotation) ? previewFixture.analytics_total.rotation : []),
-    {sector_code:previewGroup, quadrant:null, relative_strength_pct:null, relative_momentum_pct:null}
-  ];
-}
+
 
 (async () => {
   const server = http.createServer((req, res) => {
@@ -57,8 +50,10 @@ if (previewGroup != null) {
     }
 
     if (url.pathname === "/sector-indices-preview.js" && offlinePreview) {
+      const previewPath = path.join(root, "sector-indices-preview.js");
+      const previewSource = fs.readFileSync(previewPath, "utf8");
       res.writeHead(200, {"content-type":"text/javascript; charset=utf-8"});
-      return res.end("window.SectorIndicesPreview = " + JSON.stringify(previewFixture) + ";");
+      return res.end(previewSource);
     }
     const candidate = path.resolve(root, "." + decodeURIComponent(url.pathname));
     if (!candidate.startsWith(root + path.sep) && candidate !== root) {
