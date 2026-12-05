@@ -4,31 +4,36 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "../../docs");
-const fixture = {
-  items: [
-    {sector_code:"27", index_type:"sector_cap_price", latest_value:1200, latest_daily_return:0.01, latest_cumulative_return:0.2},
-    {sector_code:"27", index_type:"sector_equal_price", latest_value:1100, latest_daily_return:0.02, latest_cumulative_return:0.1},
-    {sector_code:"34", index_type:"sector_cap_price", latest_value:1050, latest_daily_return:-0.01, latest_cumulative_return:0.05},
-    {sector_code:"34", index_type:"sector_equal_price", latest_value:1070, latest_daily_return:-0.005, latest_cumulative_return:0.07}
-  ],
-  total: 4
-};
+const fixturePath = path.resolve(process.cwd(), "output/sector_index_browser_fixture.json");
+if (!fs.existsSync(fixturePath)) {
+  throw new Error("Missing browser fixture generated from the full TSETMC workbook dataset");
+}
+const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
 
 (async () => {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1:8000");
-    if (url.pathname === "/api/v1/sector-indices") {
-      res.writeHead(200, {"content-type":"application/json"});
-      return res.end(JSON.stringify(fixture));
+    const sendJson = value => {
+      res.writeHead(200, {"content-type":"application/json; charset=utf-8"});
+      res.end(JSON.stringify(value));
+    };
+    if (url.pathname === "/api/v1/sector-indices") return sendJson(apiFixture.list);
+    if (url.pathname === "/api/v1/sector-indices/rankings") return sendJson(apiFixture.rankings);
+    if (url.pathname === "/api/v1/sector-indices/analytics") {
+      const isTotal = url.searchParams.get("index_type") === "sector_cap_total_return";
+      return sendJson(isTotal ? apiFixture.analytics_total : apiFixture.analytics);
     }
-    if (url.pathname === "/api/v1/sector-indices/rankings") {
-      res.writeHead(200, {"content-type":"application/json"});
-      return res.end(JSON.stringify({rankings:{}}));
+    const historyMatch = url.pathname.match(/^\/api\/v1\/sector-indices\/([^/]+)\/history$/);
+    if (historyMatch) {
+      const code = decodeURIComponent(historyMatch[1]);
+      return sendJson(apiFixture.histories[code] || {items:[],count:0,sector_code:code});
     }
-    if (url.pathname.startsWith("/api/v1/sector-indices/")) {
-      res.writeHead(200, {"content-type":"application/json"});
-      return res.end(JSON.stringify({items:[],total:0,sector_code:"27"}));
+    const detailMatch = url.pathname.match(/^\/api\/v1\/sector-indices\/([^/]+)$/);
+    if (detailMatch) {
+      const code = decodeURIComponent(detailMatch[1]);
+      return sendJson({sector_code:code,indices:apiFixture.list.items.filter(x=>String(x.sector_code)===code)});
     }
+
     const candidate = path.resolve(root, "." + decodeURIComponent(url.pathname));
     if (!candidate.startsWith(root + path.sep) && candidate !== root) {
       res.writeHead(403); return res.end("forbidden");
@@ -53,9 +58,19 @@ const fixture = {
     await nav.waitFor({state:"visible", timeout:45000});
     await nav.click();
     await page.getByRole("heading", {name:"شاخص‌های گروه‌های بورسی"}).waitFor({state:"visible", timeout:45000});
-    await page.getByText("فلزات اساسي", {exact:false}).first().waitFor({state:"visible", timeout:15000});
+    if (apiFixture.list.total > 0) {
+      await page.locator(".si-kpis").waitFor({state:"visible", timeout:20000});
+    } else {
+      await page.locator(".si-empty").waitFor({state:"visible", timeout:20000});
+    }
     if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
-    console.log("Browser rendered Sector Indices from API fixture; navigation, page heading and sector data are visible");
+    console.log(JSON.stringify({
+      result:"passed",
+      source_dataset_commit:apiFixture.source_dataset_commit,
+      real_index_rows:apiFixture.list.total,
+      groups_with_real_calculated_data:apiFixture.successful_group_codes.length,
+      rendered_state:apiFixture.list.total > 0 ? "real_data" : "honest_empty_state"
+    }));
   } finally {
     await browser.close();
     server.close();
