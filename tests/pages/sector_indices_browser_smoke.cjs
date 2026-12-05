@@ -44,6 +44,13 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
       const ext = path.extname(file);
       const types = {".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".json":"application/json"};
       res.writeHead(200, {"content-type":types[ext] || "application/octet-stream"});
+      if (file === path.join(root, "index.html")) {
+        const html = data.toString("utf8").replace(
+          "<body>",
+          '<body><div id="sector-index-test-only-banner" role="note" style="padding:8px;background:#7c2d12;color:#fff;text-align:center">TEST DATA · قیمت‌ها از فایل‌های واقعی؛ عضویت تاریخی و بازده کل هنوز تأیید نشده‌اند</div>'
+        );
+        return res.end(html);
+      }
       res.end(data);
     });
   });
@@ -58,6 +65,7 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
     await nav.waitFor({state:"visible", timeout:45000});
     await nav.click();
     await page.getByRole("heading", {name:"شاخص‌های گروه‌های بورسی"}).waitFor({state:"visible", timeout:45000});
+    await page.locator("#sector-index-test-only-banner").waitFor({state:"visible"});
     if (apiFixture.list.total > 0) {
       await page.locator(".si-kpis").waitFor({state:"visible", timeout:20000});
     } else {
@@ -69,7 +77,9 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
       source_dataset_commit:apiFixture.source_dataset_commit,
       real_index_rows:apiFixture.list.total,
       groups_with_real_calculated_data:apiFixture.successful_group_codes.length,
-      rendered_state:apiFixture.list.total > 0 ? "real_data" : "honest_empty_state"
+      rendered_state:apiFixture.list.total > 0 ? "real_price_data_provisional" : "honest_empty_state",
+      total_return_ready:apiFixture.total_return_ready,
+      historical_membership_ready:apiFixture.historical_membership_ready
     }));
   } finally {
     await browser.close();
