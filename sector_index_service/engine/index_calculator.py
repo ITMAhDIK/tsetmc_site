@@ -68,15 +68,18 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     ineligible_first = sorted(s for s in first_active if not first_rows[s].eligible or first_rows[s].stale)
     if ineligible_first:
         raise IndexCalculationError(f"base-date constituents are ineligible or stale: {ineligible_first}")
+    base_caps = {
+        symbol: market_cap(symbol, first_rows[symbol].close, first_rows[symbol].shares).value
+        for symbol in sorted(first_active)
+    }
     if definition.weighting == WeightingMethod.CAPITALIZATION:
-        base_weights = capitalization_weights({
-            symbol: market_cap(symbol, first_rows[symbol].close, first_rows[symbol].shares).value
-            for symbol in sorted(first_active)
-        })
+        base_weights = capitalization_weights(base_caps)
     else:
         base_weights = equal_weights(sorted(first_active))
     points = [IndexPoint(dates[0], values, None, None, len(first_active),
-                         {"base": True, "weights": dict(base_weights), "applied_weights": dict(base_weights), "active_constituents": sorted(first_active)})]
+                         {"base": True, "weights": dict(base_weights), "applied_weights": dict(base_weights),
+                          "active_constituents": sorted(first_active), "market_cap": sum(base_caps.values()),
+                          "advancing_count": None, "declining_count": None})]
     previous_rows = first_rows
     previous_active = first_active
     previous_date = dates[0]
@@ -120,19 +123,20 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             previous_caps[symbol] = market_cap(symbol, prev.close, prev.shares).value
             current_caps[symbol] = market_cap(symbol, curr.close, curr.shares).value
 
+        closing_caps = {
+            symbol: market_cap(symbol, current_rows[symbol].close, current_rows[symbol].shares).value
+            for symbol in sorted(active)
+        }
+        aggregate_closing_market_cap = sum(closing_caps.values())
+
         if definition.weighting == WeightingMethod.CAPITALIZATION:
             weights = capitalization_weights(previous_caps)
             applied_weights = dict(weights)
             daily = weighted_return(returns, weights)
             # The divisor implied by the observed market value preserves continuity
             # across share-count changes and composition transitions.
-            closing_caps = {
-                symbol: market_cap(symbol, current_rows[symbol].close, current_rows[symbol].shares).value
-                for symbol in sorted(active)
-            }
-            aggregate = sum(closing_caps.values())
             closing_weights = capitalization_weights(closing_caps)
-            divisor = (aggregate / (values * (1.0 + daily)) if aggregate > 0 else None) if definition.return_method == ReturnMethod.PRICE else None
+            divisor = (aggregate_closing_market_cap / (values * (1.0 + daily)) if aggregate_closing_market_cap > 0 else None) if definition.return_method == ReturnMethod.PRICE else None
             rebalance = None
         else:
             key = rebalance_key(date, definition.rebalance_frequency)
@@ -166,6 +170,11 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "weights": closing_weights,
             "applied_weights": applied_weights,
             "active_constituents": sorted(active),
+            "market_cap": aggregate_closing_market_cap,
+            "advancing_count": sum(1 for value in returns.values() if value > 0),
+            "declining_count": sum(1 for value in returns.values() if value < 0),
+            "unchanged_count": sum(1 for value in returns.values() if value == 0),
+            "constituent_returns": dict(returns),
         }))
         previous_rows, previous_active, previous_date = current_rows, active, date
 
