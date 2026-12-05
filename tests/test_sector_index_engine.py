@@ -225,5 +225,33 @@ class SectorIndexEngineTests(unittest.TestCase):
         db.close()
 
 
+
+    def test_index_repository_reinitialize_preserves_group_qualified_history(self):
+        db = sqlite3.connect(":memory:")
+        repository = IndexRepository(db)
+        repository.initialize()
+        original = calculate_sector_indices("10", self.observations(), self.members())["sector_cap_price"]
+        repository.save_series(original)
+
+        # A fresh service/repository instance initializes the same persisted DB.
+        reopened_repository = IndexRepository(db)
+        reopened_repository.initialize()
+
+        loaded = reopened_repository.load_series("sector_cap_price", group_code="10")
+        self.assertEqual(loaded, original)
+        codes = [
+            row[0] for row in db.execute(
+                "SELECT code FROM sector_index_definitions ORDER BY code"
+            )
+        ]
+        self.assertEqual(codes, ["sector:10:sector_cap_price"])
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM sector_index_points "
+                "WHERE index_code='sector:10:sector_cap_price'"
+            ).fetchone()[0],
+            2,
+        )
+
 if __name__ == "__main__":
     unittest.main()
