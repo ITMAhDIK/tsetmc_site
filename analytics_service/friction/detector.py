@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,8 +15,9 @@ from analytics_service.friction.taxonomy import DETECTION_ALGORITHM_VERSION, POL
 DEFAULT_MIN_CLICKS = 3
 DEFAULT_WINDOW_SECONDS = 2.0
 DEFAULT_MAX_ENTRIES = 100_000
-DEFAULT_MAX_FINDINGS = 500
+DEFAULT_MAX_FINDINGS = 2000
 DEFAULT_MAX_EVIDENCE_PER_FINDING = 100
+DEFAULT_MAX_PROCESSING_SECONDS = 30.0
 
 
 class FrictionLimitExceeded(RuntimeError):
@@ -129,6 +131,7 @@ def detect_friction(
     max_entries: int = DEFAULT_MAX_ENTRIES,
     max_findings: int = DEFAULT_MAX_FINDINGS,
     max_evidence_per_finding: int = DEFAULT_MAX_EVIDENCE_PER_FINDING,
+    max_processing_seconds: float = DEFAULT_MAX_PROCESSING_SECONDS,
 ) -> list[FrictionFinding]:
     if not 3 <= min_clicks <= 10:
         raise ValueError("min_clicks must be between 3 and 10")
@@ -138,10 +141,15 @@ def detect_friction(
         raise ValueError("max_entries must be between 1 and 100000")
     if not 1 <= max_findings <= 5000 or not 1 <= max_evidence_per_finding <= 100:
         raise ValueError("friction output bounds are invalid")
+    if not 0.1 <= max_processing_seconds <= 120.0:
+        raise ValueError("max_processing_seconds must be between 0.1 and 120")
 
+    started_at = time.perf_counter()
     rows = list(entries)
     if len(rows) > max_entries:
         raise FrictionLimitExceeded("timeline_entry_limit_exceeded")
+    if time.perf_counter() - started_at > max_processing_seconds:
+        raise FrictionLimitExceeded("processing_time_limit_exceeded")
     loops = list(valid_loop_intervals)
     findings: list[FrictionFinding] = []
     seen_keys: set[str] = set()
@@ -149,7 +157,9 @@ def detect_friction(
     for instance, segment in _segments(rows):
         by_target: dict[str, list[dict]] = defaultdict(list)
         seen_events: set[str] = set()
-        for row in segment:
+        for row_index, row in enumerate(segment):
+            if row_index % 256 == 0 and time.perf_counter() - started_at > max_processing_seconds:
+                raise FrictionLimitExceeded("processing_time_limit_exceeded")
             if row.get("event_name") != "click" or row.get("metadata_source") != "user_action":
                 continue
             target = row.get("target_id")
@@ -164,6 +174,8 @@ def detect_friction(
         for target, clicks in sorted(by_target.items()):
             index = 0
             while index < len(clicks):
+                if time.perf_counter() - started_at > max_processing_seconds:
+                    raise FrictionLimitExceeded("processing_time_limit_exceeded")
                 start_time = clicks[index]["effective_event_time"]
                 end = index + 1
                 while end < len(clicks):

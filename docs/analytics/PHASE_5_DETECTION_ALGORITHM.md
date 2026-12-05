@@ -39,8 +39,9 @@ A valid occurrence is associated only when the entire click burst sequence inter
 
 - Same input, source generation, algorithm and policy yield the same finding key and UUIDv5 ID.
 - Maximum timeline entries: 100,000 per session.
-- Maximum findings: 500 per session by default (hard upper configuration bound 5,000).
+- Maximum findings: 2,000 per session by default (hard upper configuration bound 5,000).
 - Maximum event evidence per finding: 100.
+- Maximum detector processing time: 30 seconds by default (configurable 0.1–120 seconds).
 - Minimum clicks: 3 (configurable 3–10).
 - Window: 2 seconds by default (configurable 0.1–10 seconds).
 - Limit violations fail the durable job visibly; partial output is never marked complete.

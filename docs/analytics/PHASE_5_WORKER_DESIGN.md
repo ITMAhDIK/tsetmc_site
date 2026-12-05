@@ -21,6 +21,7 @@ Run with `python -m analytics_service.friction.worker`. The process uses the ded
 - Worker claims use `SKIP LOCKED`.
 - Lease duration: 120 seconds.
 - Retry limit: 8; backoff capped at 300 seconds.
+- Detector processing budget: 30 seconds by default; configurable between 0.1 and 120 seconds. A time-bound violation fails the job visibly.
 - Duplicate delivery is idempotent by deterministic finding keys and transactional replacement.
 - Expired leases are reclaimable by another worker.
 - When Phase 4 claims a rebuild, it first deletes Phase 5 findings that may contain old loop context and clears the Phase 5 loop generation. The independent Phase 5 job remains pending and can run without loop context if Phase 4 fails.

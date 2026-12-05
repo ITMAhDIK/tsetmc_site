@@ -232,6 +232,12 @@ def run_once(conn, worker_id="analytics-friction-worker", *, max_entries=None):
     )
     if not 1 <= limit <= DEFAULT_MAX_ENTRIES:
         raise ValueError("ANALYTICS_FRICTION_MAX_TIMELINE_ENTRIES must be between 1 and 100000")
+    try:
+        max_seconds = float(os.getenv("ANALYTICS_FRICTION_MAX_PROCESSING_SECONDS", "30"))
+    except ValueError as exc:
+        raise ValueError("ANALYTICS_FRICTION_MAX_PROCESSING_SECONDS must be numeric") from exc
+    if not 0.1 <= max_seconds <= 120.0:
+        raise ValueError("ANALYTICS_FRICTION_MAX_PROCESSING_SECONDS must be between 0.1 and 120")
     job = claim_job(conn, worker_id)
     if not job:
         return False
@@ -259,7 +265,7 @@ def run_once(conn, worker_id="analytics-friction-worker", *, max_entries=None):
             return True
         findings = detect_friction(
             rows, analytics_session_id=str(session["id"]), valid_loop_intervals=loops,
-            max_entries=limit,
+            max_entries=limit,max_processing_seconds=max_seconds,
         )
         result = _persist(conn, job, session, findings)
         LOG.info(

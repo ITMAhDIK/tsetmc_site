@@ -146,3 +146,21 @@ def test_configuration_bounds_are_enforced():
         detect_friction([], analytics_session_id="s", min_clicks=2)
     with pytest.raises(ValueError):
         detect_friction([], analytics_session_id="s", window_seconds=99)
+    with pytest.raises(ValueError):
+        detect_friction([], analytics_session_id="s", max_processing_seconds=999)
+
+
+def test_finding_count_and_processing_time_limits_fail_visibly(monkeypatch):
+    rows = [entry(1, seconds=0), entry(2, seconds=0.1), entry(3, seconds=0.2),
+            entry(4, seconds=5), entry(5, seconds=5.1), entry(6, seconds=5.2)]
+    with pytest.raises(FrictionLimitExceeded, match="finding_count_limit_exceeded"):
+        detect_friction(rows, analytics_session_id="s", max_findings=1)
+
+    ticks = iter([0.0, 1.0])
+    monkeypatch.setattr(
+        "analytics_service.friction.detector.time.perf_counter",
+        lambda: next(ticks),
+    )
+    with pytest.raises(FrictionLimitExceeded, match="processing_time_limit_exceeded"):
+        detect_friction([entry(1), entry(2), entry(3)],
+                        analytics_session_id="s", max_processing_seconds=0.5)
