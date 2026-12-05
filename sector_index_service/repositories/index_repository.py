@@ -88,6 +88,8 @@ class IndexRepository:
         storage = SectorIndexStorage(self.connection)
         storage.initialize()
         storage.sync_existing_engine_tables()
+        from ..benchmark_repository import MarketBenchmarkRepository
+        MarketBenchmarkRepository(self.connection).initialize()
 
     def _write_series(self, series: IndexSeries) -> None:
         d = series.definition
