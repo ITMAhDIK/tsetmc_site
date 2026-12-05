@@ -9,6 +9,7 @@ from sector_index_service.analytics import SectorIndexAnalyticsService
 from sector_index_service.benchmark_repository import MarketBenchmarkRepository
 from sector_index_service.models.index import IndexDefinition, IndexPoint, IndexSeries, ReturnMethod, WeightingMethod
 from sector_index_service.repositories.index_repository import IndexRepository
+from site_api.dispatch import dispatch_api
 
 
 def series(group, index_type="sector_cap_price", count=70, returns=None):
@@ -79,7 +80,7 @@ def test_price_return_is_not_compared_to_total_return_benchmark(analytics_db):
     importer=MarketBenchmarkRepository(analytics_db)
     rows=[{"date":"2026-01-01","close_value":1000},{"date":"2026-03-11","close_value":1100}]
     importer.replace_official_total_return_history(rows,source="tsetmc_official",
-        source_reference="TSETMC archived official market index daily file",
+        source_reference="https://www.tsetmc.com/market-index-history",
         methodology_id="tsetmc_total_return_v1")
     result=SectorIndexAnalyticsService(analytics_db).dashboard({"index_type":"sector_cap_price"})
     assert result["items"][0]["relative_strength"]["status"]=="unavailable"
@@ -106,7 +107,7 @@ def test_benchmark_import_rejects_unverified_source_duplicate_dates_and_invalid_
     with pytest.raises(ValueError,match="tsetmc_official"):
         importer.replace_official_total_return_history(
             [{"date":"2026-01-01","close_value":100},{"date":"2026-01-02","close_value":101}],
-            source="third_party",source_reference="x",methodology_id="m")
+            source="third_party",source_reference="https://www.tsetmc.com/market-index-history",methodology_id="m")
     with pytest.raises(ValueError,match="duplicate"):
         importer.replace_official_total_return_history(
             [{"date":"2026-01-01","close_value":100},{"date":"2026-01-01","close_value":101}],
@@ -120,3 +121,26 @@ def test_benchmark_import_rejects_unverified_source_duplicate_dates_and_invalid_
 def test_analytics_rejects_invalid_window(analytics_db):
     with pytest.raises(ValueError,match="window"):
         SectorIndexAnalyticsService(analytics_db).dashboard({"window":"17"})
+
+
+def test_benchmark_import_rejects_non_tsetmc_reference_url(analytics_db):
+    importer=MarketBenchmarkRepository(analytics_db)
+    with pytest.raises(ValueError,match="HTTPS TSETMC"):
+        importer.replace_official_total_return_history(
+            [{"date":"2026-01-01","close_value":1000},{"date":"2026-01-02","close_value":1010}],
+            source="tsetmc_official",source_reference="https://example.com/fake",
+            methodology_id="claimed_official")
+
+
+def test_analytics_endpoint_is_get_only_and_read_only_contract_is_preserved(analytics_db, monkeypatch):
+    class Harness:
+        def sidecar(self):
+            return analytics_db
+    api=Harness()
+    result,status,kind=dispatch_api(api,"GET","/api/v1/sector-indices/analytics",
+        {"index_type":["sector_cap_price"],"window":["20"]},{})
+    assert status==200 and kind=="json"
+    assert len(result["items"])==2
+    monkeypatch.setenv("MARKET_PUBLIC_READ_ONLY","true")
+    with pytest.raises(Exception):
+        dispatch_api(api,"POST","/api/v1/sector-indices/analytics",{}, {})
