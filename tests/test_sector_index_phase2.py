@@ -6,6 +6,7 @@ from sector_index_service.models.constituent_history import IndexConstituent, In
 from sector_index_service.repositories.constituent_repository import ConstituentRepository
 from sector_index_service.api import calculate_sector_indices
 from sector_index_service.engine.index_calculator import DailyObservation
+from sector_index_service.adapters.phase2_event_adapter import apply_phase2_events
 
 
 class SectorIndexPhase2Tests(unittest.TestCase):
@@ -70,6 +71,20 @@ class SectorIndexPhase2Tests(unittest.TestCase):
         self.repo.append_event(event)
         self.assertEqual(self.repo.events_on("sector:10:cap_price", "2026-01-15"), ())
         self.assertEqual(len(self.repo.events_on("sector:10:cap_total_return", "2026-01-15")), 1)
+
+    def test_phase2_adapter_preserves_verified_stale_price_provenance(self):
+        observation = DailyObservation(
+            "A", "2026-01-02", 100, 100,
+            eligible=True, stale=True, carried_forward=True, source_gap_verified=True,
+        )
+        rows, actions, warnings = apply_phase2_events(
+            self.db, "10", {"A"}, [observation], ()
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0].stale)
+        self.assertTrue(rows[0].carried_forward)
+        self.assertTrue(rows[0].source_gap_verified)
+        self.assertEqual(actions, ())
 
     def test_suspension_state_persists_until_resumption(self):
         self.repo.append_event(IndexEvent("A", "suspension", "2026-01-10", "sector:10:cap_price", source_reference="HALT-10"))
