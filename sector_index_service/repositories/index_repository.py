@@ -46,9 +46,13 @@ class IndexRepository:
             """).fetchall()
             for row in legacy_rows:
                 old_code = str(row["code"])
-                canonical = f"sector:{row['group_code']}:{old_code}"
-                if old_code == canonical:
+                group_prefix = f"sector:{row['group_code']}:"
+                # A canonical group-qualified key is already migrated. Do not
+                # prepend the group again when a worker reconnects and calls
+                # initialize(); doing so would orphan the published history.
+                if old_code.startswith(group_prefix):
                     continue
+                canonical = f"{group_prefix}{old_code}"
                 exists = self.connection.execute(
                     "SELECT 1 FROM sector_index_definitions WHERE code=?", (canonical,)
                 ).fetchone()
