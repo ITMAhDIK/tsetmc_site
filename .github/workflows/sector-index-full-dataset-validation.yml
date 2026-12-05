@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   full-dataset-scale:
-    name: All workbook scale and four-series validation
+    name: All workbook price-series and 5x engine scale validation
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -59,7 +59,7 @@ jobs:
           python tools/sector_index_phase3_dataset_audit.py designated-dataset \
             --sector-reference data/instrument_sectors.json \
             --output output/sector_index_full_dataset_audit.json
-      - name: Run all-workbook four-series and 5x scale test
+      - name: Run all-workbook price-series and 5x engine scale test
         env:
           DATASET_COMMIT: 679ecac29ecf182da00c64c2400ef84664947ab2
         run: |
