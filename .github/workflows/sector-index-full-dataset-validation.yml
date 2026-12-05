@@ -116,6 +116,9 @@ jobs:
         run: |
           python tools/fetch_tsetmc_industry_classification.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --selected-only --classification-only --output output/selected47_industry_classification.json --workers 8 --timeout 5
       - name: Generate Phase 4 diagnostics from the selected 47 workbooks
+        # The runner intentionally exits non-zero while official methodology is unverified.
+        # The following step checks that reports exist and that the publication gate stays blocked.
+        continue-on-error: true
         env:
           PYTHONPATH: .
         run: |
