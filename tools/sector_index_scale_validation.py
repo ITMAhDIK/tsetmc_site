@@ -114,8 +114,13 @@ def main() -> int:
                 group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
                 successful_groups += 1
                 baseline_success = True
-                for computed_series in series.values():
-                    api_repository.save_series(computed_series)
+                # The adapter currently has no certified effective-dated group
+                # membership or complete cash-dividend-per-share history. Persist
+                # only price-return previews into this isolated browser-test DB;
+                # never publish provisional total-return history as if dividends
+                # were zero, and never label current membership as historical.
+                api_repository.save_series(series["sector_cap_price"])
+                api_repository.save_series(series["sector_equal_price"])
                 api_ready_groups.append(code)
 
                 # Run the calculation engine on a real-input workload expanded
@@ -184,6 +189,11 @@ def main() -> int:
     analytics_service = SectorIndexAnalyticsService(api_connection)
     browser_fixture = {
         "source_dataset_commit": report["dataset_commit"],
+        "test_only": True,
+        "membership_basis": "current_sector_reference_snapshot",
+        "historical_membership_ready": False,
+        "total_return_ready": False,
+        "total_return_block_reason": "complete independently verified cash-dividend-per-share history is not available in the workbook contract",
         "successful_group_codes": api_ready_groups,
         "list": read_service.list_indices({"status": "active"}),
         "rankings": read_service.rankings({"index_type": "sector_cap_price"}),
@@ -201,7 +211,7 @@ def main() -> int:
         "path": str(fixture_path),
         "index_rows": browser_fixture["list"]["total"],
         "groups_with_real_calculated_data": len(api_ready_groups),
-        "source": "full designated workbook dataset -> sector index engine -> SQLite read model -> read API",
+        "source": "full designated workbook dataset -> sector index engine -> provisional price-only SQLite read model -> read API",
     }
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     api_connection.close()
