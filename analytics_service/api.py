@@ -525,6 +525,12 @@ def ready(conn=Depends(get_conn)):
         ).fetchone()
         if not phase3:
             raise HTTPException(status_code=503, detail="Analytics Phase 3 migration is not ready")
+        phase4 = conn.execute(
+            """SELECT 1 FROM analytics_schema_migrations
+               WHERE version='005_behavioral_loop_detection'"""
+        ).fetchone()
+        if not phase4:
+            raise HTTPException(status_code=503, detail="Analytics Phase 4 migration is not ready")
     except HTTPException:
         raise
     except Exception:
