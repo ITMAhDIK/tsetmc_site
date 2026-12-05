@@ -109,12 +109,14 @@ def calculate_session_features(rows, *, session_id: str, as_of: datetime | None 
     tab_keys = {r["tab_key"] for r in eligible if r.get("tab_key")}
     panel_keys = {r["panel_key"] for r in eligible if r.get("panel_key")}
     nav_rows = [r for r in eligible if r.get("event_name") in NAVIGATION_EVENTS]
-    transitions = repeated = 0
+    transitions = repeated = sequence_gap_count = 0
     for instance_rows in by_instance.values():
         previous = previous_seq = None
         for row in instance_rows:
             state, seq = _state(row), row.get("client_sequence")
             contiguous = previous_seq is not None and seq is not None and seq == previous_seq + 1
+            if previous_seq is not None and not contiguous:
+                sequence_gap_count += 1
             if previous is not None and contiguous:
                 transitions += int(state != previous)
                 repeated += int(state == previous)
@@ -137,19 +139,33 @@ def calculate_session_features(rows, *, session_id: str, as_of: datetime | None 
     }
     generations = source_generations or {}
     incomplete = (session_status != "ended_observed" or reconstruction_status != "trusted"
-                  or excluded > 0 or any(r.get("chronology_status") == "best_effort" for r in eligible))
+                  or excluded > 0 or sequence_gap_count > 0
+                  or any(r.get("chronology_status") == "best_effort" for r in eligible))
     quality_status = "partial" if incomplete else "valid"
     notes = []
     if session_status != "ended_observed":
         notes.append("session_end_unknown")
     if reconstruction_status != "trusted" or any(r.get("chronology_status") == "best_effort" for r in eligible):
         notes.append("best_effort_chronology")
-    result = {
-        key: _value(int(value), key, quality_status=quality_status,
-                    eligible=len(eligible), excluded=excluded,
-                    generations=generations, notes=notes)
-        for key, value in values.items()
+    if sequence_gap_count:
+        notes.append("client_sequence_gaps_detected")
+    partial_producer_keys = {
+        "session_feature_view_count", "session_feature_interaction_count",
+        "session_search_submit_count", "session_filter_apply_count",
+        "session_sort_change_count", "session_export_start_count",
+        "session_export_complete_count",
     }
+    result = {}
+    for key, value in values.items():
+        local_status = "partial" if key in partial_producer_keys else quality_status
+        local_notes = [*notes]
+        if key in partial_producer_keys:
+            local_notes.append("producer_coverage_surface_limited")
+        result[key] = _value(
+            int(value), key, quality_status=local_status,
+            eligible=len(eligible), excluded=excluded,
+            generations=generations, notes=local_notes,
+        )
     if not eligible and excluded:
         for key in values:
             result[key] = _value(
@@ -202,8 +218,9 @@ def calculate_semantic_scope_features(rows, *, as_of=None, known_at=None, source
             output.append({
                 "entity_scope": scope, "entity_id": entity_id,
                 "feature_key": keys[scope],
-                **_value(count, keys[scope], quality_status="partial" if excluded else "valid",
+                **_value(count, keys[scope], quality_status="partial",
                          eligible=len(eligible), excluded=excluded,
-                         generations=source_generations),
+                         generations=source_generations,
+                         notes=("registered_surface_coverage_only",)),
             })
     return output

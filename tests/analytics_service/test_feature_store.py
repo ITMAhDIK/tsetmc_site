@@ -57,6 +57,7 @@ def test_session_counts_and_unique_semantic_dimensions():
     assert values["session_unique_panel_count"]["value"] == 1
     assert values["session_feature_view_count"]["value"] == 1
     assert values["session_feature_interaction_count"]["value"] == 1
+    assert values["session_feature_interaction_count"]["quality"]["status"] == "partial"
 
 
 def test_point_in_time_excludes_future_occurrences():
@@ -90,6 +91,8 @@ def test_sequence_gaps_break_navigation_adjacency():
     result = calculate_session_features(rows, session_id="s1")
     assert result["session_navigation_transition_count"]["value"] == 1
     assert result["session_repeated_state_count"]["value"] == 0
+    assert result["session_repeated_state_count"]["quality"]["status"] == "partial"
+    assert "client_sequence_gaps_detected" in result["session_repeated_state_count"]["quality"]["notes"]
 
 
 def test_instances_are_never_interleaved():
