@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import tracemalloc
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# Running a script by path sets sys.path[0] to scripts/, not the repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from analytics_service.loop_detection import detect_loops
 
