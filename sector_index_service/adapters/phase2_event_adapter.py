@@ -127,7 +127,10 @@ def apply_phase2_events(
                 suspended = status
         output.append(DailyObservation(
             observation.instrument_id, observation.date, observation.close, observation.shares,
-            observation.eligible, observation.stale or suspended
+            observation.eligible,
+            observation.stale or suspended,
+            observation.carried_forward,
+            observation.source_gap_verified,
         ))
     if halts:
         warnings.append("Phase 2 suspension/resumption events were applied; suspended observations are flagged stale and block calculation under the current fail-closed policy.")
