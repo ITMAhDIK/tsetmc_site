@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import os
 import resource
@@ -52,6 +53,15 @@ def main() -> int:
         "load_seconds": round(load_seconds, 3),
         "peak_rss_bytes_after_load": peak_after_load,
         "groups": {},
+        "synthetic_scale_test": {
+            "factor": args.scale_factor,
+            "eligible_groups": 0,
+            "passed_groups": 0,
+            "failed_groups": [],
+            "elapsed_seconds": 0.0,
+            "peak_rss_bytes": None,
+            "note": "Each usable real group is expanded in-memory with distinct synthetic instrument IDs; no source workbook is modified.",
+        },
         "unexpected_errors": [],
         "scale_projection": {
             "factor": args.scale_factor,
@@ -92,6 +102,35 @@ def main() -> int:
                 group["calculation_status"] = "passed"
                 group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
                 successful_groups += 1
+
+                # Run the calculation engine on a real-input workload expanded
+                # by the requested factor; this is a physical synthetic load test.
+                factor = max(1, int(args.scale_factor))
+                scaled_members = []
+                scaled_observations = []
+                scaled_actions = []
+                for replica in range(factor):
+                    suffix = f"__scale_{replica}"
+                    scaled_members.extend(replace(item, instrument_id=f"{item.instrument_id}{suffix}")
+                                          for item in inputs.constituents)
+                    scaled_observations.extend(replace(item, instrument_id=f"{item.instrument_id}{suffix}")
+                                               for item in inputs.observations)
+                    scaled_actions.extend(replace(item, instrument_id=f"{item.instrument_id}{suffix}")
+                                          for item in inputs.actions)
+                scale_started = time.perf_counter()
+                scaled_series = build_four_indices(code, scaled_observations, scaled_members, scaled_actions)
+                scale_elapsed = time.perf_counter() - scale_started
+                if set(scaled_series) != expected:
+                    raise RuntimeError(f"group {code}: scaled run did not return all four series")
+                report["synthetic_scale_test"]["eligible_groups"] += 1
+                report["synthetic_scale_test"]["passed_groups"] += 1
+                report["synthetic_scale_test"]["elapsed_seconds"] += scale_elapsed
+                group["scaled_constituent_count"] = len(scaled_members)
+                group["scaled_observation_count"] = len(scaled_observations)
+                group["scaled_series_point_counts"] = {
+                    key: len(value.points) for key, value in scaled_series.items()
+                }
+                group["scaled_calculation_seconds"] = round(scale_elapsed, 3)
             except IndexCalculationError as exc:
                 group["calculation_status"] = "blocked_data_quality"
                 group["data_quality_error"] = str(exc)
@@ -108,6 +147,11 @@ def main() -> int:
         "groups_with_four_series_calculated": successful_groups,
         "groups_blocked_by_source_data": blocked_groups,
         "peak_rss_bytes_after_calculation": peak_rss_bytes(),
+        "synthetic_scale_test": {
+            **report["synthetic_scale_test"],
+            "elapsed_seconds": round(report["synthetic_scale_test"]["elapsed_seconds"], 3),
+            "peak_rss_bytes": peak_rss_bytes(),
+        },
         "elapsed_seconds": round(time.perf_counter() - started, 3),
     })
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +159,8 @@ def main() -> int:
     print(json.dumps({k: report[k] for k in (
         "workbook_count", "workbook_bytes", "group_count_loaded", "total_observations_loaded",
         "groups_with_four_series_calculated", "groups_blocked_by_source_data",
-        "load_seconds", "elapsed_seconds", "peak_rss_bytes_after_calculation", "scale_projection",
+        "load_seconds", "elapsed_seconds", "peak_rss_bytes_after_calculation",
+        "synthetic_scale_test", "scale_projection",
     )}, ensure_ascii=False, indent=2))
     if report["unexpected_errors"]:
         print(json.dumps(report["unexpected_errors"], ensure_ascii=False, indent=2), file=sys.stderr)
