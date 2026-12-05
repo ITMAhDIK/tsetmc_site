@@ -679,6 +679,12 @@ def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypa
     ]
     best_pair = max(pairs, default=None, key=lambda item: item[0])
 
+    with sqlite3.connect(database_path) as connection:
+        expected_index_count = connection.execute(
+            "SELECT COUNT(*) FROM index_definitions WHERE active=1"
+        ).fetchone()[0]
+    assert expected_index_count > 0, "selected sample did not publish any index definitions"
+
     monkeypatch.setattr(api, "DB_PATH", str(database_path))
     api.app.dependency_overrides[api.current_user] = lambda: {
         "permissions": ["analytics.read"], "roles": ["user"]
@@ -689,8 +695,8 @@ def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypa
             assert listed.status_code == 200, listed.text
             payload = listed.json()
             rows = payload["data"]
-            assert payload["meta"]["total"] >= 47
-            assert len(rows) >= 47
+            assert payload["meta"]["total"] == expected_index_count
+            assert len(rows) == expected_index_count
             assert all(row["latest_value"] is not None for row in rows)
 
             first = next(
