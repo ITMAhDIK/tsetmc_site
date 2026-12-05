@@ -16,6 +16,11 @@ on:
       - 'tests/test_sector_index_engine.py'
       - '.github/workflows/sector-index-phase123-47.yml'
   workflow_dispatch:
+
+concurrency:
+  group: sector-index-phase123-48-own_index
+  cancel-in-progress: true
+
 jobs:
   phase123-47-real-data:
     runs-on: ubuntu-latest
