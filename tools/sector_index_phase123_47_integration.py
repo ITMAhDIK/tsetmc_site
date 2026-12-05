@@ -240,7 +240,7 @@ def main():
             "complete_session_pct": round(100.0 * complete_sessions / total_sessions, 4) if total_sessions else 0.0,
             "missing_observations_by_symbol": dict(sorted(missing_by_symbol.items())),
             "first_gaps": coverage_gaps[:20],
-            "policy": "Ordinary missing rows may carry the previous close for at most 3 group sessions. Workbook-evidenced no-price records may carry the previous close for at most 30 sessions and remain explicitly flagged. Unverified stale/suspension rows fail closed.",
+            "policy": "Ordinary missing rows may carry the previous close for at most 3 group sessions. Workbook-evidenced no-price records may carry the previous close for at most 3 sessions and remain explicitly flagged. Unverified stale/suspension rows fail closed.",
             "explicit_stale_rows": [
                 {"date": row.date, "instrument_id": row.instrument_id,
                  "carried_forward": row.carried_forward,
@@ -321,7 +321,7 @@ def main():
 
             # Phase 1 full-history engine. Ordinary missing rows remain limited
             # to three group sessions. Only workbook-evidenced no-price records
-            # may use the separate 30-session flagged carry policy.
+            # may use the same three-session flagged carry policy.
             phase1_series = None
             phase1_error = None
             try:
