@@ -166,7 +166,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "stale-price limit"):
             self.run_job(incomplete)
-        self.assertEqual(self.checkpoint_count("sector_cap_price"), 1)
+        self.assertEqual(self.checkpoint_count("sector_cap_price"), 4)
         errors = self.checkpoints.errors("10")
         self.assertEqual(errors[-1]["error_date"], "2026-01-07")
         self.assertIn("B", errors[-1]["message"])
