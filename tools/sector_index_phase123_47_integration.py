@@ -515,7 +515,7 @@ def main():
                     checkpoint_repository=checkpoint_repo,
                     historical_membership_ready=True,
                     total_return_ready=True,
-                    algorithm_version="phase123-real-47-subset-test-v1",
+                    algorithm_version="phase123-real-48-subset-test-v3",
                 )[group_code]
                 second_counts = {
                     code: connection.execute(
