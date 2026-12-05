@@ -155,9 +155,10 @@ def calculate_next_index_point(
                     f"stale observation must carry forward the previous close on {day}: {key}"
                 )
             stale_sessions[key] = stale_sessions.get(key, 0) + 1
-            if stale_sessions[key] > 3:
+            stale_limit = 30 if row.source_gap_verified else 3
+            if stale_sessions[key] > stale_limit:
                 raise IndexCalculationError(
-                    f"stale-price limit (3 sessions) exceeded for {key} on {day}"
+                    f"stale-price limit ({stale_limit} sessions) exceeded for {key} on {day}"
                 )
             stale.append(key)
         else:
