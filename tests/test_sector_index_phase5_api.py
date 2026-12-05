@@ -158,6 +158,46 @@ def test_public_read_only_mode_allows_sector_index_get_but_no_mutations(monkeypa
     assert error.value.status == 403
 
 
+
+def test_writer_initialization_migrates_existing_phase1_history_to_api_tables_once():
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.executescript("""
+        CREATE TABLE sector_index_definitions (
+            code TEXT PRIMARY KEY, group_code TEXT NOT NULL, weighting TEXT NOT NULL,
+            return_method TEXT NOT NULL, base_value REAL NOT NULL,
+            rebalance_frequency TEXT NOT NULL, shares_basis TEXT NOT NULL,
+            currency TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE sector_index_points (
+            index_code TEXT NOT NULL, date TEXT NOT NULL, value REAL NOT NULL,
+            daily_return REAL, divisor REAL, constituent_count INTEGER NOT NULL,
+            metadata_json TEXT NOT NULL, PRIMARY KEY(index_code, date)
+        );
+        INSERT INTO sector_index_definitions
+        (code, group_code, weighting, return_method, base_value, rebalance_frequency, shares_basis, currency)
+        VALUES ('sector:77:sector_cap_price', '77', 'capitalization', 'price', 1000,
+                'monthly', 'total_shares', 'IRR');
+        INSERT INTO sector_index_points
+        VALUES ('sector:77:sector_cap_price', '2026-01-01', 1000, NULL, NULL, 1, '{}');
+        INSERT INTO sector_index_points
+        VALUES ('sector:77:sector_cap_price', '2026-01-02', 1010, 0.01, NULL, 1, '{}');
+    """)
+    repo = IndexRepository(con)
+    repo.initialize()
+    storage_rows = con.execute(
+        "SELECT date, close_value, cumulative_return FROM sector_index_daily "
+        "WHERE index_id='sector:77:sector_cap_price' ORDER BY date"
+    ).fetchall()
+    assert len(storage_rows) == 2
+    assert storage_rows[1]["close_value"] == pytest.approx(1010)
+    assert storage_rows[1]["cumulative_return"] == pytest.approx(.01)
+    assert con.execute(
+        "SELECT COUNT(*) FROM sector_index_storage_migrations "
+        "WHERE migration_key='phase1_to_phase5_read_model'"
+    ).fetchone()[0] == 1
+    con.close()
+
 def test_invalid_history_filters_are_rejected_as_http_422(persisted_indices):
     api = ApiHarness(persisted_indices)
     with pytest.raises(ApiError) as error:
