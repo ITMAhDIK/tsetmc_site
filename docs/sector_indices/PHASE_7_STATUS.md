@@ -58,3 +58,15 @@ The previous Phase 6 cross-sectional RRG proxy is no longer used for the display
 - CI runs Phase 7 tests, Phase 0–5 regression tests, Phase 6 Node tests, and an embedded JSX parser.
 - CI success is controlled-fixture validation, not live official benchmark acceptance, full-dataset validation, or production browser QA.
 - Actual official market benchmark history import and a real-data Relative Strength / Sector Rotation validation remain open acceptance gates.
+
+## CI evidence
+
+- Phase 7 GitHub Actions run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47529083590
+- Branch: `own_index`
+- Phase 7 analytics tests: 13 passed.
+- Phase 0–5 Python regression suite: 92 passed.
+- Phase 6 Node tests: 18 passed, 0 failed.
+- Embedded React JSX parser: passed.
+- Total tests across the three test commands: 123 passed, 0 failed.
+- This is controlled-fixture validation. The separate 47-workbook Phase 1–3 integration workflow is not part of this Phase 7 result.
+- Official market benchmark import and methodology certification remain outstanding; the tests validate both the pending/unavailable gate and the calculation path using controlled fixtures.
