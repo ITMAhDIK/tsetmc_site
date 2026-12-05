@@ -102,7 +102,14 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
             metadata = _metadata(workbook["metadata"]) if "metadata" in workbook.sheetnames else {}
             ins_code = _instrument_id(path, metadata)
             sector = sector_by_id.get(ins_code)
-            group_code = sector["group_code"] if sector else ""
+            metadata_group = str(
+                metadata.get("cSecVal") or metadata.get("group_code") or metadata.get("sector_code") or ""
+            ).strip()
+            group_code = (sector["group_code"] if sector else "") or metadata_group
+            group_name = (sector["group_name"] if sector else "") or metadata.get("lSecVal") or ""
+            group_source = "sector_reference" if sector and sector["group_code"] else (
+                "workbook_metadata" if metadata_group else None
+            )
             if group_code:
                 group_counts[group_code] += 1
             else:
@@ -154,7 +161,8 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
                 "ins_code": ins_code,
                 "symbol": sector["symbol"] if sector else metadata.get("company_name", ""),
                 "group_code": group_code or None,
-                "group_name": sector["group_name"] if sector else None,
+                "group_name": group_name or None,
+                "group_code_source": group_source,
                 "price_schema_ready": has_price_schema,
                 "shares_schema_ready": has_shares_schema,
                 "price_records_from_metadata": price_records,
@@ -167,7 +175,10 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
                 "validation_issues": int(float(metadata.get("coverage.validation_issues") or 0)),
                 "corporate_action_rows": action_rows,
                 "has_cash_dividend_amount_field": has_dividend_amount,
-                "membership_basis": "current_sector_reference" if group_code else "unresolved",
+                "membership_basis": (
+                    "current_sector_reference" if group_source == "sector_reference" else
+                    "current_sector_workbook_metadata" if group_source == "workbook_metadata" else "unresolved"
+                ),
             }
             instruments.append(instrument_report)
             workbook.close()
@@ -223,8 +234,9 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
         "historical_group_membership_available": False,
         "historical_group_membership_note": (
             "The supplied instrument workbooks and current sector reference do not expose "
-            "effective-dated cSecVal membership intervals. Current group mapping must not be "
-            "silently treated as verified historical membership."
+            "effective-dated cSecVal membership intervals. Explicit current cSecVal metadata "
+            "may fill missing reference mappings, but must not be silently treated as "
+            "verified historical membership."
         ),
         "total_return_data_ready": False,
         "total_return_readiness_note": (
