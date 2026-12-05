@@ -328,7 +328,9 @@ def ready(conn=Depends(get_conn)):
         if expected and actual != expected:
             raise HTTPException(status_code=503, detail="unexpected Analytics database")
         required = ("analytics_consents", "analytics_consent_history", "analytics_events",
-                    "analytics_ingestion_limits", "analytics_audit_logs", "analytics_schema_migrations")
+                    "analytics_ingestion_limits", "analytics_audit_logs", "analytics_schema_migrations",
+                    "analytics_reconstruction_jobs", "analytics_sessions",
+                    "analytics_timeline_entries", "analytics_reconstruction_checkpoints")
         row = conn.execute("SELECT " + ", ".join(
             f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in required)).fetchone()
         if not all(row.values()):
