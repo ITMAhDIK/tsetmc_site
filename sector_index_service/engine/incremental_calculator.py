@@ -26,6 +26,7 @@ def _rows_from_state(state: Mapping[str, Any]) -> dict[str, DailyObservation]:
             eligible=bool(row.get("eligible", True)),
             stale=bool(row.get("stale", False)),
             carried_forward=bool(row.get("carried_forward", False)),
+            source_gap_verified=bool(row.get("source_gap_verified", False)),
         )
         for instrument_id, row in state["previous_rows"].items()
     }
@@ -37,6 +38,7 @@ def _serialize_rows(rows: Mapping[str, DailyObservation]) -> dict[str, dict[str,
             "date": row.date, "close": row.close, "shares": row.shares,
             "eligible": row.eligible, "stale": row.stale,
             "carried_forward": row.carried_forward,
+            "source_gap_verified": row.source_gap_verified,
         }
         for key, row in sorted(rows.items())
     }
@@ -239,7 +241,14 @@ def calculate_next_index_point(
             "excluded_stale": 0,
             "stale_constituents": stale,
             "stale_count": len(stale),
-            "stale_price_policy": {"mode": "carry_forward", "max_consecutive_sessions": 3},
+            "stale_price_policy": {
+                "mode": "carry_forward",
+                "max_unverified_consecutive_sessions": 3,
+                "max_verified_no_price_record_sessions": 30,
+            },
+            "source_gap_verified_constituents": [
+                key for key in stale if current_rows[key].source_gap_verified
+            ],
             "weights": closing_weights,
             "applied_weights": applied_weights,
             "active_constituents": sorted(active),
