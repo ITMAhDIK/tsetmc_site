@@ -648,6 +648,27 @@ def purge_expired_events(
                     (affected_user,identity_session),
                 ).fetchone()
                 if remaining:
+                    # Phase 4 projections depend on every referenced Phase 3
+                    # timeline entry. Invalidate them immediately when retention
+                    # removes any source event; never expose stale loop evidence
+                    # while the replacement timeline is pending.
+                    projection = cur.execute(
+                        """SELECT id FROM analytics_sessions
+                           WHERE user_id=%s AND identity_session_id=%s""",
+                        (affected_user,identity_session),
+                    ).fetchone()
+                    if projection:
+                        cur.execute(
+                            "DELETE FROM analytics_loop_detections WHERE analytics_session_id=%s",
+                            (projection["id"],),
+                        )
+                        cur.execute(
+                            """UPDATE analytics_loop_detection_jobs
+                               SET status='failed',last_error_code='source_timeline_invalidated',
+                                   lease_owner=NULL,lease_expires_at=NULL,updated_at=now()
+                               WHERE analytics_session_id=%s""",
+                            (projection["id"],),
+                        )
                     cur.execute(
                         """INSERT INTO analytics_reconstruction_jobs
                            (user_id,identity_session_id,generation,status,available_at,updated_at)
