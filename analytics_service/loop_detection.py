@@ -113,7 +113,10 @@ def build_sequence_segments(entries: Iterable[dict], *, max_entries: int = DEFAU
     segments: list[SequenceSegment] = []
     for instance, rows in sorted(grouped.items()):
         # Phase 3 position is retained only as a stable within-instance tie-break.
-        rows.sort(key=lambda r: (r.get("timeline_position", 0), r.get("id", 0)))
+        rows.sort(key=lambda r: (
+            r.get("client_sequence") if r.get("client_sequence") is not None else 2**63,
+            r.get("event_order", 0), r.get("id", 0),
+        ))
         current: list[StateObservation] = []
         completeness = "complete"
 
@@ -130,7 +133,7 @@ def build_sequence_segments(entries: Iterable[dict], *, max_entries: int = DEFAU
             sequence = row.get("client_sequence")
             invalid = (
                 row.get("entry_status") != "observed"
-                or status != "trusted"
+                or status in {"ambiguous", "incomplete", "legacy_unavailable", "clock_skew_suspect"}
                 or bool(row.get("sequence_gap_before"))
                 or sequence is None
                 or (previous_sequence is not None and int(sequence) <= previous_sequence)
@@ -141,6 +144,8 @@ def build_sequence_segments(entries: Iterable[dict], *, max_entries: int = DEFAU
                     flush()
                 previous_sequence = int(sequence) if sequence is not None else None
                 continue
+            if status == "best_effort" and completeness == "complete":
+                completeness = "ambiguous"
             previous_sequence = int(sequence)
             state = normalize_state(row)
             if state is None:
@@ -248,9 +253,9 @@ def generate_candidates(
         occurrences = tuple(tuple(observations[start:start + len(pattern)]) for start in starts)
         all_explicit = all(item.explicit_user_transition for occurrence in occurrences for item in occurrence)
         all_trusted = all(item.chronology_status == "trusted" for occurrence in occurrences for item in occurrence)
-        if segment.completeness != "complete":
+        if segment.completeness == "incomplete":
             classification = "incomplete"
-        elif not all_trusted or not all_explicit:
+        elif segment.completeness == "ambiguous" or not all_trusted or not all_explicit:
             classification = "ambiguous"
         elif len(occurrences) >= min_repetitions:
             classification = "confirmed"
@@ -274,12 +279,22 @@ def detect_loops(entries: Iterable[dict], *, min_repetitions: int = DEFAULT_MIN_
                  max_entries: int = DEFAULT_MAX_ENTRIES) -> list[LoopCandidate]:
     segments = build_sequence_segments(entries, max_entries=max_entries)
     results = []
+    work_used = 0
     for segment in segments:
+        n = len(segment.observations)
+        upper_bound = sum(max(0, n - width + 1)
+                          for width in range(2, min(max_pattern_length, n // 2) + 1))
+        work_used += upper_bound
+        if work_used > max_work_units:
+            raise DetectionLimitExceeded("candidate_work_limit_exceeded")
         results.extend(generate_candidates(
             segment, min_repetitions=min_repetitions,
-            max_pattern_length=max_pattern_length, max_candidates=max_candidates,
+            max_pattern_length=max_pattern_length,
+            max_candidates=max(1, max_candidates - len(results)),
             max_work_units=max_work_units,
         ))
+        if len(results) > max_candidates:
+            raise DetectionLimitExceeded("candidate_pattern_limit_exceeded")
     return results
 
 
