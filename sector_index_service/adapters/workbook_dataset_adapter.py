@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_left
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -473,10 +474,10 @@ def load_workbook_dataset(
                 for day in group_calendar:
                     if day < max(member_start, gap_start) or day > gap_end or day in record["common_dates"]:
                         continue
-                    previous_days = [candidate for candidate in common_dates if candidate < day]
-                    if not previous_days:
+                    previous_index = bisect_left(common_dates, day) - 1
+                    if previous_index < 0:
                         continue
-                    previous_day = previous_days[-1]
+                    previous_day = common_dates[previous_index]
                     observations.append(DailyObservation(
                         instrument_id, day, record["prices"][previous_day], record["shares"][previous_day],
                         eligible=True, stale=True, carried_forward=True, source_gap_verified=True,
