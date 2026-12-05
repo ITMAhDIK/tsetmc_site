@@ -3073,13 +3073,24 @@
       const openDetail = async code => {
         setSelected(code); setDetail(null); setDetailBusy(true);
         try {
-          const [d, cap, equal, members] = await Promise.all([
-            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}`),
-            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/history?index_type=sector_cap_price&limit=5000`),
-            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/history?index_type=sector_equal_price&limit=5000`).catch(()=>({items:[]})),
-            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/constituents?index_type=sector_cap_price`),
-          ]);
-          setDetail({definition:d, cap:cap.items||[], equal:equal.items||[], members:members.items||[]});
+          if (previewMode && window.SectorIndicesPreview) {
+            const preview = window.SectorIndicesPreview;
+            const indices = (preview.list?.items || []).filter(x => String(x.sector_code) === String(code));
+            setDetail({
+              definition: preview.details?.[code] || {sector_code:code,indices},
+              cap: preview.histories?.[code]?.items || [],
+              equal: preview.equal_histories?.[code]?.items || [],
+              members: preview.constituents?.[code]?.items || [],
+            });
+          } else {
+            const [d, cap, equal, members] = await Promise.all([
+              apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}`),
+              apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/history?index_type=sector_cap_price&limit=5000`),
+              apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/history?index_type=sector_equal_price&limit=5000`).catch(()=>({items:[]})),
+              apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/constituents?index_type=sector_cap_price`),
+            ]);
+            setDetail({definition:d, cap:cap.items||[], equal:equal.items||[], members:members.items||[]});
+          }
         } catch(e) { setError(e.message || 'دریافت جزئیات گروه ناموفق بود'); }
         finally { setDetailBusy(false); }
       };
