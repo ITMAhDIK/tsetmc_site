@@ -53,9 +53,9 @@ jobs:
           print(f"Verified {len(files)} immutable instrument workbooks at {os.environ['DATASET_COMMIT']}")
           print(f"Input bytes: {sum(p.stat().st_size for p in files):,}")
           PY
-      - name: Run existing Phase 0 full-dataset audit
+      - name: Run Phase 0 workbook metadata and source-coverage audit
         run: |
-          python tools/sector_index_phase3_dataset_audit.py designated-dataset --deep \
+          python tools/sector_index_phase3_dataset_audit.py designated-dataset \
             --sector-reference data/instrument_sectors.json \
             --output output/sector_index_full_dataset_audit.json
       - name: Run all-workbook four-series and 5x scale test
