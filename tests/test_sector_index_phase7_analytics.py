@@ -195,3 +195,15 @@ def test_relative_strength_remains_unavailable_until_explicit_methodology_certif
     assert result["items"][0]["relative_strength"]["status"]=="unavailable"
     with pytest.raises(ValueError,match="TSETMC"):
         importer.certify_methodology_alignment("https://example.com/not-official")
+
+
+def test_benchmark_import_rejects_nonofficial_per_row_source(analytics_db):
+    importer=MarketBenchmarkRepository(analytics_db)
+    with pytest.raises(ValueError,match="row source"):
+        importer.replace_official_total_return_history(
+            [
+                {"date":"2026-01-01","close_value":1000,"source_reference":"https://www.tsetmc.com/official"},
+                {"date":"2026-01-02","close_value":1010,"source_reference":"https://example.com/fake"},
+            ],
+            source="tsetmc_official",source_reference="https://www.tsetmc.com/market-index-history",
+            methodology_id="tsetmc_total_return_v1")
