@@ -163,6 +163,7 @@ def run_once(conn, worker_id="analytics-loop-worker", *, max_entries=None):
     if not job:
         return False
     job["lease_owner"] = worker_id
+    started_at = time.perf_counter()
     try:
         with conn.transaction():
             session, rows = _load_eligible_session(conn, job["analytics_session_id"], limit)
@@ -183,9 +184,19 @@ def run_once(conn, worker_id="analytics-loop-worker", *, max_entries=None):
                 )
             return True
         candidates = detect_loops(rows, max_entries=limit)
-        _persist(conn, job, session, rows, candidates)
+        result = _persist(conn, job, session, rows, candidates)
+        LOG.info(
+            "loop_detection_materialized entries=%d patterns=%d confirmed=%d candidate=%d ambiguous=%d incomplete=%d result=%s elapsed_seconds=%.6f",
+            len(rows), len(candidates),
+            sum(item.classification == "confirmed" for item in candidates),
+            sum(item.classification == "candidate" for item in candidates),
+            sum(item.classification == "ambiguous" for item in candidates),
+            sum(item.classification == "incomplete" for item in candidates),
+            result, time.perf_counter() - started_at,
+        )
         return True
     except DetectionLimitExceeded as exc:
+        LOG.warning("loop_detection_job_failed error_code=%s", str(exc)[:64])
         with conn.transaction():
             conn.execute(
                 """UPDATE analytics_loop_detection_jobs SET status='failed',
@@ -195,6 +206,7 @@ def run_once(conn, worker_id="analytics-loop-worker", *, max_entries=None):
             )
         return True
     except Exception:
+        LOG.exception("loop_detection_job_retry error_code=loop_detection_failed")
         with conn.transaction():
             conn.execute(
                 """UPDATE analytics_loop_detection_jobs
