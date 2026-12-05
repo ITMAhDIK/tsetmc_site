@@ -2950,7 +2950,8 @@
       },[]);
       useEffect(()=>{refresh();},[refresh]);
       const equalMap=useMemo(()=>new Map(equal.map(x=>[String(x.sector_code),x])),[equal]);
-      const rows=useMemo(()=>weighted.map(x=>({...x,equal:equalMap.get(String(x.sector_code))||null})),[weighted,equalMap]);
+      const isolatedSamples=weighted.filter(x=>String(x.sector_code||'').includes('__sample_'));
+      const rows=useMemo(()=>weighted.filter(x=>!String(x.sector_code||'').includes('__sample_')).map(x=>({...x,equal:equalMap.get(String(x.sector_code))||null})),[weighted,equalMap]);
       const daily=rows.filter(x=>siNum(x.daily_return)!==null);
       const positive=daily.filter(x=>Number(x.daily_return)>0).length,negative=daily.filter(x=>Number(x.daily_return)<0).length;
       const best=[...daily].sort((a,b)=>Number(b.daily_return)-Number(a.daily_return))[0],worst=[...daily].sort((a,b)=>Number(a.daily_return)-Number(b.daily_return))[0];
@@ -3005,6 +3006,7 @@
       return <div className="sector-index-page space-y-4" dir="rtl">
         <header className="sector-index-heading"><div><small>TLOOMBERG / MARKET ANALYTICS</small><h1>شاخص‌های گروهی بازار</h1><p>عملکرد، نقشه حرارتی و چرخش گروه‌های بورسی بر پایه داده‌های ذخیره‌شده</p></div><button type="button" onClick={refresh} disabled={loading}>↻ به‌روزرسانی</button></header>
         {error&&<div className="sector-index-error" role="alert"><b>داده شاخص‌ها در دسترس نیست</b><span>{error}</span><small>هیچ داده نمونه یا ساختگی جایگزین API نمی‌شود.</small></div>}
+        {isolatedSamples.length>0&&<div className="sector-index-error" role="status"><b>داده آزمایشی از نمای عمومی حذف شد</b><span>{fmtNum(isolatedSamples.length)} سری آزمایشی تک‌نمادی در دیتابیس اعتبارسنجی وجود دارد. این سری‌ها شاخص تجمیعی گروه نیستند و در جدول، نقشه حرارتی و RRG نمایش داده نمی‌شوند.</span></div>}
         <section className="sector-index-kpis">
           <article><span>گروه‌های فعال</span><strong>{loading?'—':fmtNum(rows.filter(x=>x.latest_value!==null).length)}</strong><small>دارای مقدار شاخص</small></article>
           <article><span>بهترین گروه امروز</span><strong className="positive">{loading?'—':best?.sector_name||'—'}</strong><small>{loading?'':siPct(best?.daily_return)}</small></article>

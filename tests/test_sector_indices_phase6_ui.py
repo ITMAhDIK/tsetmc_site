@@ -30,3 +30,9 @@ def test_rrg_quadrants_and_analysis_disclaimer_are_explicit():
     assert "سیگنال قطعی خریدوفروش نیست" in source
     assert "سبد هم‌وزن گروه‌های دارای تاریخ مشترک" in source
     assert ".rrg-axis-x" in CSS.read_text(encoding="utf-8")
+
+
+def test_isolated_instrument_samples_are_excluded_from_public_sector_views():
+    source = HTML.read_text(encoding="utf-8")
+    assert "includes('__sample_')" in source
+    assert "این سری‌ها شاخص تجمیعی گروه نیستند" in source

@@ -178,7 +178,10 @@ jobs:
           weighted, _ = repo.filtered_definitions(variant="sector_cap_price", limit=500)
           equal, _ = repo.filtered_definitions(variant="sector_equal_price", limit=500)
           assert weighted and equal, "selected-47 database must expose both variants"
-          print({"database": str(db), "weighted_definitions": len(weighted), "equal_definitions": len(equal), "group_count": len({x["group_code"] for x in weighted}), "scope": "exactly 47 pinned workbooks"})
+          codes = {x["group_code"] for x in weighted}
+          assert codes, "selected-47 database has no isolated instrument sample indices"
+          assert all("__sample_" in code for code in codes), "selected-47 real-data test must keep irregular instrument calendars isolated"
+          print({"database": str(db), "weighted_definitions": len(weighted), "equal_definitions": len(equal), "isolated_instrument_sample_indices": len(codes), "scope": "exactly 47 pinned workbooks; sample-only indices are excluded from public group views"})
           PY
       - name: Exercise Phase 5 HTTP API against the database built from the selected 47 workbooks
         env:
