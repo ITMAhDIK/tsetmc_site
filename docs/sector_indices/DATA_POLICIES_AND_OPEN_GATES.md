@@ -29,8 +29,9 @@ This document records the calculation behavior used for the designated workbook 
 ## Unresolved universe coverage
 
 - The pinned dataset contains 249 instrument workbooks.
-- The current sector reference maps only 179 of them; 70 workbook instruments remain unmapped.
-- The classification workbook identifies market/board/instrument classes, but does not provide authoritative `cSecVal` group codes for those 70 instruments. No group is inferred from ticker text or instrument type.
+- The pinned audit found 179 workbook instruments in the current sector reference and 70 without a reference mapping.
+- A guarded resolver now queries TSETMC's current instrument metadata for the missing IDs. It accepts a mapping only when the returned `insCode` exactly matches the requested ID and both `cSecVal` and `lSecVal` are present. Unresolved IDs remain excluded; no group is inferred from ticker text or instrument type.
+- The resolver's final coverage count and source audit are produced by the full-dataset workflow. These current mappings do not establish historical group membership.
 - Groups with no mapped eligible constituents remain unavailable until authoritative group metadata is supplied.
 
 ## Production gates still required
