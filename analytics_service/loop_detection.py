@@ -178,6 +178,12 @@ def _primitive_pattern(pattern: tuple[SemanticState, ...]) -> tuple[SemanticStat
     return pattern
 
 
+def _canonical_rotation(pattern: tuple[SemanticState, ...]) -> tuple[SemanticState, ...]:
+    """Give cyclic rotations one stable identity without inventing extra occurrences."""
+    rotations = [pattern[index:] + pattern[:index] for index in range(len(pattern))]
+    return min(rotations)
+
+
 def _duration_metrics(occurrences: tuple[tuple[StateObservation, ...], ...]):
     starts = [occ[0].occurred_at for occ in occurrences]
     ends = [occ[-1].occurred_at for occ in occurrences]
@@ -234,23 +240,45 @@ def generate_candidates(
                 if len(found) > max_candidates:
                     raise DetectionLimitExceeded("candidate_pattern_limit_exceeded")
 
-    # A longer candidate is redundant when it is a repeated concatenation of
-    # a shorter candidate and has exactly the same non-overlapping coverage.
-    ordered = sorted(found.items(), key=lambda item: (len(item[0]), canonical_pattern(item[0])))
-    kept: list[tuple[tuple[SemanticState, ...], tuple[int, ...]]] = []
-    for pattern, starts in ordered:
+    # Canonicalize rotations (A-B and B-A describe the same cycle). If the
+    # canonical orientation is not a full window at the start/end boundary,
+    # retain the rotation with the greatest number of complete occurrences.
+    rotations: dict[tuple[SemanticState, ...], list[tuple[tuple[SemanticState, ...], tuple[int, ...]]]] = defaultdict(list)
+    for native_pattern, starts in found.items():
+        rotations[_canonical_rotation(native_pattern)].append((native_pattern, starts))
+    canonical_found = {}
+    for canonical, variants in rotations.items():
+        native, starts = min(
+            variants,
+            key=lambda item: (-len(item[1]), item[0] != canonical, item[1][0]),
+        )
+        canonical_found[canonical] = (native, starts)
+
+    # Prefer maximal repeated patterns when a shorter pattern is an aligned
+    # contiguous component of the same occurrences. This suppresses redundant
+    # AB/BC/ABC fragments while retaining genuinely distinct nested cycles.
+    ordered = sorted(canonical_found.items(),
+                     key=lambda item: (-len(item[0]), canonical_pattern(item[0])))
+    kept: list[tuple[tuple[SemanticState, ...], tuple[SemanticState, ...], tuple[int, ...]]] = []
+    for canonical, (native, starts) in ordered:
         redundant = False
-        for shorter, shorter_starts in kept:
-            if len(pattern) > len(shorter) and len(pattern) % len(shorter) == 0:
-                if pattern == shorter * (len(pattern) // len(shorter)):
-                    redundant = True
-                    break
+        for longer, _longer_native, longer_starts in kept:
+            if len(longer) <= len(canonical):
+                continue
+            for offset in range(len(longer) - len(canonical) + 1):
+                if longer[offset:offset + len(canonical)] == canonical:
+                    aligned = tuple(start + offset for start in longer_starts)
+                    if aligned == starts:
+                        redundant = True
+                        break
+            if redundant:
+                break
         if not redundant:
-            kept.append((pattern, starts))
+            kept.append((canonical, native, starts))
 
     results = []
-    for pattern, starts in kept:
-        occurrences = tuple(tuple(observations[start:start + len(pattern)]) for start in starts)
+    for pattern, native_pattern, starts in kept:
+        occurrences = tuple(tuple(observations[start:start + len(native_pattern)]) for start in starts)
         all_explicit = all(item.explicit_user_transition for occurrence in occurrences for item in occurrence)
         all_trusted = all(item.chronology_status == "trusted" for occurrence in occurrences for item in occurrence)
         if segment.completeness == "incomplete":
