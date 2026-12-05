@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import platform
 import sys
 import time
 import tracemalloc
@@ -46,8 +48,10 @@ def make_rows(size: int, mode: str):
 
 
 def benchmark(size: int, mode: str):
-    rows = make_rows(size, mode)
+    # Include the materialized input timeline in peak memory, not just detector
+    # allocations, so the reported peak is a more useful per-job estimate.
     tracemalloc.start()
+    rows = make_rows(size, mode)
     started = time.perf_counter()
     candidates = detect_loops(rows, max_entries=100_000)
     elapsed = time.perf_counter() - started
@@ -80,6 +84,16 @@ def main():
     print(json.dumps({
         "benchmark": "synthetic_phase4_loop_detection",
         "algorithm_version": "behavioral-loop-v1",
+        "environment": {
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "processor": platform.processor() or "unspecified",
+            "cpu_count": os.cpu_count(),
+            "physical_memory_bytes": (
+                os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+                if hasattr(os, "sysconf") else None
+            ),
+        },
         "pattern_length_limit": 8,
         "candidate_limit": 500,
         "work_unit_limit": 1_000_000,
