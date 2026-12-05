@@ -597,3 +597,66 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
         "membership_confidence": "inferred_current_snapshot_not_historical_certification",
         "total_return": "not_calculated_without_validated_dividend_ledger",
     }, ensure_ascii=False, indent=2))
+
+
+def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypatch):
+    """Exercise Phase 5 HTTP reads against the disposable DB built from selected workbooks."""
+    database = os.getenv("SECTOR_INDEX_API_TEST_DB_PATH")
+    if not database:
+        pytest.skip("selected-workbook disposable Sector Index database is required")
+    database_path = Path(database)
+    assert database_path.is_file(), f"selected-workbook database is missing: {database_path}"
+
+    from fastapi.testclient import TestClient
+    import sector_index_service.api as api
+
+    monkeypatch.setattr(api, "DB_PATH", str(database_path))
+    api.app.dependency_overrides[api.current_user] = lambda: {
+        "permissions": ["analytics.read"], "roles": ["user"]
+    }
+    try:
+        with TestClient(api.app) as client:
+            listed = client.get("/api/v1/sector-indices", params={"limit": 200})
+            assert listed.status_code == 200, listed.text
+            payload = listed.json()
+            rows = payload["data"]
+            assert payload["meta"]["total"] >= 47
+            assert len(rows) >= 47
+            assert all(row["latest_value"] is not None for row in rows)
+
+            price_rows = [
+                row for row in rows if row["index_type"] == "sector_cap_price"
+            ]
+            assert len(price_rows) >= 2
+            first = price_rows[0]
+            history = client.get(
+                f"/api/v1/sector-indices/{first['sector_code']}/history",
+                params={"index_type": "sector_cap_price"},
+            )
+            assert history.status_code == 200, history.text
+            history_rows = history.json()["data"]
+            assert len(history_rows) >= 2
+            assert history_rows[0]["value"] == pytest.approx(1000)
+
+            distinct_groups = list(dict.fromkeys(
+                row["sector_code"] for row in price_rows
+            ))[:2]
+            compare = client.get(
+                "/api/v1/sector-indices/compare",
+                params=[
+                    ("sector_codes", distinct_groups[0]),
+                    ("sector_codes", distinct_groups[1]),
+                    ("index_type", "sector_cap_price"),
+                    ("start_date", history_rows[0]["date"]),
+                    ("end_date", history_rows[-1]["date"]),
+                    ("normalization", "percentage_return"),
+                ],
+            )
+            assert compare.status_code == 200, compare.text
+            comparison = compare.json()["data"]
+            assert comparison["normalization"] == "percentage_return"
+            assert set(comparison["series"]) == {
+                f"{code}:sector_cap_price" for code in distinct_groups
+            }
+    finally:
+        api.app.dependency_overrides.clear()
