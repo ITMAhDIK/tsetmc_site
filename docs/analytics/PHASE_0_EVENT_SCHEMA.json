@@ -1,0 +1,38 @@
+{
+ "$schema":"https://json-schema.org/draft/2020-12/schema",
+ "$id":"https://tloomberg.example/schemas/analytics-event-v1.json",
+ "title":"Tloomberg Canonical Analytics Event v1",
+ "type":"object",
+ "additionalProperties":false,
+ "required":["client_event_id","client_instance_id","client_sequence","client_occurred_at","event_name","event_schema_version","page_key"],
+ "properties":{
+  "client_event_id":{"type":"string","format":"uuid"},
+  "client_instance_id":{"type":"string","format":"uuid"},
+  "client_sequence":{"type":"integer","minimum":1,"maximum":9223372036854775807},
+  "client_occurred_at":{"type":"string","format":"date-time"},
+  "event_name":{"type":"string","enum":["page_view","navigation","tab_view","tab_change","panel_view","click","feature_view","filter_apply","sort_change","search_submit","export_start","export_complete","scroll","active_time","error_view","empty_state_view","loading_timeout","form_validation_error","rage_click","dead_click"]},
+  "event_schema_version":{"const":1},
+  "navigation_id":{"type":["string","null"],"format":"uuid"},
+  "interaction_id":{"type":["string","null"],"format":"uuid"},
+  "page_key":{"type":"string","minLength":1,"maxLength":80,"pattern":"^[A-Za-z][A-Za-z0-9_-]*$"},
+  "tab_key":{"type":["string","null"],"maxLength":80},
+  "panel_key":{"type":["string","null"],"maxLength":80},
+  "target_id":{"type":["string","null"],"maxLength":80},
+  "scroll_container_id":{"type":["string","null"],"maxLength":80},
+  "viewport_width":{"type":["integer","null"],"minimum":1,"maximum":10000},
+  "viewport_height":{"type":["integer","null"],"minimum":1,"maximum":10000},
+  "scroll_depth_pct":{"type":["number","null"],"minimum":0,"maximum":100},
+  "active_duration_ms":{"type":["integer","null"],"minimum":0,"maximum":180000},
+  "metadata":{"type":"object","maxProperties":12,"additionalProperties":false,"properties":{
+   "source":{"type":"string","enum":["user_action","system_action","sdk"]},
+   "result":{"type":"string","enum":["success","failure","cancelled"]},
+   "reason_code":{"type":"string","maxLength":40,"pattern":"^[a-z][a-z0-9_]*$"},
+   "count":{"type":"integer","minimum":0,"maximum":1000000}
+  }}
+ },
+ "allOf":[
+  {"if":{"properties":{"event_name":{"const":"scroll"}}},"then":{"required":["scroll_depth_pct","scroll_container_id"]}},
+  {"if":{"properties":{"event_name":{"const":"active_time"}}},"then":{"required":["active_duration_ms"]}},
+  {"if":{"properties":{"event_name":{"const":"click"}}},"then":{"required":["target_id"]}}
+ ]
+}
