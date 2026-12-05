@@ -10,6 +10,7 @@ from sector_index_service.benchmark_repository import MarketBenchmarkRepository
 from sector_index_service.models.index import IndexDefinition, IndexPoint, IndexSeries, ReturnMethod, WeightingMethod
 from sector_index_service.repositories.index_repository import IndexRepository
 from site_api.dispatch import dispatch_api
+from site_api.errors import ApiError
 
 
 def series(group, index_type="sector_cap_price", count=70, returns=None):
@@ -93,7 +94,7 @@ def test_relative_strength_and_rotation_use_official_common_date_benchmark(analy
         day=(date(2026,1,1)+timedelta(days=i)).isoformat()
         rows.append({"date":day,"close_value":1000*(1+i*.001)})
     importer.replace_official_total_return_history(rows,source="tsetmc_official",
-        source_reference="TSETMC archived official market index daily file",
+        source_reference="https://www.tsetmc.com/market-index-history",
         methodology_id="tsetmc_total_return_v1")
     result=SectorIndexAnalyticsService(analytics_db).dashboard({"index_type":"sector_cap_total_return","window":20})
     item=result["items"][0]
@@ -111,7 +112,7 @@ def test_benchmark_import_rejects_unverified_source_duplicate_dates_and_invalid_
     with pytest.raises(ValueError,match="duplicate"):
         importer.replace_official_total_return_history(
             [{"date":"2026-01-01","close_value":100},{"date":"2026-01-01","close_value":101}],
-            source="tsetmc_official",source_reference="x",methodology_id="m")
+            source="tsetmc_official",source_reference="https://www.tsetmc.com/market-index-history",methodology_id="m")
     with pytest.raises(ValueError,match="positive"):
         importer.replace_official_total_return_history(
             [{"date":"2026-01-01","close_value":100},{"date":"2026-01-02","close_value":0}],
@@ -142,5 +143,6 @@ def test_analytics_endpoint_is_get_only_and_read_only_contract_is_preserved(anal
     assert status==200 and kind=="json"
     assert len(result["items"])==2
     monkeypatch.setenv("MARKET_PUBLIC_READ_ONLY","true")
-    with pytest.raises(Exception):
+    with pytest.raises(ApiError) as error:
         dispatch_api(api,"POST","/api/v1/sector-indices/analytics",{}, {})
+    assert error.value.status==403
