@@ -61,7 +61,8 @@ def db(verify_analytics_database):
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         conn.execute(
             "TRUNCATE TABLE analytics_audit_logs, analytics_ingestion_limits, analytics_events, "
-            "analytics_consent_history, analytics_consents"
+            "analytics_consent_history, analytics_consents, analytics_reconstruction_jobs, "
+            "analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
         )
         conn.commit()
 
