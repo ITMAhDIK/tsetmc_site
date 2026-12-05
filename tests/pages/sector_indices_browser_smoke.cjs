@@ -21,7 +21,16 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
     if (url.pathname === "/api/v1/sector-indices/rankings") return sendJson(apiFixture.rankings);
     if (url.pathname === "/api/v1/sector-indices/analytics") {
       const isTotal = url.searchParams.get("index_type") === "sector_cap_total_return";
-      return sendJson(isTotal ? apiFixture.analytics_total : apiFixture.analytics);
+      if (!isTotal) return sendJson(apiFixture.analytics);
+      const totalAnalytics = {...apiFixture.analytics_total};
+      const firstGroup = apiFixture.list.items?.[0]?.sector_code;
+      if (firstGroup != null) {
+        totalAnalytics.rotation = [
+          ...(Array.isArray(totalAnalytics.rotation) ? totalAnalytics.rotation : []),
+          {sector_code:firstGroup, quadrant:null, relative_strength_pct:null, relative_momentum_pct:null}
+        ];
+      }
+      return sendJson(totalAnalytics);
     }
     const historyMatch = url.pathname.match(/^\/api\/v1\/sector-indices\/([^/]+)\/history$/);
     if (historyMatch) {
