@@ -85,7 +85,9 @@ class IndexRepository:
         except BaseException:
             self.connection.rollback()
             raise
-        SectorIndexStorage(self.connection).initialize()
+        storage = SectorIndexStorage(self.connection)
+        storage.initialize()
+        storage.sync_existing_engine_tables()
 
     def _write_series(self, series: IndexSeries) -> None:
         d = series.definition
