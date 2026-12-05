@@ -1,0 +1,52 @@
+groups:
+  - name: tloomberg-analytics-feature-store
+    rules:
+      - alert: AnalyticsFeatureJobBacklog
+        expr: analytics_feature_worker_pending_jobs > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Analytics session feature jobs are backing up
+          description: The session Feature Store queue has remained above 100 pending jobs for 10 minutes.
+      - alert: AnalyticsUserFeatureJobBacklog
+        expr: analytics_user_feature_worker_pending_jobs > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Analytics user rollup jobs are backing up
+          description: The longitudinal user Feature Store queue has remained above 100 pending jobs for 10 minutes.
+      - alert: AnalyticsFeatureJobTooOld
+        expr: analytics_feature_worker_oldest_pending_seconds > 600
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Analytics feature jobs are not being processed promptly
+          description: The oldest pending session feature job has been waiting more than 10 minutes.
+      - alert: AnalyticsUserFeatureJobTooOld
+        expr: analytics_user_feature_worker_oldest_pending_seconds > 600
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Analytics user rollups are not being processed promptly
+          description: The oldest pending user rollup job has been waiting more than 10 minutes.
+      - alert: AnalyticsFeatureJobsFailed
+        expr: analytics_feature_worker_failed_jobs > 0 or analytics_user_feature_worker_failed_jobs > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Analytics Feature Store jobs have failed
+          description: Inspect Analytics worker logs and durable job error codes.
+      - alert: AnalyticsFeatureWorkerLeaseLoss
+        expr: analytics_feature_worker_expired_leases > 0 or analytics_user_feature_worker_expired_leases > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Analytics Feature Store worker leases have expired
+          description: A worker may have crashed, stalled, or lost its lease.
+      - alert: AnalyticsFeatureMaterializationsStale
+        expr: analytics_feature_materializations_stale > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Published Analytics Feature Store materializations are stale
+          description: Source generations changed and replacement jobs have not yet published.

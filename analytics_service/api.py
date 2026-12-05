@@ -1,14 +1,15 @@
 """Public and administrator API for the independent Product Analytics service."""
 from __future__ import annotations
 import os
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 from analytics_service.db import get_conn, lifespan_pool
 from analytics_service.identity import current_user
@@ -123,6 +124,57 @@ class EventInput(BaseModel):
 
 class EventBatch(BaseModel):
     events: list[EventInput] = Field(min_length=1, max_length=50)
+
+
+@router.get("/internal/metrics", include_in_schema=False)
+def feature_store_metrics(authorization: str | None = Header(default=None), conn=Depends(get_conn)):
+    expected=os.getenv("ANALYTICS_METRICS_TOKEN","").strip()
+    supplied=authorization.removeprefix("Bearer ").strip() if isinstance(authorization,str) else ""
+    if not expected or not secrets.compare_digest(supplied,expected):
+        raise HTTPException(status_code=404,detail="not_found")
+    feature=conn.execute(
+        """SELECT count(*) FILTER (WHERE status='pending')::bigint AS pending,
+                  count(*) FILTER (WHERE status='running')::bigint AS running,
+                  count(*) FILTER (WHERE status='failed')::bigint AS failed,
+                  count(*) FILTER (WHERE status='running' AND lease_expires_at<now())::bigint AS expired
+           FROM analytics_feature_jobs"""
+    ).fetchone()
+    feature_age=conn.execute(
+        """SELECT COALESCE(EXTRACT(EPOCH FROM (now()-min(available_at))),0)::double precision AS seconds
+           FROM analytics_feature_jobs WHERE status='pending'"""
+    ).fetchone()["seconds"]
+    user=conn.execute(
+        """SELECT count(*) FILTER (WHERE status='pending')::bigint AS pending,
+                  count(*) FILTER (WHERE status='running')::bigint AS running,
+                  count(*) FILTER (WHERE status='failed')::bigint AS failed,
+                  count(*) FILTER (WHERE status='running' AND lease_expires_at<now())::bigint AS expired
+           FROM analytics_user_feature_jobs"""
+    ).fetchone()
+    user_age=conn.execute(
+        """SELECT COALESCE(EXTRACT(EPOCH FROM (now()-min(available_at))),0)::double precision AS seconds
+           FROM analytics_user_feature_jobs WHERE status='pending'"""
+    ).fetchone()["seconds"]
+    stale=conn.execute(
+        """SELECT count(*)::bigint AS n FROM analytics_feature_materializations
+           WHERE publication_status='published' AND freshness_status='stale'"""
+    ).fetchone()["n"]
+    metrics={
+        "analytics_feature_worker_pending_jobs":feature["pending"],
+        "analytics_feature_worker_running_jobs":feature["running"],
+        "analytics_feature_worker_failed_jobs":feature["failed"],
+        "analytics_feature_worker_expired_leases":feature["expired"],
+        "analytics_feature_worker_oldest_pending_seconds":feature_age,
+        "analytics_user_feature_worker_pending_jobs":user["pending"],
+        "analytics_user_feature_worker_running_jobs":user["running"],
+        "analytics_user_feature_worker_failed_jobs":user["failed"],
+        "analytics_user_feature_worker_expired_leases":user["expired"],
+        "analytics_user_feature_worker_oldest_pending_seconds":user_age,
+        "analytics_feature_materializations_stale":stale,
+    }
+    lines=["# TYPE analytics_feature_worker_pending_jobs gauge"]
+    lines.extend(f"{name} {float(value):.6f}" for name,value in metrics.items())
+    return Response("\n".join(lines)+"\n",media_type="text/plain; version=0.0.4; charset=utf-8")
+
 
 @router.get("/consent")
 def consent_status(user=Depends(current_user), conn=Depends(get_conn)):
@@ -508,7 +560,8 @@ def ready(conn=Depends(get_conn)):
                     "analytics_friction_jobs", "analytics_friction_findings", "analytics_friction_evidence",
                     "analytics_feature_definitions", "analytics_feature_jobs",
                     "analytics_feature_materializations", "analytics_feature_values",
-                    "analytics_feature_backfills", "analytics_feature_backfill_checkpoints")
+                    "analytics_feature_backfills", "analytics_feature_backfill_checkpoints",
+                    "analytics_user_feature_jobs", "analytics_user_feature_contributions")
         row = conn.execute("SELECT " + ", ".join(
             f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in required)).fetchone()
         if not all(row.values()):
@@ -543,12 +596,15 @@ def ready(conn=Depends(get_conn)):
         ).fetchone()
         if not phase5:
             raise HTTPException(status_code=503, detail="Analytics Phase 5 migration is not ready")
-        phase6 = conn.execute(
-            """SELECT 1 FROM analytics_schema_migrations
-               WHERE version='007_behavioral_feature_store'"""
-        ).fetchone()
-        if not phase6:
-            raise HTTPException(status_code=503, detail="Analytics Phase 6 migration is not ready")
+        for migration_version in (
+            "007_behavioral_feature_store","008_user_feature_rollups",
+            "009_user_feature_job_completion","010_feature_store_metrics_indexes",
+        ):
+            applied=conn.execute(
+                "SELECT 1 FROM analytics_schema_migrations WHERE version=%s",(migration_version,)
+            ).fetchone()
+            if not applied:
+                raise HTTPException(status_code=503,detail=f"Analytics migration {migration_version} is not ready")
     except HTTPException:
         raise
     except Exception:

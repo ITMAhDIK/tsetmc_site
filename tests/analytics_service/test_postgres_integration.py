@@ -2119,3 +2119,17 @@ def test_phase6_backfill_resumes_from_durable_cursor_after_interruption(db):
         assert final["status"]=="completed"
         assert final["processed_sessions"]==3
         assert conn.execute("SELECT count(*) AS n FROM analytics_feature_jobs").fetchone()["n"]==3
+
+
+def test_phase6_metrics_endpoint_is_token_protected_and_exports_only_aggregates(client, db, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_METRICS_TOKEN","test-only-metrics-secret")
+    path="/analytics/internal/metrics"
+    assert client.get(path).status_code==404
+    assert client.get(path,headers={"Authorization":"Bearer wrong"}).status_code==404
+    response=client.get(path,headers={"Authorization":"Bearer test-only-metrics-secret"})
+    assert response.status_code==200
+    assert "analytics_feature_worker_pending_jobs 0.000000" in response.text
+    assert "analytics_user_feature_worker_failed_jobs 0.000000" in response.text
+    assert "analytics_feature_materializations_stale 0.000000" in response.text
+    assert "user_id" not in response.text
+    assert "session_id" not in response.text
