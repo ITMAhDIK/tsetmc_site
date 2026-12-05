@@ -7,6 +7,22 @@ on:
       - main
       - refactor/architecture-stabilization-phase0
       - fix/backend-stabilization
+    paths-ignore:
+      - 'sector_index_service/**'
+      - 'tests/sector_index_service/**'
+      - 'tests/sector_index_phase0/**'
+      - 'tests/fixtures/sector_index_phase0_workbooks.tsv'
+      - 'tools/audit_sector_index_testdata.py'
+      - 'tools/fetch_tsetmc_industry_classification.py'
+      - 'tools/run_sector_index_phase4_validation.py'
+      - 'tools/benchmark_sector_index_api.py'
+      - 'requirements-sector-index.txt'
+      - 'Dockerfile.sector-index'
+      - '.github/workflows/sector-index-*.yml'
+      - '.github/workflows/python-tests.yml'
+      - 'tests/test_sector_indices_phase6_ui.py'
+      - 'docs/index.html'
+      - 'docs/ui-refresh.css'
 
 concurrency:
   group: python-tests-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}

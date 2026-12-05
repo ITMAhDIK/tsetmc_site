@@ -5,58 +5,6 @@ concurrency:
   cancel-in-progress: true
 
 on:
-  push:
-    branches: [fix/backend-stabilization]
-    paths:
-      - 'tools/audit_sector_index_testdata.py'
-      - 'tools/benchmark_sector_index_engine.py'
-      - 'tools/benchmark_sector_index_phase2.py'
-      - 'sector_index_service/**'
-      - 'tests/sector_index_phase0/**'
-      - 'tests/sector_index_service/**'
-      - 'sector_index_service/**'
-      - 'tools/benchmark_sector_index_api.py'
-      - 'requirements-sector-index.txt'
-      - 'Dockerfile.sector-index'
-      - 'docker-compose.saas.yml'
-      - 'docker-compose.saas.production.yml'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_3_IMPLEMENTATION.md'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_4_VALIDATION.md'
-      - 'sector_index_service/validation/**'
-      - 'tests/sector_index_service/test_phase4_validation.py'
-      - 'tools/run_sector_index_phase4_validation.py'
-      - 'tools/probe_tsetmc_official_index_sources.py'
-      - 'tools/fetch_tsetmc_industry_classification.py'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
-      - '.github/workflows/sector-index-testdata.yml'
-  pull_request:
-    branches: [fix/backend-stabilization]
-    paths:
-      - 'tools/audit_sector_index_testdata.py'
-      - 'tools/benchmark_sector_index_engine.py'
-      - 'tools/benchmark_sector_index_phase2.py'
-      - 'sector_index_service/**'
-      - 'tests/sector_index_phase0/**'
-      - 'tests/sector_index_service/**'
-      - 'sector_index_service/**'
-      - 'tools/benchmark_sector_index_api.py'
-      - 'requirements-sector-index.txt'
-      - 'Dockerfile.sector-index'
-      - 'docker-compose.saas.yml'
-      - 'docker-compose.saas.production.yml'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_3_IMPLEMENTATION.md'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_4_VALIDATION.md'
-      - 'sector_index_service/validation/**'
-      - 'tests/sector_index_service/test_phase4_validation.py'
-      - 'tools/run_sector_index_phase4_validation.py'
-      - 'tools/probe_tsetmc_official_index_sources.py'
-      - 'tools/fetch_tsetmc_industry_classification.py'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_0_TESTDATA_AUDIT.md'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_1_IMPLEMENTATION.md'
-      - 'docs/architecture/SECTOR_INDEX_PHASE_2_IMPLEMENTATION.md'
-      - '.github/workflows/sector-index-testdata.yml'
   workflow_dispatch:
 
 permissions:

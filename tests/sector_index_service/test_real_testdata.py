@@ -367,8 +367,11 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
     # Phase 7.1 must be exercised on the same real selected-workbook run,
     # not only by synthetic unit fixtures. Current classification is inferred,
     # so these rows must remain explicitly non-valid for historical analytics.
+    # This real-workbook path calls calculate_price_indices, which publishes
+    # exactly two price variants. Total-return variants are not emitted here.
+    published_price_variants = ("sector_cap_price", "sector_equal_price")
     expected_analytics_rows = sum(
-        len({row.date for row in job["observations"]}) * len(variants)
+        len({row.date for row in job["observations"]}) * len(published_price_variants)
         for job in jobs.values()
     )
     with repository.connect() as connection:
@@ -384,8 +387,8 @@ def test_all_eligible_selected_workbooks_through_phase1_phase2_phase3(tmp_path):
         ).fetchone()
         assert analytics_summary["row_count"] == expected_analytics_rows
         assert analytics_summary["instrument_count"] == expected_instrument_count
-        assert analytics_summary["index_count"] == expected_instrument_count * len(variants)
-        assert analytics_summary["base_rows"] == expected_instrument_count * len(variants)
+        assert analytics_summary["index_count"] == expected_instrument_count * len(published_price_variants)
+        assert analytics_summary["base_rows"] == expected_instrument_count * len(published_price_variants)
         assert analytics_summary["unverified_rows"] > 0
         assert analytics_summary["populated_return_rows"] > 0
         assert analytics_summary["missing_source_rows"] == 0

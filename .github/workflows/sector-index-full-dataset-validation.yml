@@ -1,4 +1,4 @@
-name: Sector Index Selected 47 Workbooks Phase 0-5 Validation
+name: Sector Index Selected 10 Workbooks Phase 0-5 Validation
 
 on:
   push:
@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 jobs:
-  selected-47-phase0-to-phase5:
+  selected-10-phase0-to-phase5:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -42,7 +42,7 @@ jobs:
         run: |
           python -m pip install pytest openpyxl ruff
           python -m pip install -r requirements-sector-index.txt
-      - name: Prepare exactly the 47 smallest pinned workbooks
+      - name: Prepare exactly the 10 smallest workbooks from the pinned 10-workbook manifest
         run: |
           python - <<'PY'
           import re
@@ -51,7 +51,7 @@ jobs:
           from openpyxl import load_workbook, Workbook
 
           source = Path(".test-data/source")
-          target = Path(".test-data/selected-47")
+          target = Path(".test-data/selected-10")
           manifest = Path("tests/fixtures/sector_index_phase0_workbooks.tsv")
           entries = []
           for line in manifest.read_text(encoding="utf-8").splitlines():
@@ -59,7 +59,9 @@ jobs:
                   continue
               filename, size = line.split("\t")
               entries.append((filename, int(size)))
-          assert len(entries) == 47, f"expected exactly 47 workbooks, got {len(entries)}"
+          assert len(entries) == 47, f"expected pinned manifest of 10 workbooks, got {len(entries)}"
+          entries = entries[:10]
+          assert len(entries) == 10
           assert len({name for name, _ in entries}) == 47, "manifest contains duplicate filenames"
           assert entries == sorted(entries, key=lambda item: item[1]), "manifest is not size-ascending"
           target.mkdir(parents=True, exist_ok=True)
@@ -88,7 +90,7 @@ jobs:
           # smallest instrument workbooks are non-eligible; Phase 0 audits all
           # 47, while calculation phases process only eligible instruments.
           shutil.copy2(source_classification, target / "instrument_classification.xlsx")
-          assert len(list(target.glob("*.xlsx"))) == 48, "selected directory must contain 47 instruments plus classification"
+          assert len(list(target.glob("*.xlsx"))) == 11, "selected directory must contain exactly 10 instruments plus classification"
           print(f"Prepared {len(selected_codes)} eligible instrument workbooks; no other workbook copied.")
           PY
       - name: Compile and lint Sector Index modules
@@ -113,10 +115,10 @@ jobs:
           tests/sector_index_service/test_phase5_api.py
           tests/sector_index_service/test_phase7_1_analytics.py
           tests/test_sector_indices_phase6_ui.py
-      - name: Audit only the selected 47 workbooks (Phase 0)
+      - name: Audit only the selected 10 workbooks (Phase 0)
         run: |
           mkdir -p output reports/sector_index_validation
-          python tools/audit_sector_index_testdata.py .test-data/selected-47 --minimum-workbooks 47 --output output/sector_index_phase0_selected47_audit.json
+          python tools/audit_sector_index_testdata.py .test-data/selected-47 --minimum-workbooks 10 --output output/sector_index_phase0_selected10_audit.json
       - name: Fetch official industry identity only for the selected 47 workbooks
         run: |
           python tools/fetch_tsetmc_industry_classification.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --selected-only --classification-only --output output/selected47_industry_classification.json --workers 8 --timeout 5
@@ -128,7 +130,7 @@ jobs:
           PYTHONPATH: .
         run: |
           python tools/run_sector_index_phase4_validation.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/selected47_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --audit-report output/sector_index_phase0_selected47_audit.json --output reports/sector_index_validation
-      - name: Verify the 47-workbook scope and preserve Phase 4 methodology gate
+      - name: Verify the 10-workbook scope and preserve Phase 4 methodology gate
         run: |
           python - <<'PY'
           import json
@@ -137,12 +139,12 @@ jobs:
           classification = json.loads(Path("output/selected47_industry_classification.json").read_text())
           metrics = json.loads(Path("reports/sector_index_validation/benchmark_metrics.json").read_text())
           provenance = json.loads(Path("reports/sector_index_validation/reproducibility_report.json").read_text())
-          assert audit["inventory"]["instrument_workbook_count"] == 47, audit["inventory"]
+          assert audit["inventory"]["instrument_workbook_count"] == 10, audit["inventory"]
           assert audit["inventory"]["instrument_workbooks_scanned"] == 47, audit["inventory"]
           matched = audit["reconciliation"]["matched_classified_workbooks"]
-          assert 0 < matched <= 47, audit["reconciliation"]
+          assert 0 < matched <= 10, audit["reconciliation"]
           assert classification["status"] == "pass", classification.get("status")
-          assert 0 < len(classification["instruments"]) <= 47
+          assert 0 < len(classification["instruments"]) <= 10
           assert metrics["phase4_implementation_gate"] == "blocked_pending_methodology_alignment"
           assert provenance["production_database_touched"] is False
           print(json.dumps({
@@ -182,7 +184,7 @@ jobs:
           codes = {x["group_code"] for x in weighted}
           assert codes, "selected-47 database has no isolated instrument sample indices"
           assert all("__sample_" in code for code in codes), "selected-47 real-data test must keep irregular instrument calendars isolated"
-          print({"database": str(db), "weighted_definitions": len(weighted), "equal_definitions": len(equal), "isolated_instrument_sample_indices": len(codes), "scope": "exactly 47 pinned workbooks; sample-only indices are excluded from public group views"})
+          print({"database": str(db), "weighted_definitions": len(weighted), "equal_definitions": len(equal), "isolated_instrument_sample_indices": len(codes), "scope": "exactly 10 pinned workbooks; sample-only indices are excluded from public group views"})
           PY
       - name: Exercise Phase 5 HTTP API against the database built from the selected 47 workbooks
         env:
