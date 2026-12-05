@@ -201,6 +201,30 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         self.assertTrue(carried.carried_forward)
         self.assertTrue(carried.source_gap_verified)
 
+    def test_shareholder_snapshot_gap_is_never_misclassified_as_a_price_gap(self):
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 100), ("2026-01-02", 110)],
+            data_gaps=[(
+                "A", "1404/01/10", "1404/01/10", "shareholders_on_date", None, None,
+                "snapshot returned no holders (data not available for this date; trading day)",
+                "requested Shareholder/{insCode}/{dEven}", False, "shareholders_on_date",
+            )],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2026-01-01", 200), ("2026-01-02", 210)],
+        )
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        self.assertFalse(any(
+            row.instrument_id == self.ids[0] and row.source_gap_verified
+            for row in group.observations
+        ))
+        self.assertFalse(any(
+            row.instrument_id == self.ids[0] and row.stale
+            for row in group.observations
+        ))
+
     def test_instrument_without_valid_price_share_overlap_is_explicitly_excluded(self):
         make_workbook(
             self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
