@@ -1,4 +1,5 @@
 name: Sector Indices — Phase 4 Validation
+run-name: Phase 4 sector index regression on own_index
 on:
   push:
     branches: [own_index]
