@@ -43,6 +43,15 @@ def test_phase7_1_builds_prior_close_returns_weights_membership_and_provenance()
     assert all(row["price_source_reference"] == "fixture://prices-and-shares" for row in day2.values())
 
 
+def test_phase7_1_source_reference_is_bound_into_calculation_fingerprint():
+    _, _, with_source = _fixture(source=True)
+    _, _, without_source = _fixture(source=False)
+    assert (
+        with_source["G1:sector_cap_price"][0].input_fingerprint
+        != without_source["G1:sector_cap_price"][0].input_fingerprint
+    )
+
+
 def test_phase7_1_marks_inferred_membership_and_missing_provenance_unusable():
     observations, members, series = _fixture(source=False)
     rows = build_member_daily_analytics(

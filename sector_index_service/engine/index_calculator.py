@@ -105,7 +105,7 @@ def _fingerprint(group, observations, constituents, actions, base_date, base_val
         "rebalance_frequency": rebalance_frequency,
         "observations": sorted(
             [[x.date, x.ins_code, str(x.close), str(x.shares_outstanding), x.group_code,
-              x.trading_status, x.trading_status_source_ref]
+              x.trading_status, x.trading_status_source_ref, x.source_reference]
              for x in observations]
         ),
         "constituents": sorted(
