@@ -128,6 +128,10 @@ def calculate_index(
         stale = []
         for symbol in sorted(active):
             row = current_rows[symbol]
+            if row.source_gap_verified and (not row.stale or not row.carried_forward):
+                raise IndexCalculationError(
+                    f"verified no-price gap must be stale and carried forward for {symbol} on {date}"
+                )
             if row.stale:
                 if symbol not in continuing:
                     raise IndexCalculationError(f"new constituent has stale entry price on {date}: {symbol}")
