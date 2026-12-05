@@ -137,7 +137,7 @@ def calculate_index(
                     raise IndexCalculationError(f"new constituent has stale entry price on {date}: {symbol}")
                 if not row.carried_forward:
                     raise IndexCalculationError(
-                        f"stale prices require an explicit policy for suspended/stale source rows: {symbol}"
+                        f"stale prices require an explicit policy for suspended/stale source rows for {symbol} on {date}"
                     )
                 if row.close != previous_rows[symbol].close:
                     raise IndexCalculationError(
