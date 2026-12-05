@@ -264,12 +264,16 @@ def generate_candidates(
     kept: list[tuple[tuple[SemanticState, ...], tuple[SemanticState, ...], tuple[int, ...]]] = []
     for canonical, (native, starts) in ordered:
         redundant = False
-        for longer, _longer_native, longer_starts in kept:
-            if len(longer) <= len(canonical):
+        for _longer_canonical, longer_native, longer_starts in kept:
+            if len(longer_native) <= len(native):
                 continue
-            for offset in range(len(longer) - len(canonical) + 1):
-                if longer[offset:offset + len(canonical)] == canonical:
-                    aligned = tuple(start + offset for start in longer_starts)
+            circular = longer_native + longer_native
+            for offset in range(len(longer_native)):
+                if circular[offset:offset + len(native)] == native:
+                    aligned = tuple(
+                        start + offset for start in longer_starts
+                        if start + offset + len(native) <= n
+                    )
                     if aligned == starts:
                         redundant = True
                         break
