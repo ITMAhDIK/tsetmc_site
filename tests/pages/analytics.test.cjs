@@ -56,9 +56,9 @@ function makeFetch(initialConsent = false) {
   return { calls, fetchImpl, getConsent: () => consent };
 }
 
-test("route path records page and ticker but never investor identifiers or query strings", () => {
+test("route path records stable page paths and never ticker or investor identifiers", () => {
   assert.equal(routePath({ page: "market" }), "/market");
-  assert.equal(routePath({ page: "stock", activeSymbol: "فولاد" }), "/stock/فولاد");
+  assert.equal(routePath({ page: "stock", activeSymbol: "فولاد" }), "/stock");
   assert.equal(
     routePath({ page: "portfolio", portfolioInvestor: "share_id:123456789" }),
     "/portfolio",
@@ -323,4 +323,40 @@ test("public Analytics requests use the versioned same-origin API prefix", async
   await sdk.flush();
   assert.ok(calls.some(call => call.url === "https://saas.example.test/api/v1/analytics/consent"));
   assert.ok(calls.some(call => call.url === "https://saas.example.test/api/v1/analytics/events"));
+});
+
+
+test("semantic SDK events correlate tab selection and search without collecting query text",async()=>{
+ const {calls,fetchImpl}=makeFetch(true);
+ const sdk=createAnalyticsSdk({windowRef:makeWindow(),documentRef:null,config:{apiBase:"https://api.example.test"},fetchImpl});
+ await sdk.init();
+ const tabId=sdk.trackTabChange("stock_detail","holders","stock_tab_holders");
+ assert.match(tabId,/^[0-9a-f-]{36}$/i);
+ assert.equal(sdk.trackTabView("stock_detail","holders",tabId),true);
+ assert.equal(sdk.trackPanelView("stock_detail","stock_holders_panel",tabId),true);
+ const searchId=sdk.trackSearchSubmit("market","market_search");
+ assert.match(searchId,/^[0-9a-f-]{36}$/i);
+ assert.equal(sdk.trackSemanticEvent("search_submit",{page_key:"market",target_id:"market_search",metadata:{query:"private"}}),false);
+ await sdk.flush();
+ const post=calls.find(call=>call.url.endsWith("/analytics/events")&&call.options.method==="POST");
+ const events=JSON.parse(post.options.body).events;
+ assert.equal(events.find(e=>e.event_name==="tab_change").interaction_id,tabId);
+ assert.equal(events.find(e=>e.event_name==="search_submit").interaction_id,searchId);
+ assert.equal(events.some(e=>JSON.stringify(e).includes("private")),false);
+});
+
+test("semantic scroll milestones are attributed and deduplicated per registered container",async()=>{
+ const {calls,fetchImpl}=makeFetch(true);
+ const sdk=createAnalyticsSdk({windowRef:makeWindow(),documentRef:null,config:{apiBase:"https://api.example.test"},fetchImpl});
+ await sdk.init();
+ assert.equal(sdk.trackScroll(60,"page_main"),true);
+ assert.equal(sdk.trackScroll(60,"page_main"),false);
+ assert.equal(sdk.trackScroll(30,"stock_chart_container"),true);
+ assert.equal(sdk.trackScroll(30,"unknown_panel"),false);
+ await sdk.flush();
+ const post=calls.find(call=>call.url.endsWith("/analytics/events")&&call.options.method==="POST");
+ const events=JSON.parse(post.options.body).events.filter(e=>e.event_name==="scroll");
+ assert.deepEqual(events.map(e=>[e.scroll_container_id,e.scroll_depth_pct]),[
+  ["page_main",25],["page_main",50],["stock_chart_container",25]
+ ]);
 });

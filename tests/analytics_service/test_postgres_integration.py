@@ -640,3 +640,34 @@ def test_v1_api_returns_event_level_idempotency_acknowledgements(client, db):
     assert conflict.status_code == 200, conflict.text
     assert conflict.json()["event_results"][0]["status"] == "conflict"
     assert conflict.json()["event_results"][0]["reason"] == "idempotency_conflict"
+
+
+
+def test_semantic_api_accepts_tab_change_and_rejects_private_metadata(client):
+    token,principal=actor()
+    _PRINCIPALS[token]=principal
+    opt_in(client,token)
+    now=__import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    interaction_id=uuid4()
+    event={"client_event_id":str(uuid4()),"event_schema_version":1,"client_instance_id":str(uuid4()),
+           "client_sequence":1,"client_occurred_at":now.isoformat().replace("+00:00","Z"),
+           "event_name":"tab_change","page_path":"/stock","page_key":"stock_detail","tab_key":"holders",
+           "target_id":"stock_tab_holders","interaction_id":str(interaction_id),
+           "metadata":{"source":"user_action"}}
+    headers={"Authorization":f"Bearer {token}"}
+    response=client.post("/analytics/events",headers=headers,json={"events":[event]})
+    assert response.status_code==200
+    assert response.json()["event_results"][0]["status"]=="accepted"
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        stored=conn.execute(
+            """SELECT page_key,tab_key,target_id,interaction_id,metadata
+               FROM analytics_events WHERE user_id=%s AND client_event_id=%s""",
+            (principal["id"],event["client_event_id"]),
+        ).fetchone()
+    assert stored["page_key"]=="stock_detail" and stored["tab_key"]=="holders"
+    assert stored["target_id"]=="stock_tab_holders" and str(stored["interaction_id"])==str(interaction_id)
+    assert stored["metadata"]=={"source":"user_action"}
+    rejected={**event,"client_event_id":str(uuid4()),"client_sequence":2,
+              "metadata":{"source":"user_action","search_text":"must-not-be-collected"}}
+    denied=client.post("/analytics/events",headers=headers,json={"events":[rejected]})
+    assert denied.status_code==200 and denied.json()["event_results"][0]["status"]=="rejected"

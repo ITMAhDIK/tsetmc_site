@@ -18,21 +18,45 @@
     "market", "stock", "shareholders", "portfolio", "investor-history",
     "screener", "watchlist", "account", "admin"
   ]);
+  const PAGE_KEY_BY_ROUTE = Object.freeze({
+    market: "market", stock: "stock_detail", shareholders: "shareholders",
+    portfolio: "portfolio", "investor-history": "investor_history",
+    screener: "shareholders", watchlist: "watchlist", account: "account", admin: "admin"
+  });
+  const PAGE_KEYS = new Set(Object.values(PAGE_KEY_BY_ROUTE));
+  const TAB_KEYS = new Set(["overview", "holders", "events", "actions", "quality"]);
+  const PANEL_KEYS = new Set(["stock_overview_panel","stock_holders_panel","stock_events_panel","stock_actions_panel","stock_quality_panel"]);
+  const TARGET_IDS = new Set([
+    "nav_market","nav_stock","nav_shareholders","nav_portfolio","nav_investor_history","nav_account","account_menu",
+    "stock_tab_overview","stock_tab_holders","stock_tab_events","stock_tab_actions","stock_tab_quality",
+    "market_filter_market","market_table_sort","market_search","market_page_previous","market_page_next",
+    "market_empty_state","market_error","screener_apply","screener_export"
+  ]);
+  const SCROLL_CONTAINER_IDS = new Set(["page_main","stock_chart_container"]);
+  const SEMANTIC_EVENTS = new Set([
+    "tab_view","tab_change","panel_view","filter_apply","sort_change","search_submit",
+    "export_start","export_complete","error_view","empty_state_view","loading_timeout","form_validation_error"
+  ]);
   const SCROLL_STEPS = [25, 50, 75, 100];
   const SAFE_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
+  const SAFE_SEMANTIC_ID = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
   const TICKER_SLUG = /^[\p{L}\p{N}_-]{1,40}$/u;
 
   function safeIdentifier(value, fallback) {
     return typeof value === "string" && SAFE_IDENTIFIER.test(value) ? value : fallback;
   }
+  function safeSemanticIdentifier(value) {
+    return typeof value === "string" && value.length <= 80 && SAFE_SEMANTIC_ID.test(value);
+  }
+  function pageKeyForRoute(route) {
+    const page = route && typeof route.page === "string" ? route.page : "market";
+    return PAGE_KEY_BY_ROUTE[page] || "market";
+  }
 
   function routePath(route) {
     const source = route && typeof route === "object" ? route : {};
     const page = VALID_PAGES.has(source.page) ? source.page : "market";
-    if (page === "stock") {
-      const symbol = typeof source.activeSymbol === "string" ? source.activeSymbol.trim() : "";
-      return symbol && TICKER_SLUG.test(symbol) ? "/stock/" + symbol : "/stock";
-    }
+    if (page === "stock") return "/stock";
     return "/" + page;
   }
 
@@ -86,6 +110,7 @@
     let initialPageTracked = false;
     let currentRoute = win.TLOOMBERG_ANALYTICS_INITIAL_ROUTE || { page: "market" };
     let currentPath = routePath(currentRoute);
+    let navigationId = makeUuid(win);
     let queue = [];
     let timer = null;
     let lastActiveTick = 0;
@@ -100,6 +125,8 @@
     let banner = null;
     let settingsButton = null;
     const scrollReported = new Set();
+    const stateReported = new Set();
+    let scrollFrame = null;
     const dismissedKey = "tloomberg-analytics-dismissed-v1";
 
     function isDismissed() {
@@ -151,6 +178,29 @@
       const input = fields || {};
       if (input.component_id) allowed.component_id = safeIdentifier(input.component_id, "other");
       if (input.element_role) allowed.element_role = safeIdentifier(input.element_role, "other");
+      for (const field of ["page_key","tab_key","panel_key","target_id","scroll_container_id"]) {
+        if (input[field] !== undefined && input[field] !== null) {
+          if (!safeSemanticIdentifier(input[field])) { clientSequence -= 1; return false; }
+          allowed[field] = input[field];
+        }
+      }
+      for (const field of ["navigation_id","interaction_id"]) {
+        if (input[field] !== undefined && input[field] !== null) {
+          if (typeof input[field] !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input[field])) {
+            clientSequence -= 1; return false;
+          }
+          allowed[field] = input[field];
+        }
+      }
+      if (input.metadata !== undefined) {
+        const metadata=input.metadata;
+        const keys=metadata&&typeof metadata==="object"&&!Array.isArray(metadata)?Object.keys(metadata):[];
+        const permitted=new Set(["source","result","reason_code","count","filter_code","sort_code","direction","export_type"]);
+        if (!metadata||typeof metadata!=="object"||Array.isArray(metadata)||keys.some(k=>!permitted.has(k))||JSON.stringify(metadata).length>4096) {
+          clientSequence -= 1; return false;
+        }
+        allowed.metadata={...metadata};
+      }
       if (eventName === "scroll" && Number.isFinite(input.scroll_depth_pct)) {
         allowed.scroll_depth_pct = Math.max(0, Math.min(100, input.scroll_depth_pct));
       }
@@ -230,19 +280,22 @@
     function trackPage(route, options) {
       const nextRoute = route && typeof route === "object" ? { ...route } : { page: "market" };
       const nextPath = routePath(nextRoute);
-      const changed = nextPath !== currentPath;
+      const changed = nextPath !== currentPath || nextRoute.page !== currentRoute.page ||
+        nextRoute.activeSymbol !== currentRoute.activeSymbol;
       currentRoute = nextRoute;
       currentPath = nextPath;
-      scrollReported.clear();
+      if (changed) navigationId = makeUuid(win) || navigationId;
+      scrollReported.clear(); stateReported.clear();
       if (!enabled) return false;
       const isInitial = Boolean(options && options.initial);
       if (isInitial && initialPageTracked) return false;
       if (!isInitial && !changed) return false;
       if (isInitial) initialPageTracked = true;
-      enqueue("navigation", { component_id: "route-change", element_role: "navigation" });
-      enqueue("page_view");
+      const context = { page_key: pageKeyForRoute(currentRoute), navigation_id: navigationId };
+      enqueue("navigation", { ...context, component_id: "route_change", element_role: "navigation" });
+      enqueue("page_view", context);
       const pageName = VALID_PAGES.has(currentRoute.page) ? currentRoute.page : "market";
-      enqueue("feature_view", { component_id: "feature-" + pageName, element_role: "feature" });
+      enqueue("feature_view", { ...context, component_id: "feature_" + pageName, element_role: "feature" });
       return true;
     }
     function trackClick(componentId, elementRole, xPercent, yPercent) {
@@ -260,12 +313,68 @@
       const feature = safeIdentifier(featureId, "");
       return feature ? enqueue("feature_view", { component_id: feature, element_role: "feature" }) : false;
     }
-    function trackScroll(depthPercent) {
-      if (!Number.isFinite(depthPercent)) return false;
-      const threshold = SCROLL_STEPS.find(step => depthPercent >= step && !scrollReported.has(step));
-      if (!threshold) return false;
-      scrollReported.add(threshold);
-      return enqueue("scroll", { scroll_depth_pct: threshold });
+    function trackScroll(depthPercent, containerId = "page_main") {
+      if (!enabled || !Number.isFinite(depthPercent) || !SCROLL_CONTAINER_IDS.has(containerId)) return false;
+      let queued=false;
+      for (const threshold of SCROLL_STEPS) {
+        const key=containerId+":"+threshold;
+        if (depthPercent>=threshold&&!scrollReported.has(key)) {
+          scrollReported.add(key);
+          queued=enqueue("scroll",{page_key:pageKeyForRoute(currentRoute),scroll_container_id:containerId,scroll_depth_pct:threshold})||queued;
+        }
+      }
+      return queued;
+    }
+
+    function trackSemanticEvent(eventName, fields = {}) {
+      if (!enabled || (!SEMANTIC_EVENTS.has(eventName) && eventName !== "click")) return false;
+      const pageKey=fields.page_key||pageKeyForRoute(currentRoute);
+      if (!PAGE_KEYS.has(pageKey)) return false;
+      const payload={...fields,page_key:pageKey};
+      if (eventName==="tab_view"||eventName==="tab_change") {
+        if (pageKey!=="stock_detail"||!TAB_KEYS.has(payload.tab_key)) return false;
+      }
+      if (eventName==="panel_view"&&(pageKey!=="stock_detail"||!PANEL_KEYS.has(payload.panel_key))) return false;
+      if (["click","filter_apply","sort_change","search_submit","export_start","export_complete","error_view","empty_state_view","loading_timeout","form_validation_error"].includes(eventName)&&!TARGET_IDS.has(payload.target_id)) return false;
+      if (eventName==="scroll"&&!SCROLL_CONTAINER_IDS.has(payload.scroll_container_id)) return false;
+      if (["page_view","navigation"].includes(eventName)&&!payload.navigation_id) payload.navigation_id=navigationId;
+      if (["tab_change","search_submit","export_start"].includes(eventName)&&!payload.interaction_id) payload.interaction_id=makeUuid(win);
+      if (eventName==="tab_change") payload.metadata={...(payload.metadata||{}),source:"user_action"};
+      if (eventName==="export_complete"&&!["success","failure","cancelled"].includes(payload.metadata?.result)) return false;
+      if (SEMANTIC_EVENTS.has(eventName)&&!payload.target_id&&!["tab_view","tab_change","panel_view"].includes(eventName)) return false;
+      if (["tab_change","search_submit","export_start"].includes(eventName)) return enqueue(eventName,payload)?payload.interaction_id:false;
+      return enqueue(eventName,payload);
+    }
+    function trackTabView(pageKey,tabKey,interactionId) {
+      return trackSemanticEvent("tab_view",{page_key:pageKey,tab_key:tabKey,interaction_id:interactionId});
+    }
+    function trackTabChange(pageKey,tabKey,targetId) {
+      return trackSemanticEvent("tab_change",{page_key:pageKey,tab_key:tabKey,target_id:targetId});
+    }
+    function trackPanelView(pageKey,panelKey,interactionId) {
+      return trackSemanticEvent("panel_view",{page_key:pageKey,panel_key:panelKey,interaction_id:interactionId});
+    }
+    function trackFilterApply(pageKey,targetId,filterCode) {
+      return trackSemanticEvent("filter_apply",{page_key:pageKey,target_id:targetId,metadata:filterCode?{filter_code:filterCode,source:"user_action"}:{source:"user_action"}});
+    }
+    function trackSortChange(pageKey,targetId,sortCode,direction) {
+      return trackSemanticEvent("sort_change",{page_key:pageKey,target_id:targetId,metadata:{sort_code:sortCode,direction,source:"user_action"}});
+    }
+    function trackSearchSubmit(pageKey,targetId) {
+      return trackSemanticEvent("search_submit",{page_key:pageKey,target_id:targetId,metadata:{source:"user_action"}});
+    }
+    function trackExportStart(pageKey,targetId,exportType) {
+      return trackSemanticEvent("export_start",{page_key:pageKey,target_id:targetId,metadata:{export_type:exportType,source:"user_action"}});
+    }
+    function trackExportComplete(pageKey,targetId,interactionId,result) {
+      return trackSemanticEvent("export_complete",{page_key:pageKey,target_id:targetId,interaction_id:interactionId,metadata:{result}});
+    }
+    function trackStateView(eventName,pageKey,targetId,reasonCode) {
+      const key=[navigationId,eventName,targetId,reasonCode||""].join(":");
+      if(stateReported.has(key)) return false;
+      const accepted=trackSemanticEvent(eventName,{page_key:pageKey,target_id:targetId,metadata:reasonCode?{reason_code:reasonCode,source:"system_action"}:{source:"system_action"}});
+      if(accepted) stateReported.add(key);
+      return accepted;
     }
     function trackActiveTime(durationMs) {
       if (!Number.isInteger(durationMs) || durationMs < 0 || durationMs > 180000) return false;
@@ -273,28 +382,44 @@
     }
 
     function onClick(event) {
-      const target = event && event.target;
-      if (!target || typeof target.closest !== "function") return;
-      if (target.closest("#tloomberg-analytics-consent, #tloomberg-analytics-settings")) return;
-      if (target.closest("input, textarea, select, option, [contenteditable='true']")) return;
-      const element = target.closest("[data-analytics-id], button, a, [role='button'], [role='tab']");
-      if (!element) return;
-      const tag = (element.tagName || "").toLowerCase();
-      const roleValue = element.getAttribute && element.getAttribute("role");
-      const role = safeIdentifier(roleValue, tag === "a" ? "link" : tag === "button" ? "button" : "other");
-      const component = element.getAttribute ? safeIdentifier(element.getAttribute("data-analytics-id"), "") : "";
-      const width = Number(win.innerWidth) || 0;
-      const height = Number(win.innerHeight) || 0;
-      const xPct = width > 0 && Number.isFinite(event.clientX) ? (event.clientX / width) * 100 : undefined;
-      const yPct = height > 0 && Number.isFinite(event.clientY) ? (event.clientY / height) * 100 : undefined;
-      trackClick(component || (tag === "a" ? "link" : tag === "button" ? "button" : "control"), role, xPct, yPct);
+      const target=event&&event.target;
+      if(!target||typeof target.closest!=="function") return;
+      if(target.closest("#tloomberg-analytics-consent, #tloomberg-analytics-settings, [data-analytics-ignore='true']")) return;
+      if(target.closest("input, textarea, select, option, [contenteditable='true']")) return;
+      const element=target.closest("[data-analytics-target], [data-analytics-id], button, a, [role='button'], [role='tab']");
+      if(!element) return;
+      const semanticTarget=element.getAttribute&&element.getAttribute("data-analytics-target");
+      if(semanticTarget){trackSemanticEvent("click",{page_key:pageKeyForRoute(currentRoute),target_id:semanticTarget});return;}
+      const tag=(element.tagName||"").toLowerCase();
+      const roleValue=element.getAttribute&&element.getAttribute("role");
+      const role=safeIdentifier(roleValue,tag==="a"?"link":tag==="button"?"button":"other");
+      const component=element.getAttribute?safeIdentifier(element.getAttribute("data-analytics-id"),""):"";
+      const width=Number(win.innerWidth)||0,height=Number(win.innerHeight)||0;
+      const xPct=width>0&&Number.isFinite(event.clientX)?event.clientX/width*100:undefined;
+      const yPct=height>0&&Number.isFinite(event.clientY)?event.clientY/height*100:undefined;
+      trackClick(component||(tag==="a"?"link":tag==="button"?"button":"control"),role,xPct,yPct);
     }
-    function onScroll() {
-      if (!doc || !doc.documentElement) return;
-      const rootHeight = Math.max(doc.documentElement.scrollHeight || 0, doc.body ? doc.body.scrollHeight || 0 : 0);
-      const scrollable = rootHeight - (win.innerHeight || 0);
-      const depth = scrollable <= 0 ? 100 : ((win.scrollY || 0) / scrollable) * 100;
-      for (const step of SCROLL_STEPS) if (depth >= step && !scrollReported.has(step)) trackScroll(step);
+    function onScroll(event) {
+      if(!doc||!doc.documentElement) return;
+      const measure=()=>{
+        scrollFrame=null;
+        const target=event&&event.target;
+        let containerId="page_main",top=Number(win.scrollY)||0;
+        let scrollable=Math.max(doc.documentElement.scrollHeight||0,doc.body?doc.body.scrollHeight||0:0)-(win.innerHeight||0);
+        if(target&&target!==doc&&target!==doc.documentElement&&target!==doc.body){
+          const container=typeof target.closest==="function"?target.closest("[data-analytics-scroll-container]"):null;
+          if(!container) return;
+          containerId=container.getAttribute("data-analytics-scroll-container");
+          if(!SCROLL_CONTAINER_IDS.has(containerId)) return;
+          top=Number(container.scrollTop)||0;
+          scrollable=(Number(container.scrollHeight)||0)-(Number(container.clientHeight)||0);
+        }
+        if(scrollable<=0) return;
+        trackScroll(top/scrollable*100,containerId);
+      };
+      if(scrollFrame!==null) return;
+      if(win&&typeof win.requestAnimationFrame==="function") scrollFrame=win.requestAnimationFrame(measure);
+      else measure();
     }
     function isPageActive() {
       if (!doc || doc.visibilityState === "hidden") return false;
@@ -307,7 +432,7 @@
         scrollHandler = onScroll;
         visibilityHandler = () => { if (doc.visibilityState === "hidden") void flush(false); };
         doc.addEventListener("click", clickHandler, true);
-        doc.addEventListener("scroll", scrollHandler, { passive: true });
+        doc.addEventListener("scroll", scrollHandler, { passive: true, capture: true });
         doc.addEventListener("visibilitychange", visibilityHandler);
       }
       pageHideHandler = () => { void flush(false); };
@@ -327,7 +452,7 @@
       timer = null;
       if (doc && typeof doc.removeEventListener === "function") {
         if (clickHandler) doc.removeEventListener("click", clickHandler, true);
-        if (scrollHandler) doc.removeEventListener("scroll", scrollHandler);
+        if (scrollHandler) doc.removeEventListener("scroll", scrollHandler, true);
         if (visibilityHandler) doc.removeEventListener("visibilitychange", visibilityHandler);
       }
       if (win && pageHideHandler && typeof win.removeEventListener === "function") win.removeEventListener("pagehide", pageHideHandler);
@@ -498,7 +623,12 @@
       settingsButton = null;
       enabled = false;
     }
-    return { init, setConsent, trackPage, trackClick, trackFeature, trackScroll, trackActiveTime, flush, getState, destroy };
+    return {
+      init, setConsent, trackPage, trackClick, trackFeature, trackScroll, trackActiveTime,
+      trackSemanticEvent, trackTabView, trackTabChange, trackPanelView, trackFilterApply,
+      trackSortChange, trackSearchSubmit, trackExportStart, trackExportComplete, trackStateView,
+      flush, getState, destroy
+    };
   }
-  return { createAnalyticsSdk, routePath, resolveApiBase, safeIdentifier };
+  return { createAnalyticsSdk, routePath, resolveApiBase, safeIdentifier, safeSemanticIdentifier, pageKeyForRoute };
 });

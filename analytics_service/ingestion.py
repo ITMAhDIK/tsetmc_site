@@ -17,12 +17,14 @@ RFC3339_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$"
 )
 V1_FIELDS = {"client_instance_id", "client_sequence", "client_occurred_at"}
+SEMANTIC_FIELDS = {"page_key", "tab_key", "panel_key", "target_id", "scroll_container_id",
+                   "navigation_id", "interaction_id", "metadata"}
 LEGACY_FIELDS = {
     "client_event_id", "event_name", "page_path", "component_id", "element_role",
     "viewport_width", "viewport_height", "scroll_depth_pct", "active_duration_ms",
     "x_pct", "y_pct",
 }
-ALLOWED_FIELDS = LEGACY_FIELDS | V1_FIELDS | {"event_schema_version"}
+ALLOWED_FIELDS = LEGACY_FIELDS | V1_FIELDS | SEMANTIC_FIELDS | {"event_schema_version"}
 
 class EventPayloadError(ValueError):
     """A single event is invalid; other events in the batch may still be accepted."""
@@ -58,6 +60,14 @@ def _canonical_hash(event: dict, version: int) -> str:
         "scroll_depth_pct": event["scroll_depth_pct"], "active_duration_ms": event["active_duration_ms"],
         "x_pct": event["x_pct"], "y_pct": event["y_pct"],
     }
+    semantic_fields = ("page_key", "tab_key", "panel_key", "target_id",
+                       "scroll_container_id", "navigation_id", "interaction_id")
+    if any(event.get(field) is not None for field in semantic_fields) or event.get("metadata"):
+        payload["semantic"] = {
+            field: (str(event[field]) if isinstance(event.get(field), UUID) else event.get(field))
+            for field in semantic_fields
+        }
+        payload["metadata"] = event.get("metadata") or {}
     if version == 1:
         payload.update({
             "client_instance_id": str(event["client_instance_id"]),
@@ -81,7 +91,7 @@ def normalize_event(raw: object, received_at: datetime) -> dict:
     if isinstance(version, bool) or not isinstance(version, int) or version not in (0, 1):
         raise EventPayloadError("unsupported_event_schema_version")
     if version == 0:
-        if V1_FIELDS & set(raw):
+        if (V1_FIELDS | SEMANTIC_FIELDS) & set(raw):
             raise EventPayloadError("v1_fields_require_schema_version_1")
         instance_id = sequence = client_time = None
         time_status = "legacy_unavailable"
@@ -222,16 +232,21 @@ def record_event_batch(conn, *, user_id: UUID, session_id: UUID,
                 cur.execute(
                     """INSERT INTO analytics_events
                        (user_id,anonymous_id,session_id,event_name,page_path,component_id,element_role,
+                        page_key,tab_key,panel_key,target_id,scroll_container_id,navigation_id,interaction_id,metadata,
                         occurred_at,received_at,viewport_width,viewport_height,scroll_depth_pct,active_duration_ms,
                         client_event_id,x_pct,y_pct,client_instance_id,client_sequence,client_occurred_at,
                         event_schema_version,timestamp_validation_status,event_payload_hash,event_payload_hash_version)
-                       VALUES (%s,NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       VALUES (%s,NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,
+                               %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT DO NOTHING RETURNING id""",
                     (user_id, session_id, item["event_name"], item["page_path"], item["component_id"],
-                     item["element_role"], item["occurred_at"], item["received_at"], item["viewport_width"],
-                     item["viewport_height"], item["scroll_depth_pct"], item["active_duration_ms"],
-                     item["client_event_id"], item["x_pct"], item["y_pct"], item["client_instance_id"],
-                     item["client_sequence"], item["client_occurred_at"], item["event_schema_version"],
+                     item["element_role"], item["page_key"], item["tab_key"], item["panel_key"],
+                     item["target_id"], item["scroll_container_id"], item["navigation_id"],
+                     item["interaction_id"], json.dumps(item["metadata"], separators=(",", ":")),
+                     item["occurred_at"], item["received_at"], item["viewport_width"], item["viewport_height"],
+                     item["scroll_depth_pct"], item["active_duration_ms"], item["client_event_id"],
+                     item["x_pct"], item["y_pct"], item["client_instance_id"], item["client_sequence"],
+                     item["client_occurred_at"], item["event_schema_version"],
                      item["timestamp_validation_status"], item["event_payload_hash"],
                      item["event_payload_hash_version"]))
                 if cur.fetchone():

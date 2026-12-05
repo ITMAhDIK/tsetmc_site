@@ -30,8 +30,13 @@ def event(**overrides):
 
 def test_event_vocabulary_is_closed():
     assert ALLOWED_EVENT_NAMES == {
-        "page_view", "click", "navigation", "scroll", "active_time", "feature_view"
+        "page_view", "click", "navigation", "scroll", "active_time", "feature_view",
+        "tab_view", "tab_change", "panel_view", "filter_apply", "sort_change",
+        "search_submit", "export_start", "export_complete", "error_view",
+        "empty_state_view", "loading_timeout", "form_validation_error",
     }
+    assert "rage_click" not in ALLOWED_EVENT_NAMES
+    assert "dead_click" not in ALLOWED_EVENT_NAMES
 
 
 @pytest.mark.parametrize(
@@ -401,3 +406,43 @@ def test_retention_worker_requires_verified_tls_in_production_even_for_loopback(
     validate_retention_connection(
         "postgresql://analytics@127.0.0.1:5432/tloomberg_analytics?sslmode=verify-full"
     )
+
+
+def test_semantic_event_validation_is_strict_and_privacy_safe():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from analytics_service.ingestion import normalize_event
+    now=datetime.now(timezone.utc)
+    base={"client_event_id":str(uuid4()),"event_schema_version":1,"client_instance_id":str(uuid4()),
+          "client_sequence":1,"client_occurred_at":now.isoformat().replace("+00:00","Z"),
+          "event_name":"tab_change","page_path":"/stock","page_key":"stock_detail","tab_key":"holders",
+          "target_id":"stock_tab_holders","interaction_id":str(uuid4()),"metadata":{"source":"user_action"}}
+    clean=normalize_event(base,now)
+    assert clean["page_key"]=="stock_detail" and clean["tab_key"]=="holders"
+    for bad in (
+        {**base,"page_key":"Unknown Page"},{**base,"tab_key":"not_registered"},
+        {**base,"target_id":"typed_user_input"},{**base,"metadata":{"search_text":"private"}},
+        {**base,"metadata":{"source":"user_action","nested":{"x":1}}},
+        {**base,"metadata":{"source":"system_action"}},
+    ):
+        with pytest.raises((ValueError,KeyError)):
+            normalize_event(bad,now)
+
+
+def test_semantic_required_fields_outcomes_and_derived_event_rejection():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from analytics_service.ingestion import normalize_event
+    now=datetime.now(timezone.utc)
+    common={"client_event_id":str(uuid4()),"event_schema_version":1,"client_instance_id":str(uuid4()),
+            "client_sequence":1,"client_occurred_at":now.isoformat().replace("+00:00","Z"),
+            "page_path":"/market","page_key":"market"}
+    with pytest.raises(ValueError):
+        normalize_event({**common,"event_name":"search_submit","target_id":"market_search"},now)
+    with pytest.raises(ValueError):
+        normalize_event({**common,"event_name":"export_complete","target_id":"screener_export","interaction_id":str(uuid4())},now)
+    with pytest.raises(ValueError):
+        normalize_event({**common,"event_name":"rage_click","target_id":"market_search"},now)
+    valid=normalize_event({**common,"event_name":"export_complete","target_id":"screener_export",
+                           "interaction_id":str(uuid4()),"metadata":{"result":"failure"}},now)
+    assert valid["metadata"]["result"]=="failure"

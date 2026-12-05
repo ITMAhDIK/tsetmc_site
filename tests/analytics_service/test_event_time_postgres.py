@@ -163,3 +163,26 @@ def test_legacy_v0_event_keeps_client_chronology_unavailable():
     assert row["event_schema_version"] == 0
     assert row["timestamp_validation_status"] == "legacy_unavailable"
     assert row["occurred_at"] == row["received_at"]
+
+
+def test_semantic_tab_change_fields_persist_and_duplicate_safely():
+    user_id,session_id,instance=uuid4(),uuid4(),uuid4()
+    create_consent(user_id)
+    occurred=datetime.now(timezone.utc)
+    event=v1_event(instance,1,occurred,page="/stock")
+    event.update({"event_name":"tab_change","page_key":"stock_detail","tab_key":"holders",
+                  "target_id":"stock_tab_holders","interaction_id":str(uuid4()),
+                  "metadata":{"source":"user_action"}})
+    result=ingest(user_id,session_id,[event])
+    assert result["inserted"]==1
+    assert ingest(user_id,session_id,[event])["duplicates"]==1
+    with connect() as conn:
+        row=conn.execute(
+            """SELECT page_key,tab_key,target_id,interaction_id,metadata
+               FROM analytics_events WHERE user_id=%s AND client_event_id=%s""",
+            (user_id,event["client_event_id"]),
+        ).fetchone()
+    assert row["page_key"]=="stock_detail" and row["tab_key"]=="holders"
+    assert row["target_id"]=="stock_tab_holders"
+    assert str(row["interaction_id"])==event["interaction_id"]
+    assert row["metadata"]=={"source":"user_action"}

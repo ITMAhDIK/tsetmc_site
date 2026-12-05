@@ -4,15 +4,17 @@ Analytics-owned persistence for explicitly opted-in, authenticated product event
 Identity and session identifiers are verified upstream; no Identity tables are read.
 """
 from __future__ import annotations
+import json
 import os
 import re
 
 from urllib.parse import urlsplit
 from uuid import UUID
-
-ALLOWED_EVENT_NAMES = {
-    "page_view", "click", "navigation", "scroll", "active_time", "feature_view"
-}
+from analytics_service.semantic_registry import (
+    ALLOWED_EVENT_NAMES, PAGE_KEYS, TAB_KEYS_BY_PAGE, PANEL_KEYS_BY_PAGE,
+    TARGET_IDS, SCROLL_CONTAINER_IDS, SEMANTIC_EVENT_NAMES, SEMANTIC_ID_RE,
+    FILTER_CODES, SORT_CODES, EXPORT_TYPES,
+)
 MIN_ANALYTICS_COHORT = 5
 DEFAULT_RETENTION_DAYS = 365
 DEFAULT_EVENTS_PER_MINUTE = 600
@@ -67,66 +69,144 @@ def normalize_page_path(value: str) -> str:
     return normalized[:300]
 
 
+def _semantic_uuid(value, field):
+    if value is None:
+        return None
+    try:
+        return UUID(str(value))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValueError(f"{field} must be a UUID") from exc
+
+
+def _validate_semantic_metadata(value):
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 12:
+        raise ValueError("metadata must be a bounded object")
+    allowed = {"source", "result", "reason_code", "count", "filter_code", "sort_code", "direction", "export_type"}
+    if set(value) - allowed:
+        raise ValueError("metadata contains unsupported keys")
+    normalized = {}
+    for key, item in value.items():
+        if key in {"source", "result", "direction"}:
+            choices = {
+                "source": {"user_action", "system_action", "sdk"},
+                "result": {"success", "failure", "cancelled"},
+                "direction": {"asc", "desc"},
+            }[key]
+            if not isinstance(item, str) or item not in choices:
+                raise ValueError(f"metadata.{key} is not allow-listed")
+        elif key == "reason_code":
+            if not isinstance(item, str) or not re.fullmatch(r"^[a-z][a-z0-9_]{0,39}$", item):
+                raise ValueError("metadata.reason_code must be a short semantic code")
+        elif key == "filter_code" and item not in FILTER_CODES:
+            raise ValueError("metadata.filter_code is not allow-listed")
+        elif key == "sort_code" and item not in SORT_CODES:
+            raise ValueError("metadata.sort_code is not allow-listed")
+        elif key == "export_type" and item not in EXPORT_TYPES:
+            raise ValueError("metadata.export_type is not allow-listed")
+        elif key == "count":
+            if isinstance(item, bool) or not isinstance(item, int) or not 0 <= item <= 1_000_000:
+                raise ValueError("metadata.count is out of range")
+        normalized[key] = item
+    if len(json.dumps(normalized, separators=(",", ":"), ensure_ascii=True).encode("utf-8")) > 4096:
+        raise ValueError("metadata exceeds 4 KiB")
+    return normalized
+
+
 def validate_event(event: dict) -> dict:
     """Validate and minimize a browser event before it reaches PostgreSQL."""
-    event_name=event.get("event_name")
+    event_name = event.get("event_name")
     if event_name not in ALLOWED_EVENT_NAMES:
         raise ValueError("unsupported analytics event")
-    page_path=normalize_page_path(event.get("page_path"))
-    component_id=event.get("component_id")
-    element_role=event.get("element_role")
-    for field,value in (("component_id",component_id),("element_role",element_role)):
-        if value is not None and (
-            not isinstance(value,str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,79}",value)
-        ):
+    page_path = normalize_page_path(event.get("page_path"))
+    component_id = event.get("component_id")
+    element_role = event.get("element_role")
+    for field, value in (("component_id", component_id), ("element_role", element_role)):
+        if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,79}", value)):
             raise ValueError(f"{field} must be a short non-personal identifier")
-    width=event.get("viewport_width")
-    height=event.get("viewport_height")
-    for field,value in (("viewport_width",width),("viewport_height",height)):
-        if value is not None and (
-            isinstance(value,bool) or not isinstance(value,int) or not 1 <= value <= 10_000
-        ):
+
+    width, height = event.get("viewport_width"), event.get("viewport_height")
+    for field, value in (("viewport_width", width), ("viewport_height", height)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 10_000):
             raise ValueError(f"{field} is out of range")
-    scroll=event.get("scroll_depth_pct")
-    if scroll is not None and (
-        isinstance(scroll,bool) or not isinstance(scroll,(int,float)) or not 0 <= scroll <= 100
-    ):
+    scroll = event.get("scroll_depth_pct")
+    if scroll is not None and (isinstance(scroll, bool) or not isinstance(scroll, (int, float)) or not 0 <= scroll <= 100):
         raise ValueError("scroll_depth_pct must be between 0 and 100")
     if scroll is not None and event_name != "scroll":
         raise ValueError("scroll_depth_pct is only valid for scroll events")
-    active=event.get("active_duration_ms")
-    if active is not None and (
-        isinstance(active,bool) or not isinstance(active,int) or not 0 <= active <= 180_000
-    ):
+    active = event.get("active_duration_ms")
+    if active is not None and (isinstance(active, bool) or not isinstance(active, int) or not 0 <= active <= 180_000):
         raise ValueError("active_duration_ms must be between 0 and 180000")
     if active is not None and event_name != "active_time":
         raise ValueError("active_duration_ms is only valid for active_time events")
-    x_pct=event.get("x_pct")
-    y_pct=event.get("y_pct")
+    x_pct, y_pct = event.get("x_pct"), event.get("y_pct")
     if (x_pct is None) != (y_pct is None):
         raise ValueError("x_pct and y_pct must be supplied together")
-    for field,value in (("x_pct",x_pct),("y_pct",y_pct)):
-        if value is not None and (
-            isinstance(value,bool) or not isinstance(value,(int,float)) or not 0 <= value <= 100
-        ):
+    for field, value in (("x_pct", x_pct), ("y_pct", y_pct)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100):
             raise ValueError(f"{field} must be between 0 and 100")
     if x_pct is not None and event_name != "click":
         raise ValueError("x_pct and y_pct are only valid for click events")
-    # Keep only the declared, low-risk fields. Ignore all other browser properties.
-    return {
-        "client_event_id":event["client_event_id"],
-        "event_name":event_name,
-        "page_path":page_path,
-        "component_id":component_id,
-        "element_role":element_role,
-        "viewport_width":width,
-        "viewport_height":height,
-        "scroll_depth_pct":scroll,
-        "active_duration_ms":active,
-        "x_pct":x_pct,
-        "y_pct":y_pct,
-    }
 
+    semantic = {}
+    for field in ("page_key", "tab_key", "panel_key", "target_id", "scroll_container_id"):
+        value = event.get(field)
+        if value is not None and (not isinstance(value, str) or len(value) > 80 or not SEMANTIC_ID_RE.fullmatch(value)):
+            raise ValueError(f"{field} must be lowercase snake_case (max 80)")
+        semantic[field] = value
+    page_key = semantic["page_key"]
+    if page_key is not None and page_key not in PAGE_KEYS:
+        raise ValueError("unknown page_key")
+    if semantic["tab_key"] is not None and semantic["tab_key"] not in TAB_KEYS_BY_PAGE.get(page_key, set()):
+        raise ValueError("unknown tab_key for page")
+    if semantic["panel_key"] is not None and semantic["panel_key"] not in PANEL_KEYS_BY_PAGE.get(page_key, set()):
+        raise ValueError("unknown panel_key for page")
+    if semantic["target_id"] is not None and semantic["target_id"] not in TARGET_IDS:
+        raise ValueError("unknown target_id")
+    if semantic["scroll_container_id"] is not None and semantic["scroll_container_id"] not in SCROLL_CONTAINER_IDS:
+        raise ValueError("unknown scroll_container_id")
+
+    navigation_id = _semantic_uuid(event.get("navigation_id"), "navigation_id")
+    interaction_id = _semantic_uuid(event.get("interaction_id"), "interaction_id")
+    metadata = _validate_semantic_metadata(event.get("metadata"))
+    required = {
+        "tab_view": ("page_key", "tab_key"),
+        "tab_change": ("page_key", "tab_key", "target_id", "interaction_id"),
+        "panel_view": ("page_key", "panel_key"),
+        "filter_apply": ("page_key", "target_id"),
+        "sort_change": ("page_key", "target_id"),
+        "search_submit": ("page_key", "target_id", "interaction_id"),
+        "export_start": ("page_key", "target_id", "interaction_id"),
+        "export_complete": ("page_key", "target_id", "interaction_id"),
+        "error_view": ("page_key", "target_id"),
+        "empty_state_view": ("page_key", "target_id"),
+        "loading_timeout": ("page_key", "target_id"),
+        "form_validation_error": ("page_key", "target_id"),
+    }
+    for field in required.get(event_name, ()):
+        value = interaction_id if field == "interaction_id" else semantic[field]
+        if value is None:
+            raise ValueError(f"{event_name} requires {field}")
+    if event_name == "tab_change" and metadata.get("source") != "user_action":
+        raise ValueError("tab_change requires metadata.source=user_action")
+    if event_name == "export_complete" and metadata.get("result") not in {"success", "failure", "cancelled"}:
+        raise ValueError("export_complete requires an allow-listed result")
+    if event_name in {"page_view", "navigation"} and page_key is not None and navigation_id is None:
+        raise ValueError(f"{event_name} requires navigation_id")
+    if event_name == "click" and page_key is not None and semantic["target_id"] is None:
+        raise ValueError("semantic click requires target_id")
+    if event_name == "scroll" and page_key is not None and semantic["scroll_container_id"] is None:
+        raise ValueError("semantic scroll requires scroll_container_id")
+
+    return {
+        "client_event_id": event["client_event_id"], "event_name": event_name, "page_path": page_path,
+        "component_id": component_id, "element_role": element_role,
+        "viewport_width": width, "viewport_height": height,
+        "scroll_depth_pct": scroll, "active_duration_ms": active,
+        "x_pct": x_pct, "y_pct": y_pct,
+        **semantic, "navigation_id": navigation_id, "interaction_id": interaction_id, "metadata": metadata,
+    }
 
 def get_consent(conn, *, user_id: UUID, expected_version: str | None = None):
     with conn.cursor() as cur:

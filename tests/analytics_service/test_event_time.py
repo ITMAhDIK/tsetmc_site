@@ -105,3 +105,26 @@ def test_significantly_future_timestamp_is_flagged_and_not_used_for_effective_ti
     assert item["timestamp_validation_status"] == "clock_skew_suspect"
     assert item["client_occurred_at"] > received
     assert item["occurred_at"] == received
+
+
+def test_phase2_semantic_fields_and_legacy_v1_compatibility():
+    now=datetime.now(timezone.utc)
+    event=base_event(event_name="tab_view",page_path="/stock",page_key="stock_detail",tab_key="overview")
+    item=normalize_event(event,now)
+    assert item["page_key"]=="stock_detail" and item["tab_key"]=="overview"
+    legacy=normalize_event(base_event(),now)
+    assert legacy["page_key"] is None
+
+
+def test_semantic_search_requires_interaction_id_and_rejects_query_text():
+    from uuid import UUID
+    now=datetime.now(timezone.utc)
+    event=base_event(event_name="search_submit",page_key="market",target_id="market_search")
+    with pytest.raises(ValueError):
+        normalize_event(event,now)
+    event["interaction_id"]=str(uuid4())
+    event["metadata"]={"source":"user_action"}
+    normalized=normalize_event(event,now)
+    assert normalized["interaction_id"]==UUID(event["interaction_id"])
+    with pytest.raises((ValueError,KeyError)):
+        normalize_event({**event,"metadata":{"source":"user_action","query":"secret"}},now)
