@@ -83,6 +83,15 @@ def test_api_query_load_with_47_groups_188_series_and_1410_constituents(tmp_path
     assert len(ranked["rankings"]["60d"]) == 47
 
     started = time.perf_counter()
+    analytics, status, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/analytics",
+        {"index_type": ["sector_cap_price"], "window": ["20"]}, {},
+    )
+    analytics_seconds = time.perf_counter() - started
+    assert status == 200
+    assert len(analytics["items"]) == 47
+
+    started = time.perf_counter()
     compared, status, _ = dispatch_api(
         api, "GET", "/api/v1/sector-indices/compare",
         {"sector_codes": ["10,11"], "base_date": ["2026-01-01"],
@@ -97,6 +106,7 @@ def test_api_query_load_with_47_groups_188_series_and_1410_constituents(tmp_path
     assert list_seconds < 5.0, f"list API too slow: {list_seconds:.3f}s"
     assert rankings_seconds < 5.0, f"rankings API too slow: {rankings_seconds:.3f}s"
     assert compare_seconds < 5.0, f"compare API too slow: {compare_seconds:.3f}s"
+    assert analytics_seconds < 5.0, f"analytics API too slow: {analytics_seconds:.3f}s"
 
     print({
         "groups": 47,
@@ -107,5 +117,6 @@ def test_api_query_load_with_47_groups_188_series_and_1410_constituents(tmp_path
         "list_seconds": round(list_seconds, 4),
         "rankings_seconds": round(rankings_seconds, 4),
         "compare_seconds": round(compare_seconds, 4),
+        "analytics_seconds": round(analytics_seconds, 4),
     })
     connection.close()
