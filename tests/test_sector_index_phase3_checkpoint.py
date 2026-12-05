@@ -42,7 +42,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
             ))
         return tuple(rows)
 
-    def run_job(self, rows, *, rebuild_from_date=None, algorithm_version="sector-index-phase3-v4"):
+    def run_job(self, rows, *, rebuild_from_date=None, algorithm_version="sector-index-phase3-v3"):
         return run_historical_backfill(
             ["10"],
             lambda group: rows,
@@ -270,7 +270,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
         ])
         self.run_job(rows)
         with self.assertRaisesRegex(BackfillStateError, "algorithm version changed"):
-            self.run_job(rows, algorithm_version="sector-index-phase3-v3")
+            self.run_job(rows, algorithm_version="sector-index-phase3-v4")
         rebuilt = self.run_job(
             rows, rebuild_from_date="2026-01-01",
             algorithm_version="sector-index-phase3-v4",
