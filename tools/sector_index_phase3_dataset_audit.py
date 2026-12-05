@@ -178,6 +178,7 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
                 "has_cash_dividend_amount_field": has_dividend_amount,
                 "membership_basis": (
                     "current_sector_reference" if group_source == "sector_reference" else
+                    "current_sector_tsetmc_metadata" if group_source == "tsetmc_current_instrument_metadata" else
                     "current_sector_workbook_metadata" if group_source == "workbook_metadata" else "unresolved"
                 ),
             }
