@@ -14,7 +14,7 @@ ID_SUFFIX = re.compile(r"_([0-9]{10,25})\.xlsx$", re.I)
 BASE = "https://cdn.tsetmc.com/api"
 
 
-def _fetch_json(url: str, timeout: float = 20.0) -> dict:
+def _fetch_json(url: str, timeout: float = 8.0) -> dict:
     request = urllib.request.Request(
         url,
         headers={
