@@ -146,3 +146,37 @@ def test_analytics_endpoint_is_get_only_and_read_only_contract_is_preserved(anal
     with pytest.raises(ApiError) as error:
         dispatch_api(api,"POST","/api/v1/sector-indices/analytics",{}, {})
     assert error.value.status==403
+
+
+def test_drawdown_tracks_peak_that_caused_maximum_loss():
+    rows=[
+        {"date":"2026-01-01","close_value":100},
+        {"date":"2026-01-02","close_value":120},
+        {"date":"2026-01-03","close_value":90},
+        {"date":"2026-01-04","close_value":110},
+        {"date":"2026-01-05","close_value":80},
+        {"date":"2026-01-06","close_value":130},
+    ]
+    result=SectorIndexAnalyticsService._drawdown(rows)
+    assert result["maximum_drawdown_pct"]==pytest.approx(-100/3)
+    assert result["maximum_drawdown_peak_date"]=="2026-01-02"
+    assert result["maximum_drawdown_trough_date"]=="2026-01-05"
+    assert result["current_drawdown_pct"]==pytest.approx(0)
+
+
+def test_volatility_requires_at_least_twenty_valid_returns():
+    rows=[{"daily_return":.01} for _ in range(19)]
+    result=SectorIndexAnalyticsService._volatility(rows,20)
+    assert result["status"]=="unavailable"
+    assert result["observations"]==19
+    assert result["required"]==20
+
+
+def test_breadth_reports_coverage_and_never_counts_missing_returns_as_unchanged():
+    result=SectorIndexAnalyticsService._breadth({
+        "active_constituents":["A","B","C","D"],
+        "constituent_returns":{"A":.01,"B":-.01,"C":None}
+    })
+    assert result["observed_count"]==2
+    assert result["unchanged_count"]==0
+    assert result["coverage_pct"]==pytest.approx(50)
