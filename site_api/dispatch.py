@@ -37,6 +37,8 @@ def _allow_public_read(method: str, rest: list[str]) -> bool:
         "shareholders", "ownership-series", "corporate-actions", "data-quality", "prices"
     }:
         return True
+    if rest and rest[0] == "sector-indices":
+        return True
     if len(rest) == 3 and rest[0] == "portfolios" and rest[2] == "history":
         return True
     return False
@@ -114,6 +116,32 @@ def dispatch_api(api, method, path, params, body):
         proxied = proxy_screener_request(path, body)
         if proxied is not None:
             return proxied
+
+    # Sector indices are served from their own persisted SQLite read model.
+    # This keeps the index engine independent from the HTTP/frontend layer.
+    if method == "GET" and rest and rest[0] == "sector-indices":
+        from sector_index_service.read_api import SectorIndexReadService
+        connection = api.sidecar()
+        try:
+            service = SectorIndexReadService(connection)
+            if rest == ["sector-indices"]:
+                return service.list_indices(params), 200, "json"
+            if rest == ["sector-indices", "compare"]:
+                return service.compare(params), 200, "json"
+            if rest == ["sector-indices", "rankings"]:
+                return service.rankings(params), 200, "json"
+            if len(rest) == 2:
+                return service.detail(rest[1]), 200, "json"
+            if len(rest) == 3 and rest[2] == "history":
+                return service.history(rest[1], params), 200, "json"
+            if len(rest) == 3 and rest[2] == "constituents":
+                return service.constituents(rest[1], params), 200, "json"
+        except KeyError as exc:
+            raise ApiError(404, str(exc)) from exc
+        except ValueError as exc:
+            raise ApiError(422, str(exc)) from exc
+        finally:
+            connection.close()
     if method == "GET" and rest == ["market", "overview"]:
         return api.market_overview(), 200, "json"
     if method == "GET" and rest == ["market", "watch"]:
