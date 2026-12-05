@@ -88,7 +88,7 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         )
         self.assertFalse(group.historical_membership_ready)
         self.assertFalse(group.total_return_ready)
-        self.assertEqual(group.membership_basis, "current_sector_reference_snapshot")
+        self.assertEqual(group.membership_basis, "current_sector_reference_snapshot_with_staggered_history_starts")
 
     def test_conflicting_same_day_prices_are_excluded_and_reported(self):
         make_workbook(
