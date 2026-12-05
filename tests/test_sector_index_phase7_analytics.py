@@ -207,3 +207,12 @@ def test_benchmark_import_rejects_nonofficial_per_row_source(analytics_db):
             ],
             source="tsetmc_official",source_reference="https://www.tsetmc.com/market-index-history",
             methodology_id="tsetmc_total_return_v1")
+
+
+def test_five_session_analytics_request_uses_documented_twenty_return_minimum():
+    rows=[{"daily_return":0.001*(i+1)} for i in range(25)]
+    result=SectorIndexAnalyticsService._volatility(rows,5)
+    assert result["status"]=="available"
+    assert result["requested_window"]==5
+    assert result["calculation_window"]==20
+    assert result["observations"]==20
