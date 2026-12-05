@@ -376,10 +376,20 @@ test("semantic click producer ignores programmatic events and marks trusted user
   const win = makeWindow();
   const { calls, fetchImpl } = makeFetch(true);
   const listeners = new Map();
+  const body = {
+    appendChild(node) { node.parentNode = this; },
+    removeChild(node) { node.parentNode = null; },
+  };
   const doc = {
     visibilityState: "visible",
     documentElement: { scrollHeight: 100 },
-    body: { scrollHeight: 100 },
+    body,
+    createElement() {
+      return {
+        setAttribute() {}, addEventListener() {},
+        parentNode: null, textContent: "", className: "",
+      };
+    },
     hasFocus: () => true,
     addEventListener(name, callback) { listeners.set(name, callback); },
     removeEventListener(name) { listeners.delete(name); },
