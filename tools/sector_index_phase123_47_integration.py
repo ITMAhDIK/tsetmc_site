@@ -313,8 +313,9 @@ def main():
             group_report["phase2_synthetic_dividend_fixture"] = synthetic_dividend
             group_report["phase2_warnings"] = list(phase2_warnings)
 
-            # Phase 1 full-history engine. The engine applies the documented
-            # three-session stale carry policy and fails closed beyond that limit.
+            # Phase 1 full-history engine. Ordinary missing rows remain limited
+            # to three group sessions. Only workbook-evidenced no-price records
+            # may use the separate 30-session flagged carry policy.
             phase1_series = None
             phase1_error = None
             try:
