@@ -3,7 +3,10 @@ from __future__ import annotations
 import pytest
 
 from sector_index_service.analytics import build_member_daily_analytics
-from sector_index_service.engine.index_calculator import (\n    CorporateActionCoverage, PriceObservation, calculate_price_indices, calculate_sector_indices,\n)\nfrom sector_index_service.models.corporate_action import CorporateAction, CorporateActionType
+from sector_index_service.engine.index_calculator import (
+    CorporateActionCoverage, PriceObservation, calculate_price_indices, calculate_sector_indices,
+)
+from sector_index_service.models.corporate_action import CorporateAction, CorporateActionType
 from sector_index_service.models.constituent import Constituent
 from sector_index_service.models.index import IndexDefinition, IndexVariant
 from sector_index_service.repositories.index_repository import IndexRepository
