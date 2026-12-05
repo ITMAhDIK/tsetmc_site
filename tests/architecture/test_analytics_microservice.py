@@ -45,7 +45,7 @@ def test_analytics_runtime_image_is_non_root_and_has_healthcheck():
 
 def test_phase4_loop_worker_is_separately_supervised_and_uses_analytics_database():
     compose = read("docker-compose.saas.production.yml")
-    worker = compose.split("  analytics-loop-worker:", 1)[1].split("\\n  analytics-retention-worker:", 1)[0]
+    worker = compose.split("  analytics-loop-worker:", 1)[1].split("\n  analytics-retention-worker:", 1)[0]
     assert "- analytics_service.loop_worker" in worker
     assert "ANALYTICS_DATABASE_URL:" in worker
     assert "ANALYTICS_EXPECTED_DATABASE_NAME:" in worker
