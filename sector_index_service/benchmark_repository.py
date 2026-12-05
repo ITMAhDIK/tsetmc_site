@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import sqlite3
 from datetime import date
+from urllib.parse import urlparse
 from typing import Iterable, Mapping
 
 
@@ -49,6 +50,10 @@ class MarketBenchmarkRepository:
             raise ValueError("benchmark source must be tsetmc_official")
         if not source_reference or not methodology_id:
             raise ValueError("source_reference and methodology_id are required")
+        parsed = urlparse(source_reference)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not (host == "tsetmc.com" or host.endswith(".tsetmc.com")):
+            raise ValueError("official benchmark source_reference must be an HTTPS TSETMC domain URL")
         prepared = []
         seen = set()
         for row in rows:
