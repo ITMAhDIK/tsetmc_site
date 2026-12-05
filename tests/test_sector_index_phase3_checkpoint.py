@@ -159,6 +159,31 @@ class CheckpointedBackfillTests(unittest.TestCase):
         self.assertEqual(rerun["sector_cap_price"], first["sector_cap_price"])
         self.assertEqual(self.point_count("sector_cap_price"), 3)
 
+    def test_verified_gap_provenance_survives_backfill_checkpoint_resume(self):
+        rows = [
+            DailyObservation("A", "2026-01-01", 100, 100),
+            DailyObservation("B", "2026-01-01", 100, 50),
+        ]
+        for day, close in (
+            ("2026-01-02", 100),
+            ("2026-01-05", 100),
+            ("2026-01-06", 100),
+            ("2026-01-07", 100),
+        ):
+            rows.append(DailyObservation("A", day, 105, 100))
+            rows.append(DailyObservation(
+                "B", day, close, 50,
+                stale=True, carried_forward=True, source_gap_verified=True,
+            ))
+        first = self.run_job(tuple(rows))
+        series = first["sector_cap_price"]
+        self.assertEqual(series.points[1].metadata["source_gap_verified_constituents"], ["B"])
+        self.assertEqual(series.points[-1].metadata["stale_count"], 1)
+        self.assertEqual(self.checkpoint_count("sector_cap_price"), len(rows) // 2)
+        resumed = self.run_job(tuple(rows))
+        self.assertEqual(resumed["sector_cap_price"], series)
+        self.assertEqual(self.point_count("sector_cap_price"), len(rows) // 2)
+
     def test_missing_active_symbol_is_logged_and_does_not_advance_checkpoint(self):
         incomplete = (
             DailyObservation("A", "2026-01-01", 100, 100),
