@@ -1,0 +1,134 @@
+name: Sector Indices — Full Designated Dataset, Scale, Security and UI Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [own_index]
+    paths:
+      - "sector_index_service/**"
+      - "site_api/dispatch.py"
+      - "tools/sector_index_scale_validation.py"
+      - "tests/test_sector_index_security.py"
+      - "tests/pages/sector_indices.test.cjs"
+      - ".github/workflows/sector-index-full-dataset-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sector-index-full-dataset-own-index
+  cancel-in-progress: false
+
+jobs:
+  full-dataset-scale:
+    name: All workbook scale and four-series validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - name: Checkout the complete designated TSETMC workbook repository
+        uses: actions/checkout@v4
+        with:
+          repository: ITMAhDIK/tsetmc-affinity-test-data
+          ref: 679ecac29ecf182da00c64c2400ef84664947ab2
+          path: designated-dataset
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install sector-index test dependencies
+        run: python -m pip install --upgrade pip pytest openpyxl pandas
+      - name: Verify the full immutable workbook input
+        env:
+          DATASET_COMMIT: 679ecac29ecf182da00c64c2400ef84664947ab2
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          files = [p for p in Path("designated-dataset").glob("*.xlsx")
+                   if p.name != "instrument_classification.xlsx" and not p.name.startswith("~$")]
+          assert len(files) == 249, f"Expected 249 instrument workbooks, found {len(files)}"
+          print(f"Verified {len(files)} immutable instrument workbooks at {os.environ['DATASET_COMMIT']}")
+          print(f"Input bytes: {sum(p.stat().st_size for p in files):,}")
+          PY
+      - name: Run existing Phase 0 full-dataset audit
+        run: |
+          python tools/sector_index_phase3_dataset_audit.py designated-dataset --deep \
+            --sector-reference data/instrument_sectors.json \
+            --output output/sector_index_full_dataset_audit.json
+      - name: Run all-workbook four-series and 5x scale test
+        env:
+          DATASET_COMMIT: 679ecac29ecf182da00c64c2400ef84664947ab2
+        run: |
+          python tools/sector_index_scale_validation.py \
+            --dataset-root designated-dataset \
+            --sector-reference data/instrument_sectors.json \
+            --scale-factor 5 \
+            --output output/sector_index_scale_report.json
+      - name: Upload full dataset reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-index-full-dataset-scale-reports
+          path: |
+            output/sector_index_full_dataset_audit.json
+            output/sector_index_scale_report.json
+          if-no-files-found: warn
+
+  api-security:
+    name: Sector index API security regression
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install pytest openpyxl pandas
+      - name: Run focused sector-index security tests
+        run: python -m pytest -q tests/test_sector_index_security.py tests/test_sector_index_phase5_api.py
+
+  frontend-browser:
+    name: Browser-level sector indices UI contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install browser test dependencies
+        run: |
+          npm init -y
+          npm install --no-save playwright @babel/parser
+          npx playwright install --with-deps chromium
+      - name: Verify page JSX and sector index UI wiring
+        run: |
+          node --test tests/pages/sector_indices.test.cjs
+          node - <<'JS'
+          const fs = require('node:fs');
+          const { parse } = require('@babel/parser');
+          const html = fs.readFileSync('docs/index.html', 'utf8');
+          const marker = '<script type="text/babel';
+          let rest = html, count = 0;
+          while (rest.includes(marker)) {
+            rest = rest.slice(rest.indexOf(marker) + marker.length);
+            const body = rest.slice(rest.indexOf('>') + 1);
+            const end = body.indexOf('</script>');
+            if (end < 0) throw new Error('Unclosed JSX script');
+            parse(body.slice(0, end), {sourceType:'script', plugins:['jsx']});
+            count++;
+            rest = body.slice(end + 9);
+          }
+          if (!count) throw new Error('No embedded JSX found');
+          console.log('Parsed', count, 'embedded JSX scripts');
+          JS
+      - name: Run browser smoke test against local page and API fixture
+        run: node tests/pages/sector_indices_browser_smoke.cjs
