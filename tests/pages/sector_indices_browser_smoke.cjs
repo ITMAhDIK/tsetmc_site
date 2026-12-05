@@ -16,10 +16,14 @@ const fixture = {
 
 (async () => {
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
+    const url = new URL(req.url, "http://127.0.0.1:8000");
     if (url.pathname === "/api/v1/sector-indices") {
       res.writeHead(200, {"content-type":"application/json"});
       return res.end(JSON.stringify(fixture));
+    }
+    if (url.pathname === "/api/v1/sector-indices/rankings") {
+      res.writeHead(200, {"content-type":"application/json"});
+      return res.end(JSON.stringify({rankings:{}}));
     }
     if (url.pathname.startsWith("/api/v1/sector-indices/")) {
       res.writeHead(200, {"content-type":"application/json"});
@@ -33,23 +37,25 @@ const fixture = {
     fs.readFile(file, (error, data) => {
       if (error) { res.writeHead(404); return res.end("not found"); }
       const ext = path.extname(file);
-      const types = {".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"};
+      const types = {".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".json":"application/json"};
       res.writeHead(200, {"content-type":types[ext] || "application/octet-stream"});
       res.end(data);
     });
   });
-  await new Promise(resolve => server.listen(4173, "127.0.0.1", resolve));
+  await new Promise(resolve => server.listen(8000, "127.0.0.1", resolve));
   const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage();
-    page.on("pageerror", error => { throw error; });
-    await page.route("https://**/*", route => route.abort());
-    await page.goto("http://127.0.0.1:4173/", {waitUntil:"domcontentloaded"});
-    const hasSectorPage = await page.locator("body").evaluate(el => el.innerText.includes("شاخص‌ها") || el.innerText.includes("شاخص ها"));
-    if (!hasSectorPage) throw new Error("Sector indices navigation entry is missing");
-    // The test checks the actual shipped page bundle in a browser. API fixture is deliberately
-    // deterministic; full real workbook/API integration is covered by the Python workflow job.
-    console.log("Browser loaded the shipped Tloomberg page and found the sector-indices navigation");
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await page.goto("http://127.0.0.1:8000/", {waitUntil:"domcontentloaded"});
+    const nav = page.getByRole("button", {name:"شاخص‌ها"});
+    await nav.waitFor({state:"visible", timeout:45000});
+    await nav.click();
+    await page.getByRole("heading", {name:"شاخص‌های گروه‌های بورسی"}).waitFor({state:"visible", timeout:45000});
+    await page.getByText("فلزات اساسی", {exact:false}).first().waitFor({state:"visible", timeout:15000});
+    if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
+    console.log("Browser rendered Sector Indices from API fixture; navigation, page heading and sector data are visible");
   } finally {
     await browser.close();
     server.close();
