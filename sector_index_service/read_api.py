@@ -19,9 +19,8 @@ class SectorIndexReadService:
     def __init__(self, connection: sqlite3.Connection):
         self.connection = connection
         self.connection.row_factory = sqlite3.Row
-        self.storage = SectorIndexStorage(connection)
-        self.storage.initialize()
-        self.storage.sync_existing_engine_tables()
+        # Read requests must not run schema migrations or mutate the sidecar.
+        # IndexRepository.initialize() owns storage setup and legacy migration.
 
     @staticmethod
     def _first(value):
