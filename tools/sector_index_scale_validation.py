@@ -27,7 +27,7 @@ def peak_rss_bytes() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Full designated TSETMC workbook scale validation")
+    parser = argparse.ArgumentParser(description="Full designated TSETMC workbook scale validation (all 249 source workbooks plus 5x synthetic engine load)")
     parser.add_argument("--dataset-root", type=Path, required=True)
     parser.add_argument("--sector-reference", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
