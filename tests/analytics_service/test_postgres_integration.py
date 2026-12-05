@@ -1280,9 +1280,10 @@ def test_phase5_postgres_worker_load_100k_events_four_concurrent_workers(client,
                  bucket integer PRIMARY KEY,user_id uuid,identity_session_id uuid,
                  analytics_session_id uuid,client_instance_id uuid) ON COMMIT PRESERVE ROWS"""
         )
-        conn.executemany(
-            "INSERT INTO phase5_load_sessions VALUES (%s,%s,%s,%s,%s)", sessions,
-        )
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO phase5_load_sessions VALUES (%s,%s,%s,%s,%s)", sessions,
+            )
         conn.execute("""
             WITH source AS (
               SELECT g, s.bucket, s.user_id, s.identity_session_id,
