@@ -2,9 +2,9 @@
 
 ## Status
 
-`PASS_WITH_LIMITATIONS` — the complete GitHub Actions Python test workflow passed on `database-optimizer` at commit `e6079dfa6e1fbe99d9cb59dfbee74fe48eddc504`. This is an automated acceptance result only; it is not production-release approval.
+`PASS_WITH_LIMITATIONS` — the complete GitHub Actions Python test workflow passed on `database-optimizer` at commit `6399f70a5dc36774281b7daa897c493da03d3a6f`. This is an automated acceptance result only; it is not production-release approval.
 
-CI run: [47567700726](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47567700726)
+CI run: [47573205839](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47573205839)
 
 ## Scope delivered
 
@@ -57,7 +57,7 @@ Dead-click detection, validation-error repetition, failed-search repetition, fil
 
 ## Remaining release gates
 
-1. Re-run CI after the lease-duration hardening change.
+1. Lease-duration hardening was re-tested successfully in CI run 47573205839.
 2. Run a process-kill/restart test during a live PostgreSQL materialization transaction.
 3. Exercise PostgreSQL worker throughput and query plans with 100,000-entry sessions and concurrent workers.
 4. Run full browser automation against the actual application controls.
