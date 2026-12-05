@@ -13,7 +13,7 @@ from uuid import UUID
 from analytics_service.semantic_registry import (
     ALLOWED_EVENT_NAMES, PAGE_KEYS, TAB_KEYS_BY_PAGE, PANEL_KEYS_BY_PAGE,
     TARGET_IDS, SCROLL_CONTAINER_IDS, SEMANTIC_EVENT_NAMES, SEMANTIC_ID_RE,
-    FILTER_CODES, SORT_CODES, EXPORT_TYPES,
+    FILTER_CODES, SORT_CODES, EXPORT_TYPES, EVENT_METADATA_KEYS,
 )
 MIN_ANALYTICS_COHORT = 5
 DEFAULT_RETENTION_DAYS = 365
@@ -78,7 +78,7 @@ def _semantic_uuid(value, field):
         raise ValueError(f"{field} must be a UUID") from exc
 
 
-def _validate_semantic_metadata(value):
+def _validate_semantic_metadata(value, event_name):
     if value is None:
         return {}
     if not isinstance(value, dict) or len(value) > 12:
@@ -86,6 +86,9 @@ def _validate_semantic_metadata(value):
     allowed = {"source", "result", "reason_code", "count", "filter_code", "sort_code", "direction", "export_type"}
     if set(value) - allowed:
         raise ValueError("metadata contains unsupported keys")
+    event_allowed = EVENT_METADATA_KEYS.get(event_name, frozenset())
+    if set(value) - event_allowed:
+        raise ValueError(f"metadata keys are not valid for {event_name}")
     normalized = {}
     for key, item in value.items():
         if key in {"source", "result", "direction"}:
@@ -172,7 +175,7 @@ def validate_event(event: dict) -> dict:
 
     navigation_id = _semantic_uuid(event.get("navigation_id"), "navigation_id")
     interaction_id = _semantic_uuid(event.get("interaction_id"), "interaction_id")
-    metadata = _validate_semantic_metadata(event.get("metadata"))
+    metadata = _validate_semantic_metadata(event.get("metadata"), event_name)
     required = {
         "tab_view": ("page_key", "tab_key"),
         "tab_change": ("page_key", "tab_key", "target_id", "interaction_id"),

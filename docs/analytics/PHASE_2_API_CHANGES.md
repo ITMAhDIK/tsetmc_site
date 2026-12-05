@@ -19,3 +19,6 @@ Forward-only 003_semantic_ui_instrumentation.sql adds nullable semantic columns 
 - Canonical Phase 1 payload hashes remain unchanged when semantic fields are absent; new semantic fields participate in hashes.
 - Acknowledgement behavior, rate limits, batch limits, event-time, clock-skew and ordering semantics remain unchanged.
 - /ready requires migration 003 before reporting ready.
+
+
+Metadata keys are restricted per event, not merely by one global list: for example, filter_code is only valid on filter_apply, sort_code only on sort_change, export_type only on export_start, result only on export_complete, and reason_code only on sanitized state events.

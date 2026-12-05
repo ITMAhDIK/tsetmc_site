@@ -43,16 +43,29 @@
   const FILTER_CODES = new Set(["market","advanced_screener"]);
   const SORT_CODES = new Set(["symbol","market_value","disclosed_shareholder_count","disclosed_ownership_percent_sum"]);
   const EXPORT_TYPES = new Set(["xlsx"]);
+  const METADATA_KEYS_BY_EVENT = Object.freeze({
+    tab_change:["source"],
+    filter_apply:["filter_code","count","source"],
+    sort_change:["sort_code","direction","source"],
+    search_submit:["count","source"],
+    export_start:["export_type","source"],
+    export_complete:["result"],
+    error_view:["reason_code","source"],
+    empty_state_view:["reason_code","source"],
+    loading_timeout:["reason_code","source"],
+    form_validation_error:["reason_code","source"]
+  });
   function safeIdentifier(value, fallback) {
     return typeof value === "string" && SAFE_IDENTIFIER.test(value) ? value : fallback;
   }
   function safeSemanticIdentifier(value) {
     return typeof value === "string" && value.length <= 80 && SAFE_SEMANTIC_ID.test(value);
   }
-  function safeSemanticMetadata(metadata) {
+  function safeSemanticMetadata(metadata,eventName) {
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
     const entries=Object.entries(metadata);
-    if(entries.length>12||JSON.stringify(metadata).length>4096) return false;
+    const eventAllowed=METADATA_KEYS_BY_EVENT[eventName]||[];
+    if(entries.length>12||JSON.stringify(metadata).length>4096||entries.some(([key])=>!eventAllowed.includes(key))) return false;
     for(const [key,value] of entries){
       if(key==="source"&&!["user_action","system_action","sdk"].includes(value)) return false;
       if(key==="result"&&!["success","failure","cancelled"].includes(value)) return false;
@@ -211,7 +224,7 @@
         }
       }
       if (input.metadata !== undefined) {
-        if (!safeSemanticMetadata(input.metadata)) { clientSequence -= 1; return false; }
+        if (!safeSemanticMetadata(input.metadata,eventName)) { clientSequence -= 1; return false; }
         allowed.metadata={...input.metadata};
       }
       if (eventName === "scroll" && Number.isFinite(input.scroll_depth_pct)) {
@@ -363,7 +376,7 @@
         click:["page_key","target_id"]
       };
       if((required[eventName]||[]).some(field=>payload[field]===undefined||payload[field]===null)) return false;
-      if(payload.metadata!==undefined&&!safeSemanticMetadata(payload.metadata)) return false;
+      if(payload.metadata!==undefined&&!safeSemanticMetadata(payload.metadata,eventName)) return false;
       if(eventName==="export_complete"&&!["success","failure","cancelled"].includes(payload.metadata?.result)) return false;
       if(["tab_change","search_submit","export_start"].includes(eventName)) return enqueue(eventName,payload)?payload.interaction_id:false;
       return enqueue(eventName,payload);

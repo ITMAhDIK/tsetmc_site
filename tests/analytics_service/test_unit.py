@@ -475,3 +475,18 @@ def test_semantic_validator_rejects_malformed_metadata_values_and_event_names():
         normalize_event({**base,"metadata":{"filter_code":[]}},now)
     with pytest.raises(ValueError):
         normalize_event({**base,"event_name":[]},now)
+
+
+def test_semantic_metadata_keys_are_event_specific():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from analytics_service.ingestion import normalize_event
+    now=datetime.now(timezone.utc)
+    base={"client_event_id":str(uuid4()),"event_schema_version":1,"client_instance_id":str(uuid4()),
+          "client_sequence":1,"client_occurred_at":now.isoformat().replace("+00:00","Z"),
+          "event_name":"tab_change","page_path":"/stock","page_key":"stock_detail","tab_key":"holders",
+          "target_id":"stock_tab_holders","interaction_id":str(uuid4())}
+    with pytest.raises(ValueError):
+        normalize_event({**base,"metadata":{"source":"user_action","filter_code":"market"}},now)
+    accepted=normalize_event({**base,"metadata":{"source":"user_action"}},now)
+    assert accepted["metadata"]=={"source":"user_action"}

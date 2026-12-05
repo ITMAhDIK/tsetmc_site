@@ -21,3 +21,17 @@ SEMANTIC_EVENT_NAMES = frozenset({
 ALLOWED_EVENT_NAMES = frozenset({
  "page_view","click","navigation","scroll","active_time","feature_view",*SEMANTIC_EVENT_NAMES,
 })
+
+
+EVENT_METADATA_KEYS = {
+    "tab_change": frozenset({"source"}),
+    "filter_apply": frozenset({"filter_code", "count", "source"}),
+    "sort_change": frozenset({"sort_code", "direction", "source"}),
+    "search_submit": frozenset({"count", "source"}),
+    "export_start": frozenset({"export_type", "source"}),
+    "export_complete": frozenset({"result"}),
+    "error_view": frozenset({"reason_code", "source"}),
+    "empty_state_view": frozenset({"reason_code", "source"}),
+    "loading_timeout": frozenset({"reason_code", "source"}),
+    "form_validation_error": frozenset({"reason_code", "source"}),
+}

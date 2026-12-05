@@ -40,3 +40,8 @@ Default tab emits tab_view, never tab_change. Explicit selection emits tab_chang
 
 ## Privacy and persistence
 No arbitrary DOM text, innerText, textContent, labels, href, full URL, query/fragment, form/input values, search terms, clipboard, private record identifiers, filenames, exported content, credentials, cookies, tokens or identity claims. Semantic fields are nullable relational columns; existing JSONB metadata is reused and bounded. No new event store or Identity DB dependency.
+
+
+## Per-event metadata key restrictions
+
+The server and SDK additionally enforce the event-specific key matrix: tab_change accepts source; filter_apply accepts filter_code/count/source; sort_change accepts sort_code/direction/source; search_submit accepts count/source; export_start accepts export_type/source; export_complete accepts result; sanitized state-view events accept reason_code/source. Other events accept no metadata keys. Values remain subject to the enum, type, and size constraints above.
