@@ -310,35 +310,59 @@ def load_workbook_dataset(
     for group_code, records in sorted(per_group.items()):
         if not records:
             continue
-        date_sets = [set(record["common_dates"]) for record in records.values()]
-        common_group_dates = set.intersection(*date_sets) if date_sets else set()
-        if not common_group_dates:
-            warnings = [
-                f"{code}: no common base session exists across all mapped group instruments"
-                for code in sorted(records)
-            ]
-            for record in records.values():
-                warnings.extend(record["warnings"])
+
+        # Do not require one date shared by every instrument. A group can have
+        # staggered price-history starts (e.g. later listings or partial history).
+        # Each instrument enters only on its first date with both a valid close
+        # and an as-of share count. The resulting history is explicitly provisional:
+        # this does not prove that the instrument actually joined the sector then.
+        usable = {
+            instrument_id: record
+            for instrument_id, record in records.items()
+            if record["common_dates"]
+        }
+        warnings = []
+        for instrument_id, record in sorted(records.items()):
+            warnings.extend(record["warnings"])
+            if not record["common_dates"]:
+                warnings.append(
+                    f"{instrument_id}: excluded from calculation because no price date has an unambiguous as-of issued-share count"
+                )
+        if not usable:
+            warnings.append(
+                f"group {group_code}: no instrument has a usable same-day price and as-of share observation"
+            )
             output[group_code] = WorkbookGroupInputs(
                 group_code, (), (), tuple(), tuple(warnings),
             )
             continue
 
-        base_date = min(common_group_dates)
+        first_dates = {
+            instrument_id: min(record["common_dates"])
+            for instrument_id, record in usable.items()
+        }
+        base_date = min(first_dates.values())
+        if len(set(first_dates.values())) > 1:
+            warnings.append(
+                f"group {group_code}: staggered constituent history starts; "
+                "per-instrument starts are provisional and are not historical membership evidence"
+            )
+
         observations = []
         constituents = []
         actions = []
-        warnings = []
-        for instrument_id, record in sorted(records.items()):
-            constituents.append(Constituent(instrument_id, group_code, base_date))
+        for instrument_id, record in sorted(usable.items()):
+            member_start = first_dates[instrument_id]
+            constituents.append(Constituent(instrument_id, group_code, member_start))
             for day in sorted(record["common_dates"]):
-                if day < base_date:
-                    continue
-                observations.append(DailyObservation(
-                    instrument_id, day, record["prices"][day], record["shares"][day]
-                ))
-            actions.extend(action for action in record["actions"] if action.effective_date >= base_date)
-            warnings.extend(record["warnings"])
+                if day >= member_start:
+                    observations.append(DailyObservation(
+                        instrument_id, day, record["prices"][day], record["shares"][day]
+                    ))
+            actions.extend(
+                action for action in record["actions"]
+                if action.effective_date >= member_start
+            )
 
         output[group_code] = WorkbookGroupInputs(
             group_code=group_code,
@@ -346,7 +370,7 @@ def load_workbook_dataset(
             constituents=tuple(constituents),
             actions=tuple(sorted(actions, key=lambda row: (row.effective_date, row.instrument_id))),
             warnings=tuple(warnings),
-            membership_basis="current_sector_reference_snapshot",
+            membership_basis="current_sector_reference_snapshot_with_staggered_history_starts",
             historical_membership_ready=False,
             total_return_ready=False,
         )
