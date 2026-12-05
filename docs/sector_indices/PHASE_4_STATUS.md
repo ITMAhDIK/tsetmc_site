@@ -3,6 +3,8 @@
 **Branch:** `own_index`  
 **Purpose:** validate index-engine behavior with controlled fixtures and compare sector series with official market/industry series only after methodology alignment.
 
+**Implementation status:** behavioral validation and the methodology-gated reference importer are implemented; synthetic CI is green. Live numerical comparison against archived official TSETMC histories is still pending, so Phase 4 is not fully accepted.
+
 ## Validation layers
 
 1. **Engine behavior tests:** controlled fixtures verify weighting, return conventions, corporate actions, suspensions, membership entry, and persistence idempotence.
@@ -33,7 +35,7 @@ Both sides must declare index type (market / industry / sub-industry), weighting
 
 ## CI verification
 
-The Phase 4 workflow runs the Phase 1 engine suite, Phase 2 membership/corporate-action suite, Phase 3 checkpoint suite, and Phase 4 validation suite on `own_index`. The first Phase 4 run correctly caught an incorrect expected cap-weighted return for an entrant; the expected value was corrected to the entrant's actual market-cap weight and the rerun passed. The latest full workflow run is recorded in GitHub Actions.
+The Phase 4 workflow runs the Phase 1 engine suite, Phase 2 membership/corporate-action suite, Phase 3 checkpoint suite, and Phase 4 validation suite on `own_index`. Latest successful run: [47524529294](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47524529294). Exact results: Phase 1 = 20 passed, Phase 2 = 13 passed, Phase 3 = 12 passed, Phase 4 = 14 passed; **59 passed, 0 failed**. The first runs exposed incorrect expected weights for a new constituent; assertions now check the actual closing capitalization weights and equal weights separately.
 
 ## Current limitations / gates
 
