@@ -34,4 +34,8 @@ Compare semantics are strict: every sector must have an observation on the exact
 
 ## Verification
 
+The full Phase 0–5 GitHub Actions workflow passed on `own_index`: [run 47525170401](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47525170401). Results: Phase 0 = 5, Phase 1 engine/integration = 40, Phase 2 = 13, Phase 3 = 12, Phase 4 = 14, Phase 5 = 8, existing API contract/public-read-only regressions = 75; **167 passed, 0 failed**.
+
+The run verifies the phases sequentially against synthetic/controlled SQLite fixtures. It does not certify full production-database readiness or resolve Phase 0's previously documented live-data coverage limitations. The separate 47-workbook Phase 1–3 run was still processing its real-workbook integration step when this status was recorded.
+
 Run `python -m pytest -q tests/test_sector_index_phase5_api.py` for Phase 5 storage/API integration. The Phase 0–5 workflow reruns all targeted suites in sequence and also verifies the pre-existing API route contract and public read-only policy. Legacy Phase 1 history is migrated once during writer initialization; read-only HTTP requests do not perform schema migrations or writes.
