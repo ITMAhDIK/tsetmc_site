@@ -11,7 +11,7 @@
 
 ## Final status
 
-<badge color="warning">PASS_WITH_LIMITATIONS</badge>
+**PASS_WITH_LIMITATIONS**
 
 Automated implementation, migration, PostgreSQL integration, regression and full-repository CI passed. The limitations below prevent an unconditional PASS.
 
