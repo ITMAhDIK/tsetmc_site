@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 import os
 import resource
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -14,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sector_index_service.adapters.workbook_dataset_adapter import load_workbook_dataset
 from sector_index_service.engine.index_calculator import IndexCalculationError
 from sector_index_service.api import build_four_indices
+from sector_index_service.repositories.index_repository import IndexRepository
+from sector_index_service.read_api import SectorIndexReadService
+from sector_index_service.analytics import SectorIndexAnalyticsService
 
 
 def peak_rss_bytes() -> int:
@@ -43,6 +47,12 @@ def main() -> int:
     groups = load_workbook_dataset(args.dataset_root, args.sector_reference)
     load_seconds = time.perf_counter() - load_started
     peak_after_load = peak_rss_bytes()
+
+    api_connection = sqlite3.connect(":memory:")
+    api_connection.row_factory = sqlite3.Row
+    api_repository = IndexRepository(api_connection)
+    api_repository.initialize()
+    api_ready_groups = []
 
     report = {
         "dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
@@ -104,6 +114,9 @@ def main() -> int:
                 group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
                 successful_groups += 1
                 baseline_success = True
+                for computed_series in series.values():
+                    api_repository.save_series(computed_series)
+                api_ready_groups.append(code)
 
                 # Run the calculation engine on a real-input workload expanded
                 # by the requested factor; this is a physical synthetic load test.
@@ -164,8 +177,34 @@ def main() -> int:
         },
         "elapsed_seconds": round(time.perf_counter() - started, 3),
     })
+    # Export an API payload generated from the same real workbook-derived
+    # index calculations. The browser test consumes this artifact, not invented
+    # display values or a hard-coded mock response.
+    read_service = SectorIndexReadService(api_connection)
+    analytics_service = SectorIndexAnalyticsService(api_connection)
+    browser_fixture = {
+        "source_dataset_commit": report["dataset_commit"],
+        "successful_group_codes": api_ready_groups,
+        "list": read_service.list_indices({"status": "active"}),
+        "rankings": read_service.rankings({"index_type": "sector_cap_price"}),
+        "analytics": analytics_service.dashboard({"index_type": "sector_cap_price", "window": "20"}),
+        "analytics_total": analytics_service.dashboard({"index_type": "sector_cap_total_return", "window": "20"}),
+        "histories": {
+            code: read_service.history(code, {"index_type": "sector_cap_price", "limit": "5000"})
+            for code in api_ready_groups
+        },
+    }
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    fixture_path = args.output.with_name("sector_index_browser_fixture.json")
+    fixture_path.write_text(json.dumps(browser_fixture, ensure_ascii=False, default=str), encoding="utf-8")
+    report["browser_fixture"] = {
+        "path": str(fixture_path),
+        "index_rows": browser_fixture["list"]["total"],
+        "groups_with_real_calculated_data": len(api_ready_groups),
+        "source": "full designated workbook dataset -> sector index engine -> SQLite read model -> read API",
+    }
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    api_connection.close()
     print(json.dumps({k: report[k] for k in (
         "workbook_count", "workbook_bytes", "group_count_loaded", "total_observations_loaded",
         "groups_with_four_series_calculated", "groups_blocked_by_source_data",
