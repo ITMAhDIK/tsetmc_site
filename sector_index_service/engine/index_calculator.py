@@ -21,6 +21,7 @@ class DailyObservation:
     shares: float
     eligible: bool = True
     stale: bool = False
+    carried_forward: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.close) or not isfinite(self.shares) or self.close <= 0 or self.shares <= 0:
@@ -115,7 +116,7 @@ def calculate_index(
                     )
                 previous = previous_rows[symbol]
                 current_rows[symbol] = DailyObservation(
-                    symbol, date, previous.close, previous.shares, eligible=True, stale=True
+                    symbol, date, previous.close, previous.shares, eligible=True, stale=True, carried_forward=True
                 )
 
         ineligible = sorted(s for s in active if not current_rows[s].eligible)
@@ -128,6 +129,10 @@ def calculate_index(
             if row.stale:
                 if symbol not in continuing:
                     raise IndexCalculationError(f"new constituent has stale entry price on {date}: {symbol}")
+                if not row.carried_forward:
+                    raise IndexCalculationError(
+                        f"stale prices require an explicit policy for suspended/stale source rows: {symbol}"
+                    )
                 if row.close != previous_rows[symbol].close:
                     raise IndexCalculationError(
                         f"stale observation must carry forward the previous close on {date}: {symbol}"
