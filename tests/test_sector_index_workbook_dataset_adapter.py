@@ -143,7 +143,7 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         self.assertEqual(len(group.observations), 4)
         self.assertTrue(any("staggered" in warning for warning in group.warnings))
 
-    def test_group_without_a_common_base_date_is_not_fabricated(self):
+    def test_instrument_without_valid_price_share_overlap_is_explicitly_excluded(self):
         make_workbook(
             self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
             [("2026-01-01", 100)],
@@ -152,10 +152,17 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
             self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
             [("2026-01-02", 200)],
         )
+        from openpyxl import load_workbook
+        path = self.dataset / f"B_{self.ids[1]}.xlsx"
+        wb = load_workbook(path)
+        ws = wb["company_history"]
+        if ws.max_row > 1:
+            ws.delete_rows(2, ws.max_row - 1)
+        wb.save(path)
         group = load_workbook_dataset(self.dataset, self.reference)["10"]
-        self.assertEqual(group.observations, ())
-        self.assertEqual(group.constituents, ())
-        self.assertTrue(any("no common base session" in warning for warning in group.warnings))
+        self.assertEqual(len(group.constituents), 1)
+        self.assertEqual(len(group.observations), 1)
+        self.assertTrue(any("no price date has an unambiguous as-of issued-share count" in warning for warning in group.warnings))
 
 
     def test_verified_share_action_with_valid_ratio_is_preserved(self):
