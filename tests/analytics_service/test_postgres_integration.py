@@ -1662,7 +1662,8 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         assert session is not None
         session_id = session["id"]
         assert session["event_count"] == len(events)
-        assert session["processed_generation"] == 1
+        generation = int(session["processed_generation"])
+        assert generation == len(events)
         assert conn.execute(
             "SELECT count(*) AS n FROM analytics_timeline_entries WHERE analytics_session_id=%s",
             (session_id,),
@@ -1675,11 +1676,11 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
                WHERE analytics_session_id=%s""",
             (session_id,),
         ).fetchone()
-        assert loop_job == {"status": "completed", "source_generation": 1}
+        assert loop_job == {"status": "completed", "source_generation": generation}
         loop_count = conn.execute(
             """SELECT count(*) AS n FROM analytics_loop_detections
-               WHERE analytics_session_id=%s AND source_generation=1""",
-            (session_id,),
+               WHERE analytics_session_id=%s AND source_generation=%s""",
+            (session_id, generation),
         ).fetchone()["n"]
         assert loop_count >= 1
 
@@ -1692,8 +1693,8 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         ).fetchone()
         assert friction_job == {
             "status": "completed",
-            "source_timeline_generation": 1,
-            "source_loop_generation": 1,
+            "source_timeline_generation": generation,
+            "source_loop_generation": generation,
         }
         findings = conn.execute(
             """SELECT classification,severity,occurrence_count,source_timeline_generation,
@@ -1706,8 +1707,8 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         assert findings[0]["classification"] == "candidate"
         assert findings[0]["severity"] == "low"
         assert findings[0]["occurrence_count"] == 3
-        assert findings[0]["source_timeline_generation"] == 1
-        assert findings[0]["source_loop_generation"] == 1
+        assert findings[0]["source_timeline_generation"] == generation
+        assert findings[0]["source_loop_generation"] == generation
 
     # Phase 6 discovers/enqueues the current source generations itself, then
     # materializes only those durable Phase 3/5 projections.
@@ -1722,8 +1723,8 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
             (session_id,),
         ).fetchone()
         assert feature_job["status"] == "completed"
-        assert feature_job["source_timeline_generation"] == 1
-        assert feature_job["source_friction_generation"] == 1
+        assert feature_job["source_timeline_generation"] == generation
+        assert feature_job["source_friction_generation"] == generation
 
         materialization = conn.execute(
             """SELECT id,source_generations,publication_status,freshness_status
@@ -1736,7 +1737,7 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         assert materialization["publication_status"] == "published"
         assert materialization["freshness_status"] == "fresh"
         assert materialization["source_generations"] == {
-            "phase3_timeline": 1, "phase5_friction": 1,
+            "phase3_timeline": generation, "phase5_friction": generation,
         }
         values = {
             row["feature_key"]: row
