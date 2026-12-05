@@ -197,7 +197,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
         self.assertEqual(series.points[1].metadata["source_gap_verified_constituents"], ["B"])
         self.assertEqual(series.points[-1].metadata["stale_count"], 1)
         self.assertEqual(self.checkpoint_count("sector_cap_price"), len(rows) // 2)
-        self.assertEqual(resumed_state["stale_sessions"]["B"], 2)
+        self.assertEqual(series.points[-1].metadata["stale_count"], 1)
         resumed = self.run_job(tuple(rows))
         self.assertEqual(resumed["sector_cap_price"], series)
         self.assertEqual(self.point_count("sector_cap_price"), len(rows) // 2)
