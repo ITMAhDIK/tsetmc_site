@@ -126,6 +126,29 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         self.assertEqual(group.actions, ())
         self.assertTrue(any("not independently verified" in warning for warning in group.warnings))
 
+    def test_explicit_workbook_csecval_fills_missing_reference_mapping(self):
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 100), ("2026-01-02", 110)],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2026-01-01", 200), ("2026-01-02", 210)],
+        )
+        from openpyxl import load_workbook
+        path = self.dataset / f"B_{self.ids[1]}.xlsx"
+        wb = load_workbook(path)
+        wb["metadata"].append(["cSecVal", "10"])
+        wb.save(path)
+        payload = json.loads(self.reference.read_text(encoding="utf-8"))
+        payload["instruments"].pop(self.ids[1])
+        self.reference.write_text(json.dumps(payload), encoding="utf-8")
+
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        self.assertEqual({item.instrument_id for item in group.constituents}, set(self.ids))
+        self.assertTrue(any("explicit workbook metadata field" in warning for warning in group.warnings))
+        self.assertIn("metadata", group.membership_basis)
+
     def test_group_with_non_overlapping_histories_uses_staggered_provisional_starts(self):
         make_workbook(
             self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
