@@ -1,0 +1,26 @@
+# Phase 6 — Sector Indices dashboard
+
+Branch: `own_index`
+
+## Scope delivered
+- Added the Persian `شاخص‌ها` navigation entry to the existing single-page application and registered the route with privacy-minimized page analytics.
+- Added an API-backed overview using `GET /api/v1/sector-indices` and `GET /api/v1/sector-indices/rankings`.
+- Added summary KPIs, a group table, trading-observation heatmap periods (1/5/20/60/120/240), per-group detail, capitalization/equal-weight price charts, and constituent list.
+- Added a four-quadrant rotation classification. Relative strength is explicitly a cross-sectional proxy: each group's 20-observation return relative to the median of groups with sufficient history. Momentum is the change between 20- and 40-observation relative returns.
+- Added empty/error/loading states. No sample values are rendered when the API has no published indices.
+- Added responsive dark/light-theme styling and pure data-transform tests.
+
+## Contract and limitations
+- All values are read from the Phase 5 API and the existing instrument classification reference file for display labels only.
+- Monthly/weekly/quarterly/semiannual/annual heatmap windows use 20/5/60/120/240 trading observations (daily uses 1), not calendar-day arithmetic.
+- The current Phase 5 API does not expose a compatible overall market-index series, so a market-index comparison is deliberately not fabricated; the detail view states this.
+- The current API read model does not expose a full instrument symbol/name catalogue in its constituent response, so the member list displays instrument codes and stored weights.
+- The four-quadrant model is analytical and descriptive, not an official benchmark or a buy/sell signal.
+- This phase does not implement Phase 7 advanced metrics (market breadth ranking, concentration, volatility, drawdown, full market-relative strength, or official sector-rotation signals).
+- UI integration tests and Phase 0–5 regression tests run in the Phase 6 GitHub Actions workflow. Browser visual QA against a live deployed API and production-data acceptance remain separate gates.
+
+## Acceptance checks
+- UI never substitutes illustrative numbers for missing API data.
+- Route navigation is internal SPA navigation; no external-domain redirect.
+- Empty histories return no heatmap/rotation values rather than fabricated returns.
+- Index calculations and Phase 0–5 storage/API contracts remain unchanged.
