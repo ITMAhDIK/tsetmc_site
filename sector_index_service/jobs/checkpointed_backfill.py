@@ -69,6 +69,8 @@ def _fingerprints_by_date(
                 "instrument_id": row.instrument_id, "date": row.date,
                 "close": row.close, "shares": row.shares,
                 "eligible": row.eligible, "stale": row.stale,
+                "carried_forward": row.carried_forward,
+                "source_gap_verified": row.source_gap_verified,
             }
             for _, row in sorted(rows_by_date[day].items())
         ]
