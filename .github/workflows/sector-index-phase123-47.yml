@@ -19,7 +19,8 @@ on:
 
 concurrency:
   group: sector-index-phase123-48-own_index
-  cancel-in-progress: true
+  # Preserve expensive real-workbook validation runs while newer commits queue.
+  cancel-in-progress: false
 
 jobs:
   phase123-47-real-data:
