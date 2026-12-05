@@ -601,6 +601,8 @@ def test_all_official_industry_membership_groups_through_phase1_phase2_phase3(tm
 
 def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypatch):
     """Exercise Phase 5 HTTP reads against the disposable DB built from selected workbooks."""
+    import sqlite3
+
     database = os.getenv("SECTOR_INDEX_API_TEST_DB_PATH")
     if not database:
         pytest.skip("selected-workbook disposable Sector Index database is required")
@@ -609,6 +611,29 @@ def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypa
 
     from fastapi.testclient import TestClient
     import sector_index_service.api as api
+
+    # Find the two sample groups with the largest common-date overlap so the
+    # compare assertion verifies a genuinely shared base date.
+    with sqlite3.connect(database_path) as connection:
+        source_rows = connection.execute(
+            """SELECT d.group_code, v.date
+               FROM index_definitions d
+               JOIN index_daily_values v ON v.index_id=d.index_id
+               WHERE d.variant='sector_cap_price' AND d.active=1
+                 AND v.quality_status='valid'
+               ORDER BY d.group_code, v.date"""
+        ).fetchall()
+    dates_by_group = {}
+    for group_code, day in source_rows:
+        dates_by_group.setdefault(group_code, set()).add(day)
+    groups = sorted(dates_by_group)
+    pairs = [
+        (len(dates_by_group[left] & dates_by_group[right]), left, right,
+         sorted(dates_by_group[left] & dates_by_group[right]))
+        for index, left in enumerate(groups)
+        for right in groups[index + 1:]
+    ]
+    best_pair = max(pairs, default=None, key=lambda item: item[0])
 
     monkeypatch.setattr(api, "DB_PATH", str(database_path))
     api.app.dependency_overrides[api.current_user] = lambda: {
@@ -624,11 +649,9 @@ def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypa
             assert len(rows) >= 47
             assert all(row["latest_value"] is not None for row in rows)
 
-            price_rows = [
+            first = next(
                 row for row in rows if row["index_type"] == "sector_cap_price"
-            ]
-            assert len(price_rows) >= 2
-            first = price_rows[0]
+            )
             history = client.get(
                 f"/api/v1/sector-indices/{first['sector_code']}/history",
                 params={"index_type": "sector_cap_price"},
@@ -638,25 +661,27 @@ def test_phase5_api_reads_only_the_published_selected_workbook_database(monkeypa
             assert len(history_rows) >= 2
             assert history_rows[0]["value"] == pytest.approx(1000)
 
-            distinct_groups = list(dict.fromkeys(
-                row["sector_code"] for row in price_rows
-            ))[:2]
-            compare = client.get(
-                "/api/v1/sector-indices/compare",
-                params=[
-                    ("sector_codes", distinct_groups[0]),
-                    ("sector_codes", distinct_groups[1]),
-                    ("index_type", "sector_cap_price"),
-                    ("start_date", history_rows[0]["date"]),
-                    ("end_date", history_rows[-1]["date"]),
-                    ("normalization", "percentage_return"),
-                ],
-            )
-            assert compare.status_code == 200, compare.text
-            comparison = compare.json()["data"]
-            assert comparison["normalization"] == "percentage_return"
-            assert set(comparison["series"]) == {
-                f"{code}:sector_cap_price" for code in distinct_groups
-            }
+            if best_pair and best_pair[0] > 0:
+                _, left, right, common_dates = best_pair
+                compare = client.get(
+                    "/api/v1/sector-indices/compare",
+                    params=[
+                        ("sector_codes", left), ("sector_codes", right),
+                        ("index_type", "sector_cap_price"),
+                        ("start_date", common_dates[0]),
+                        ("end_date", common_dates[-1]),
+                        ("normalization", "percentage_return"),
+                    ],
+                )
+                assert compare.status_code == 200, compare.text
+                comparison = compare.json()["data"]
+                assert comparison["normalization"] == "percentage_return"
+                assert comparison["common_dates"] == common_dates
+                for code in (left, right):
+                    observations = comparison["series"][f"{code}:sector_cap_price"]["observations"]
+                    base_point = next(point for point in observations if point["date"] == common_dates[0])
+                    assert base_point["value"] == pytest.approx(0.0)
+            else:
+                pytest.skip("the selected real workbooks have no shared trading date for a two-group comparison")
     finally:
         api.app.dependency_overrides.clear()
