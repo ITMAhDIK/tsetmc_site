@@ -24,3 +24,14 @@ Branch: `own_index`
 - Route navigation is internal SPA navigation; no external-domain redirect.
 - Empty histories return no heatmap/rotation values rather than fabricated returns.
 - Index calculations and Phase 0–5 storage/API contracts remain unchanged.
+
+## CI evidence (2026-12-05)
+
+- GitHub Actions run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47526517289
+- Branch: `own_index`
+- Node tests (dashboard transforms + analytics routing): 18 passed.
+- Embedded React JSX parser: passed.
+- Frontend integration marker check: passed.
+- Phase 0–5 targeted regression suite: 92 passed.
+- Total automated assertions across the two test commands: 110 passed, 0 failed.
+- This is a controlled CI regression run; it is not browser QA against the deployed production API or full-dataset/live-database acceptance.
