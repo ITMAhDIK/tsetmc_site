@@ -117,7 +117,7 @@ class SectorIndexEngineTests(unittest.TestCase):
                             rows, self.members(("A",)))
 
     def test_missing_and_stale_observations_fail_closed(self):
-        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 101, 10, stale=True)]
+        rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 100, 10, stale=True)]
         with self.assertRaises(IndexCalculationError):
             calculate_index(IndexDefinition("p", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE), rows, self.members(("A",)))
 
