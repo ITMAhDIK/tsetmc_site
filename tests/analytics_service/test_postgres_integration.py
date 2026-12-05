@@ -35,7 +35,9 @@ def verify_analytics_database():
             pytest.fail("refusing Analytics integration tests against an unexpected database")
         names = ("analytics_consents", "analytics_consent_history",
                  "analytics_events", "analytics_ingestion_limits",
-                 "analytics_audit_logs", "analytics_schema_migrations")
+                 "analytics_audit_logs", "analytics_schema_migrations",
+                 "analytics_reconstruction_jobs", "analytics_sessions",
+                 "analytics_timeline_entries", "analytics_reconstruction_checkpoints")
         row = conn.execute(
             "SELECT " + ", ".join(
                 f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in names
@@ -51,7 +53,8 @@ def db(verify_analytics_database):
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         conn.execute(
             "TRUNCATE TABLE analytics_audit_logs, analytics_ingestion_limits, analytics_events, "
-            "analytics_consent_history, analytics_consents"
+            "analytics_consent_history, analytics_consents, analytics_reconstruction_jobs, "
+            "analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
         )
         conn.commit()
     yield
@@ -671,3 +674,88 @@ def test_semantic_api_accepts_tab_change_and_rejects_private_metadata(client):
               "metadata":{"source":"user_action","search_text":"must-not-be-collected"}}
     denied=client.post("/analytics/events",headers=headers,json={"events":[rejected]})
     assert denied.status_code==200 and denied.json()["event_results"][0]["status"]=="rejected"
+
+
+def _phase3_send_v1(client, token, instance, sequence, event_name, **fields):
+    from datetime import datetime, timezone
+    event={"client_event_id":str(uuid4()),"event_schema_version":1,
+           "client_instance_id":str(instance),"client_sequence":sequence,
+           "client_occurred_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
+           "event_name":event_name,"page_path":"/market",**fields}
+    response=client.post("/analytics/events",headers={"Authorization":f"Bearer {token}"},
+                         json={"events":[event]})
+    assert response.status_code==200,response.text
+    return event
+
+
+def test_phase3_outbox_worker_and_paginated_self_timeline(client,db):
+    from analytics_service.timeline import run_once
+    token,principal=actor()
+    _PRINCIPALS[token]=principal
+    opt_in(client,token)
+    instance,nav,interaction=uuid4(),uuid4(),uuid4()
+    _phase3_send_v1(client,token,instance,1,"navigation",page_key="market",navigation_id=str(nav))
+    _phase3_send_v1(client,token,instance,2,"page_view",page_key="market",navigation_id=str(nav))
+    _phase3_send_v1(client,token,instance,3,"export_start",page_key="shareholders",
+                     target_id="screener_export",interaction_id=str(interaction),
+                     metadata={"export_type":"xlsx","source":"user_action"})
+    pending=client.get("/analytics/timeline",headers={"Authorization":f"Bearer {token}"})
+    assert pending.status_code==200 and pending.json()["sessions"]==[]
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        assert run_once(conn,"phase3-test-worker") is True
+        assert conn.execute("SELECT status FROM analytics_reconstruction_jobs WHERE user_id=%s",
+                            (principal["id"],)).fetchone()["status"]=="completed"
+        session=conn.execute("SELECT id,event_count FROM analytics_sessions WHERE user_id=%s",
+                             (principal["id"],)).fetchone()
+        assert session["event_count"]==3
+        assert conn.execute("SELECT outcome_status FROM analytics_interactions WHERE analytics_session_id=%s",
+                            (session["id"],)).fetchone()["outcome_status"]=="incomplete"
+    sessions=client.get("/analytics/timeline",headers={"Authorization":f"Bearer {token}"})
+    assert sessions.status_code==200 and len(sessions.json()["sessions"])==1
+    sid=sessions.json()["sessions"][0]["analytics_session_id"]
+    page=client.get(f"/analytics/timeline/sessions/{sid}?limit=2",
+                    headers={"Authorization":f"Bearer {token}"})
+    assert page.status_code==200 and len(page.json()["entries"])==2 and page.json()["has_more"]
+    assert "metadata" not in page.text and "page_path" not in page.text
+    next_page=client.get(f"/analytics/timeline/sessions/{sid}?limit=2&after_position=2",
+                         headers={"Authorization":f"Bearer {token}"})
+    assert len(next_page.json()["entries"])==1
+    stranger,other=actor()
+    _PRINCIPALS[stranger]=other
+    denied=client.get(f"/analytics/timeline/sessions/{sid}",headers={"Authorization":f"Bearer {stranger}"})
+    assert denied.status_code==404
+
+
+def test_phase3_consent_withdrawal_removes_derived_projection_and_jobs(client,db):
+    from analytics_service.timeline import run_once
+    token,principal=actor()
+    _PRINCIPALS[token]=principal
+    opt_in(client,token)
+    _phase3_send_v1(client,token,uuid4(),1,"page_view",page_key="market",navigation_id=str(uuid4()))
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        assert run_once(conn,"phase3-consent-test") is True
+    response=client.put("/analytics/consent",headers={"Authorization":f"Bearer {token}"},
+                        json={"product_analytics":False})
+    assert response.status_code==200
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        for table in ("analytics_events","analytics_reconstruction_jobs","analytics_sessions",
+                      "analytics_timeline_entries","analytics_reconstruction_checkpoints"):
+            assert conn.execute(f"SELECT count(*) AS n FROM {table} WHERE user_id=%s",
+                                (principal["id"],)).fetchone()["n"]==0
+
+
+def test_phase3_late_event_requeues_and_rebuilds_same_projection_idempotently(client,db):
+    from analytics_service.timeline import run_once
+    token,principal=actor()
+    _PRINCIPALS[token]=principal
+    opt_in(client,token)
+    instance=uuid4()
+    _phase3_send_v1(client,token,instance,1,"page_view",page_key="market",navigation_id=str(uuid4()))
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        assert run_once(conn,"phase3-late-test") is True
+    _phase3_send_v1(client,token,instance,2,"tab_view",page_key="stock_detail",tab_key="holders")
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        assert run_once(conn,"phase3-late-test") is True
+        assert conn.execute("SELECT count(*) AS n FROM analytics_timeline_entries").fetchone()["n"]==2
+        assert conn.execute("SELECT count(DISTINCT source_event_id) AS n FROM analytics_timeline_entries").fetchone()["n"]==2
+        assert conn.execute("SELECT status FROM analytics_reconstruction_jobs").fetchone()["status"]=="completed"
