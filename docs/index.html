@@ -863,6 +863,10 @@
       const [chartMetric, setChartMetric] = useState('pct');
       const [tab, setTab] = useState('overview');
       const tabInteractionRef=useRef(null), tabViewRef=useRef('');
+      const [sortBy, setSortBy] = useState('shares');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState('');
+
       useEffect(() => {
         if(!symbol||loading||error||!detail) return;
         const sdk=window.TloombergAnalytics;
@@ -874,9 +878,6 @@
         sdk.trackPanelView('stock_detail','stock_'+tab+'_panel',tabInteractionRef.current);
         tabInteractionRef.current=null;
       },[symbol,tab,loading,error,detail]);
-      const [sortBy, setSortBy] = useState('shares');
-      const [loading, setLoading] = useState(false);
-      const [error, setError] = useState('');
 
       useEffect(() => {
         if (!symbol) return;

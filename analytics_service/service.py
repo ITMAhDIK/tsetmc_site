@@ -99,12 +99,15 @@ def _validate_semantic_metadata(value):
         elif key == "reason_code":
             if not isinstance(item, str) or not re.fullmatch(r"^[a-z][a-z0-9_]{0,39}$", item):
                 raise ValueError("metadata.reason_code must be a short semantic code")
-        elif key == "filter_code" and item not in FILTER_CODES:
-            raise ValueError("metadata.filter_code is not allow-listed")
-        elif key == "sort_code" and item not in SORT_CODES:
-            raise ValueError("metadata.sort_code is not allow-listed")
-        elif key == "export_type" and item not in EXPORT_TYPES:
-            raise ValueError("metadata.export_type is not allow-listed")
+        elif key == "filter_code":
+            if not isinstance(item, str) or item not in FILTER_CODES:
+                raise ValueError("metadata.filter_code is not allow-listed")
+        elif key == "sort_code":
+            if not isinstance(item, str) or item not in SORT_CODES:
+                raise ValueError("metadata.sort_code is not allow-listed")
+        elif key == "export_type":
+            if not isinstance(item, str) or item not in EXPORT_TYPES:
+                raise ValueError("metadata.export_type is not allow-listed")
         elif key == "count":
             if isinstance(item, bool) or not isinstance(item, int) or not 0 <= item <= 1_000_000:
                 raise ValueError("metadata.count is out of range")
@@ -117,7 +120,7 @@ def _validate_semantic_metadata(value):
 def validate_event(event: dict) -> dict:
     """Validate and minimize a browser event before it reaches PostgreSQL."""
     event_name = event.get("event_name")
-    if event_name not in ALLOWED_EVENT_NAMES:
+    if not isinstance(event_name, str) or event_name not in ALLOWED_EVENT_NAMES:
         raise ValueError("unsupported analytics event")
     page_path = normalize_page_path(event.get("page_path"))
     component_id = event.get("component_id")

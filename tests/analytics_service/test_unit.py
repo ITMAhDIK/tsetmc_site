@@ -460,3 +460,18 @@ def test_semantic_sort_metadata_uses_registered_market_column_codes():
     assert accepted["metadata"]["sort_code"]=="disclosed_shareholder_count"
     with pytest.raises(ValueError):
         normalize_event({**base,"metadata":{"sort_code":"not_a_column"}},now)
+
+
+def test_semantic_validator_rejects_malformed_metadata_values_and_event_names():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from analytics_service.ingestion import normalize_event
+    now=datetime.now(timezone.utc)
+    base={"client_event_id":str(uuid4()),"event_schema_version":1,"client_instance_id":str(uuid4()),
+          "client_sequence":1,"client_occurred_at":now.isoformat().replace("+00:00","Z"),
+          "event_name":"filter_apply","page_path":"/market","page_key":"market",
+          "target_id":"market_filter_market"}
+    with pytest.raises(ValueError):
+        normalize_event({**base,"metadata":{"filter_code":[]}},now)
+    with pytest.raises(ValueError):
+        normalize_event({**base,"event_name":[]},now)
