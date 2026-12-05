@@ -140,10 +140,10 @@ def test_timestamps_missing_returns_null_duration_with_reason():
 
 
 def test_candidate_and_work_limits_fail_visibly():
-    rows = [entry(i + 1, f"tab_{i}") for i in range(20)]
+    rows = [entry(i + 1, ["overview", "holders"][i % 2]) for i in range(20)]
     with pytest.raises(DetectionLimitExceeded, match="candidate_work_limit_exceeded"):
         detect_loops(rows, max_work_units=1)
-    repeated = [entry(i + 1, tab) for i, tab in enumerate(["overview", "holders"] * 8)]
+    repeated = [entry(i + 1, tab) for i, tab in enumerate(["overview", "holders", "events"] * 3)]
     with pytest.raises(DetectionLimitExceeded, match="candidate_pattern_limit_exceeded"):
         detect_loops(repeated, max_candidates=1)
 
@@ -152,3 +152,19 @@ def test_entry_limit_fails_instead_of_truncating():
     rows = [entry(i + 1, "overview") for i in range(4)]
     with pytest.raises(DetectionLimitExceeded, match="timeline_entry_limit_exceeded"):
         detect_loops(rows, max_entries=3)
+
+
+def test_cycle_starting_at_different_state_has_one_canonical_pattern():
+    rows = [entry(i + 1, tab) for i, tab in enumerate(
+        ["holders", "overview"] * 3
+    )]
+    found = detect_loops(rows)
+    two_state = [item for item in found if len(item.pattern) == 2]
+    assert len(two_state) == 1
+    assert two_state[0].pattern == (
+        SemanticState("stock_detail", "holders"),
+        SemanticState("stock_detail", "overview"),
+    ) or two_state[0].pattern == (
+        SemanticState("stock_detail", "overview"),
+        SemanticState("stock_detail", "holders"),
+    )
