@@ -99,6 +99,10 @@ jobs:
           python scripts/manage_analytics_migrations.py --check
       - name: Benchmark synthetic Analytics ingestion on disposable PostgreSQL
         run: python scripts/benchmark_analytics_ingestion.py --events 1000 --workers 4
+      - name: Compile and benchmark bounded Phase 4 loop detection
+        run: |
+          python -m py_compile analytics_service/loop_detection.py analytics_service/loop_worker.py scripts/benchmark_analytics_loops.py
+          python scripts/benchmark_analytics_loops.py --sizes 100 1000 10000 100000
       - name: Verify forward migration preserves an existing legacy Analytics database
         run: |
           python - <<'PY'
