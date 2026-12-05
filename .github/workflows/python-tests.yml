@@ -97,6 +97,8 @@ jobs:
         run: |
           python scripts/manage_analytics_migrations.py --apply
           python scripts/manage_analytics_migrations.py --check
+      - name: Benchmark synthetic Analytics ingestion on disposable PostgreSQL
+        run: python scripts/benchmark_analytics_ingestion.py --events 1000 --workers 4
       - name: Verify forward migration preserves an existing legacy Analytics database
         run: |
           python - <<'PY'

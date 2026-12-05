@@ -6,8 +6,10 @@ Run only against a disposable Analytics database. No production data is read.
 from __future__ import annotations
 import argparse
 import json
+import logging
 import os
-import statistics
+import platform
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -16,6 +18,14 @@ from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
 from analytics_service.ingestion import record_event_batch
+
+DB_TRANSACTION_SAMPLES: list[float] = []
+
+class DBTransactionCollector(logging.Handler):
+    def emit(self, record):
+        match = re.search(r"db_tx_ms=([0-9]+(?:\.[0-9]+)?)", record.getMessage())
+        if match:
+            DB_TRANSACTION_SAMPLES.append(float(match.group(1)))
 
 def connect(dsn: str, expected_name: str):
     conn = psycopg.connect(dsn, row_factory=dict_row)
@@ -51,6 +61,7 @@ def build_batches(total: int, batch_size: int, instance_id):
 
 def measure(label, batches, dsn, expected_name, user_id, session_id, workers=1):
     samples = []
+    db_sample_start = len(DB_TRANSACTION_SAMPLES)
     failures = 0
     inserted = duplicates = rejected = 0
     def execute(batch):
@@ -77,8 +88,9 @@ def measure(label, batches, dsn, expected_name, user_id, session_id, workers=1):
         inserted += result["inserted"]
         duplicates += result["duplicates"]
         rejected += result["rejected"]
-    ordered = sorted(samples)
-    def percentile(p):
+    db_samples = DB_TRANSACTION_SAMPLES[db_sample_start:]
+    def percentile(values, p):
+        ordered = sorted(values)
         if not ordered:
             return 0.0
         index = min(len(ordered) - 1, max(0, int(round((p / 100) * (len(ordered) - 1)))))
@@ -88,8 +100,12 @@ def measure(label, batches, dsn, expected_name, user_id, session_id, workers=1):
         "scenario": label, "requests": len(batches), "events": count, "workers": workers,
         "inserted": inserted, "duplicates": duplicates, "rejected": rejected,
         "failed_requests": failures, "throughput_events_per_second": round(count / wall, 2) if wall else 0,
-        "latency_ms_p50": percentile(50), "latency_ms_p95": percentile(95),
-        "latency_ms_p99": percentile(99), "wall_seconds": round(wall, 3),
+        "latency_ms_p50": percentile(samples, 50), "latency_ms_p95": percentile(samples, 95),
+        "latency_ms_p99": percentile(samples, 99),
+        "db_transaction_ms_p50": percentile(db_samples, 50),
+        "db_transaction_ms_p95": percentile(db_samples, 95),
+        "db_transaction_ms_p99": percentile(db_samples, 99),
+        "wall_seconds": round(wall, 3),
     }
 
 def main():
@@ -115,6 +131,12 @@ def main():
                     "event_payload_hash", "event_order", "received_at"}
         if not required.issubset(available):
             raise SystemExit("Apply Analytics migrations before running the benchmark.")
+    ingestion_logger = logging.getLogger("analytics_service.ingestion")
+    ingestion_logger.setLevel(logging.INFO)
+    collector = DBTransactionCollector()
+    ingestion_logger.addHandler(collector)
+    with connect(dsn, expected) as conn:
+        postgres_version = conn.execute("SHOW server_version").fetchone()["server_version"]
     results = []
 
     user, session = create_actor(dsn, expected)
@@ -127,7 +149,9 @@ def main():
 
     user, session = create_actor(dsn, expected)
     duplicate_batches = build_batches(args.events, 50, uuid4())
-    measure("duplicate_seed", duplicate_batches, dsn, expected, user, session)
+    seed_result = measure("duplicate_seed", duplicate_batches, dsn, expected, user, session)
+    if seed_result["failed_requests"]:
+        raise SystemExit("duplicate seed failed; benchmark is invalid")
     results.append(measure("duplicate_heavy", duplicate_batches, dsn, expected, user, session))
 
     user, session = create_actor(dsn, expected)
@@ -150,10 +174,15 @@ def main():
     except Exception:
         max_rss_kb = None
     print(json.dumps({
-        "database": expected, "synthetic_events_per_scenario": args.events,
+        "database": expected, "postgres_version": postgres_version,
+        "python_version": platform.python_version(), "platform": platform.platform(),
+        "synthetic_events_per_scenario": args.events,
         "python_max_rss_kb": max_rss_kb, "results": results,
         "note": "Run only on a disposable Analytics PostgreSQL database; results are environment-specific."
     }, indent=2))
+    ingestion_logger.removeHandler(collector)
+    if any(item["failed_requests"] for item in results):
+        raise SystemExit("one or more benchmark scenarios failed")
 
 if __name__ == "__main__":
     main()
