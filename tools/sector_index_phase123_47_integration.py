@@ -359,7 +359,7 @@ def main():
                     raise
                 phase3_error = exc
                 match = re.search(
-                    r"(?:for ([0-9]{10,25}) )?on (\d{4}-\d{2}-\d{2}):",
+                    r"(?:for ([0-9]{10,25}) )?on (\d{4}-\d{2}-\d{2}):?",
                     str(exc),
                 )
                 if not match:
