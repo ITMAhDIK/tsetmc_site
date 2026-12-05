@@ -2907,9 +2907,155 @@
       );
     }
 
+
+    // Phase 6 — public Sector Indices page. All market values come from the Phase 5 API.
+    const SI_PERIODS=[{value:'daily',label:'روزانه'},{value:'weekly',label:'هفتگی'},{value:'monthly',label:'ماهانه'},{value:'quarterly',label:'سه‌ماهه'},{value:'six_month',label:'شش‌ماهه'},{value:'yearly',label:'سالانه'}];
+    const siNum=v=>v===null||v===undefined||!Number.isFinite(Number(v))?null:Number(v);
+    const siPct=v=>siNum(v)===null?'—':(Number(v)>0?'+':'')+fmtPct(Number(v),2);
+    const siTone=v=>Number(v)>0?'positive':Number(v)<0?'negative':'neutral';
+    const siPerf=(r,k)=>siNum(r&&r.performance&&r.performance[k]);
+
+    function SectorIndexSparkline({points,color='#26a69a',height=210}){
+      const ref=useRef(null);
+      useEffect(()=>{
+        if(!ref.current||!window.LightweightCharts||!points||points.length<2)return;
+        const el=ref.current,chart=window.LightweightCharts.createChart(el,{width:el.clientWidth,height,layout:{background:{type:'solid',color:'transparent'},textColor:'#94a3b8'},grid:{vertLines:{visible:false},horzLines:{color:'rgba(148,163,184,.1)'}},rightPriceScale:{visible:true},timeScale:{visible:true},crosshair:{mode:1}});
+        const series=chart.addLineSeries({color,lineWidth:2,priceLineVisible:false});
+        series.setData(points.map(p=>({time:p.date,value:Number(p.value)})).filter(p=>p.time&&Number.isFinite(p.value)));
+        chart.timeScale().fitContent();
+        const ro=new ResizeObserver(()=>chart.applyOptions({width:el.clientWidth}));ro.observe(el);
+        return()=>{ro.disconnect();chart.remove();};
+      },[points,color,height]);
+      return <div ref={ref} className="sector-index-chart" style={{height:height}} aria-label="نمودار تاریخی شاخص"/>;
+    }
+
+    function SectorIndicesPage(){
+      const [weighted,setWeighted]=useState([]),[equal,setEqual]=useState([]);
+      const [loading,setLoading]=useState(true),[error,setError]=useState('');
+      const [period,setPeriod]=useState('daily'),[selected,setSelected]=useState('');
+      const [detail,setDetail]=useState(null),[historyW,setHistoryW]=useState([]),[historyE,setHistoryE]=useState([]);
+      const [members,setMembers]=useState([]),[detailLoading,setDetailLoading]=useState(false),[detailError,setDetailError]=useState('');
+      const [rrg,setRrg]=useState([]),[rrgLoading,setRrgLoading]=useState(false),[rrgError,setRrgError]=useState('');
+      const [variant,setVariant]=useState('sector_cap_price');
+      const refresh=useCallback(async()=>{
+        setLoading(true);setError('');
+        try{
+          const pair=await Promise.all([
+            apiFetch('/api/v1/sector-indices?index_type=sector_cap_price&limit=500&sort_by=sector_code'),
+            apiFetch('/api/v1/sector-indices?index_type=sector_equal_price&limit=500&sort_by=sector_code')
+          ]);
+          setWeighted(Array.isArray(pair[0].data)?pair[0].data:[]);setEqual(Array.isArray(pair[1].data)?pair[1].data:[]);
+        }catch(e){setWeighted([]);setEqual([]);setError(e.message||'دریافت داده شاخص‌ها ناموفق بود.');}
+        finally{setLoading(false);}
+      },[]);
+      useEffect(()=>{refresh();},[refresh]);
+      const equalMap=useMemo(()=>new Map(equal.map(x=>[String(x.sector_code),x])),[equal]);
+      const rows=useMemo(()=>weighted.map(x=>({...x,equal:equalMap.get(String(x.sector_code))||null})),[weighted,equalMap]);
+      const daily=rows.filter(x=>siNum(x.daily_return)!==null);
+      const positive=daily.filter(x=>Number(x.daily_return)>0).length,negative=daily.filter(x=>Number(x.daily_return)<0).length;
+      const best=[...daily].sort((a,b)=>Number(b.daily_return)-Number(a.daily_return))[0],worst=[...daily].sort((a,b)=>Number(a.daily_return)-Number(b.daily_return))[0];
+      const bestMonth=[...rows].filter(x=>siPerf(x,'monthly')!==null).sort((a,b)=>siPerf(b,'monthly')-siPerf(a,'monthly'))[0];
+
+      useEffect(()=>{
+        let cancelled=false;
+        async function calculate(){
+          setRrgLoading(true);setRrgError('');
+          try{
+            const valid=rows.filter(x=>x.calculation_status==='valid');
+            const all=await Promise.all(valid.map(async row=>{
+              const res=await apiFetch('/api/v1/sector-indices/'+encodeURIComponent(row.sector_code)+'/history?index_type=sector_cap_price&limit=80');
+              return{row,points:(res.data||[]).map(p=>({date:p.date,value:Number(p.value)})).filter(p=>p.date&&Number.isFinite(p.value)).sort((a,b)=>a.date.localeCompare(b.date))};
+            }));
+            const usable=all.filter(x=>x.points.length>=21),bench=new Map();
+            usable.forEach(x=>x.points.forEach(p=>{if(!bench.has(p.date))bench.set(p.date,[]);bench.get(p.date).push(p.value);}));
+            const avg=new Map([...bench].map(([d,v])=>[d,v.reduce((a,b)=>a+b,0)/v.length])),result=[];
+            usable.forEach(x=>{
+              const aligned=x.points.filter(p=>avg.has(p.date)&&avg.get(p.date)>0);if(aligned.length<21)return;
+              const a=aligned[aligned.length-1],b=aligned[aligned.length-21],rs=a.value/avg.get(a.date)*100,old=b.value/avg.get(b.date)*100;
+              if(Number.isFinite(rs)&&Number.isFinite(old)&&old!==0)result.push({sector_code:x.row.sector_code,sector_name:x.row.sector_name||x.row.sector_code,rs,momentum:(rs/old-1)*100});
+            });
+            if(!cancelled){setRrg(result);if(!result.length)setRrgError('برای محاسبه RRG حداقل ۲۱ مشاهده تاریخی هم‌تراز لازم است.');}
+          }catch(e){if(!cancelled){setRrg([]);setRrgError(e.message||'دریافت تاریخچه برای RRG ناموفق بود.');}}
+          finally{if(!cancelled)setRrgLoading(false);}
+        }
+        if(rows.length)calculate();else{setRrg([]);setRrgLoading(false);}
+        return()=>{cancelled=true;};
+      },[rows]);
+
+      const openDetail=useCallback(async code=>{
+        setSelected(code);setDetailLoading(true);setDetailError('');setDetail(null);setHistoryW([]);setHistoryE([]);setMembers([]);
+        try{
+          const result=await Promise.all([
+            apiFetch('/api/v1/sector-indices/'+encodeURIComponent(code)),
+            apiFetch('/api/v1/sector-indices/'+encodeURIComponent(code)+'/history?index_type=sector_cap_price&limit=5000'),
+            apiFetch('/api/v1/sector-indices/'+encodeURIComponent(code)+'/history?index_type=sector_equal_price&limit=5000').catch(()=>({data:[]})),
+            apiFetch('/api/v1/sector-indices/'+encodeURIComponent(code)+'/constituents?index_type=sector_cap_price&limit=500')
+          ]);
+          setDetail(result[0].data||null);setHistoryW(result[1].data||[]);setHistoryE(result[2].data||[]);setMembers(result[3].data||[]);
+        }catch(e){setDetailError(e.message||'دریافت جزئیات گروه ناموفق بود.');}
+        finally{setDetailLoading(false);}
+      },[]);
+      const closeDetail=()=>{setSelected('');setDetail(null);};
+      const currentHistory=variant==='sector_equal_price'?historyE:historyW;
+      const ret=(points,n)=>{if(!points||points.length<2)return null;const end=Number(points[points.length-1].value),start=Number(points[Math.max(0,points.length-1-n)].value);return start>0?(end/start-1)*100:null;};
+      const quadrant=p=>p.rs>=100&&p.momentum>=0?'leading':p.rs>=100?'weakening':p.momentum<0?'lagging':'improving';
+      const selectedRow=(detail?.indices||[]).find(x=>x.index_type===variant);
+      return <div className="sector-index-page space-y-4" dir="rtl">
+        <header className="sector-index-heading"><div><small>TLOOMBERG / MARKET ANALYTICS</small><h1>شاخص‌های گروهی بازار</h1><p>عملکرد، نقشه حرارتی و چرخش گروه‌های بورسی بر پایه داده‌های ذخیره‌شده</p></div><button type="button" onClick={refresh} disabled={loading}>↻ به‌روزرسانی</button></header>
+        {error&&<div className="sector-index-error" role="alert"><b>داده شاخص‌ها در دسترس نیست</b><span>{error}</span><small>هیچ داده نمونه یا ساختگی جایگزین API نمی‌شود.</small></div>}
+        <section className="sector-index-kpis">
+          <article><span>گروه‌های فعال</span><strong>{loading?'—':fmtNum(rows.filter(x=>x.latest_value!==null).length)}</strong><small>دارای مقدار شاخص</small></article>
+          <article><span>بهترین گروه امروز</span><strong className="positive">{loading?'—':best?.sector_name||'—'}</strong><small>{loading?'':siPct(best?.daily_return)}</small></article>
+          <article><span>ضعیف‌ترین گروه امروز</span><strong className="negative">{loading?'—':worst?.sector_name||'—'}</strong><small>{loading?'':siPct(worst?.daily_return)}</small></article>
+          <article><span>بهترین بازده ماهانه</span><strong>{loading?'—':bestMonth?.sector_name||'—'}</strong><small>{loading?'':siPct(bestMonth&&siPerf(bestMonth,'monthly'))}</small></article>
+          <article><span>گروه‌های مثبت / منفی</span><strong><b className="positive">{loading?'—':fmtNum(positive)}</b> / <b className="negative">{loading?'—':fmtNum(negative)}</b></strong><small>بر اساس بازده روزانه معتبر</small></article>
+        </section>
+        <section className="sector-index-panel">
+          <div className="sector-index-section-head"><div><h2>نمای کلی گروه‌ها</h2><p>انتخاب هر گروه، جزئیات و تاریخچه آن را باز می‌کند.</p></div><span>{loading?'…':fmtNum(rows.length)+' گروه'}</span></div>
+          <div className="overflow-x-auto"><table className="sector-index-table"><thead><tr><th>گروه</th><th>شاخص وزنی</th><th>هم‌وزن</th><th>بازده روزانه</th><th>بازده ماهانه</th><th>وضعیت</th></tr></thead><tbody>
+            {loading?<tr><td colSpan="6">در حال دریافت داده از API…</td></tr>:rows.length?rows.map(r=><tr key={r.sector_code} tabIndex="0" onClick={()=>openDetail(r.sector_code)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetail(r.sector_code);}}}>
+              <td><b>{r.sector_name||r.sector_code}</b><small>{r.sector_code}</small></td><td className="num">{r.latest_value==null?'—':fmtNum(r.latest_value)}</td><td className="num">{r.equal?.latest_value==null?'—':fmtNum(r.equal.latest_value)}</td><td className={siTone(r.daily_return)}>{siPct(r.daily_return)}</td><td className={siTone(siPerf(r,'monthly'))}>{siPct(siPerf(r,'monthly'))}</td><td>{r.validation_status||'نامشخص'}</td>
+            </tr>):<tr><td colSpan="6">هنوز داده شاخصی برای نمایش وجود ندارد.</td></tr>}
+          </tbody></table></div>
+        </section>
+        <section className="sector-index-panel">
+          <div className="sector-index-section-head"><div><h2>نقشه حرارتی گروه‌ها</h2><p>سبز: بازده مثبت · قرمز: بازده منفی · خاکستری: داده موجود نیست</p></div><select aria-label="بازه نقشه حرارتی" value={period} onChange={e=>setPeriod(e.target.value)}>{SI_PERIODS.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></div>
+          <div className="sector-index-heatmap">{loading?<div className="sector-index-empty">در حال بارگذاری…</div>:rows.map(r=>{
+            const value=period==='daily'?siNum(r.daily_return):siPerf(r,period),strength=value===null?0:Math.min(1,Math.abs(value)/10);
+            return <button type="button" key={r.sector_code} onClick={()=>openDetail(r.sector_code)} className={'sector-index-heat-cell '+(value===null?'missing':value>0?'up':value<0?'down':'flat')} style={{'--heat':strength}}><b>{r.sector_name||r.sector_code}</b><strong>{siPct(value)}</strong></button>;
+          })}{!loading&&!rows.length&&<div className="sector-index-empty">داده‌ای موجود نیست.</div>}</div>
+        </section>
+        <section className="sector-index-panel">
+          <div className="sector-index-section-head"><div><h2>رتبه‌بندی و چرخش گروه‌ها (RRG)</h2><p>RS نسبت به سبد هم‌وزن گروه‌های دارای تاریخ مشترک؛ مومنتوم بر اساس تغییر ۲۰ مشاهده‌ای RS.</p></div></div>
+          <div className="sector-index-quadrants"><span className="leading">Leading · پیشرو</span><span className="weakening">Weakening · تضعیف</span><span className="improving">Improving · بهبود</span><span className="lagging">Lagging · ضعیف</span></div>
+          {rrgLoading?<div className="sector-index-empty">در حال محاسبه با تاریخچه واقعی…</div>:rrgError?<div className="sector-index-empty">{rrgError}</div>:<div className="sector-index-rrg"><div className="rrg-axis-x"/><div className="rrg-axis-y"/>
+            {rrg.map(p=><button type="button" key={p.sector_code} className={'rrg-point '+quadrant(p)} style={{left:Math.max(3,Math.min(97,50+(p.rs-100)*2.1))+'%',top:Math.max(4,Math.min(96,50-p.momentum*2.2))+'%'}} title={'RS '+p.rs.toFixed(2)+' · Momentum '+p.momentum.toFixed(2)+'%'} onClick={()=>openDetail(p.sector_code)}><i/>{p.sector_name}</button>)}
+            <small className="rrg-x-label">قدرت نسبی (RS) →</small><small className="rrg-y-label">مومنتوم نسبی ↑</small></div>}
+          <div className="sector-index-ranking-list">{[...rrg].sort((a,b)=>b.momentum-a.momentum).map((p,i)=><button type="button" key={p.sector_code} onClick={()=>openDetail(p.sector_code)}><b>{fmtNum(i+1)}. {p.sector_name}</b><span>RS {p.rs.toFixed(2)}</span><span className={siTone(p.momentum)}>{siPct(p.momentum)}</span><em>{{leading:'پیشرو',weakening:'تضعیف',lagging:'ضعیف',improving:'بهبود'}[quadrant(p)]}</em></button>)}</div>
+          <small className="sector-index-footnote">مرجع RRG یک سبد هم‌وزن از گروه‌های دارای تاریخ مشترک است، نه شاخص کل رسمی. این تحلیل سیگنال قطعی خریدوفروش نیست.</small>
+        </section>
+        {selected&&<section className="sector-index-panel">
+          <div className="sector-index-section-head"><div><h2>جزئیات {detail?.sector_name||selected}</h2><p>تاریخ داده: {selectedRow?.trading_date||'—'}</p></div><button type="button" onClick={closeDetail}>بستن ×</button></div>
+          {detailLoading?<div className="sector-index-empty">در حال دریافت جزئیات…</div>:detailError?<div className="sector-index-error">{detailError}</div>:<>
+            <div className="sector-index-variant-switch"><button className={variant==='sector_cap_price'?'active':''} onClick={()=>setVariant('sector_cap_price')}>شاخص وزنی</button><button className={variant==='sector_equal_price'?'active':''} onClick={()=>setVariant('sector_equal_price')}>شاخص هم‌وزن</button></div>
+            <div className="sector-index-detail-kpis">{[{n:1,l:'روزانه'},{n:5,l:'هفتگی'},{n:21,l:'ماهانه'},{n:63,l:'سه‌ماهه'},{n:126,l:'شش‌ماهه'},{n:252,l:'سالانه'}].map(x=><article key={x.l}><span>{x.l}</span><strong className={siTone(ret(currentHistory,x.n))}>{siPct(ret(currentHistory,x.n))}</strong></article>)}</div>
+            <SectorIndexSparkline points={currentHistory} height={230}/>
+            <div className="sector-index-section-head"><div><h3>نمادهای تشکیل‌دهنده</h3><p>وزن فقط در صورت ذخیره‌شدن وزن تاریخی نمایش داده می‌شود.</p></div><span>{fmtNum(members.length)} نماد</span></div>
+            <div className="overflow-x-auto"><table className="sector-index-table"><thead><tr><th>نماد</th><th>شناسه</th><th>اطمینان عضویت</th><th>وزن تاریخی</th></tr></thead><tbody>
+              {members.map((m,i)=><tr key={m.ins_code||m.instrument_id||i}><td>{m.symbol||m.instrument_name||'—'}</td><td>{m.ins_code||'—'}</td><td>{m.membership_confidence||m.data_quality_status||'—'}</td><td>{m.weight==null?'ذخیره نشده':siPct(Number(m.weight)*100)}</td></tr>)}
+              {!members.length&&<tr><td colSpan="4">اعضای این گروه موجود نیستند.</td></tr>}
+            </tbody></table></div>
+            <small className="sector-index-footnote">وضعیت اعتبارسنجی روش‌شناسی: {selectedRow?.validation_status||'نامشخص'}؛ این صفحه فقط داده ذخیره‌شده سرویس شاخص را نمایش می‌دهد.</small>
+          </>}
+        </section>}
+      </div>;
+    }
+
+
     // --- 12. Root Shell ---
     const NAV_PAGES = [
       { id: 'market', label: 'نمای کلی بازار' },
+      { id: 'sector-indices', label: 'شاخص‌ها' },
       { id: 'stock', label: 'صفحهٔ نماد' },
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
@@ -3176,6 +3322,7 @@
           <ChartAccessContext.Provider value={{ allowed: window.location.port === "8000" || window.TLOOMBERG_BOOTSTRAP?.entitlements?.includes("shareholders.graphs") === true, onUpgrade: () => navigateTo("account") }}>
           <main id="main-content" tabIndex={-1} className="app-main flex-1">
             {page === 'market' && <MarketDashboardPage onOpenStock={openStock} onOpenInvestor={openInvestor} currency={currency} dateMode={dateMode} />}
+            {page === 'sector-indices' && <SectorIndicesPage />}
             {page === 'stock' && <StockDetailPage symbol={activeSymbol} currency={currency} theme={theme} dateMode={dateMode} onOpenInvestor={openInvestor} />}
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}

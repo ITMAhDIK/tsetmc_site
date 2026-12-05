@@ -9,6 +9,9 @@ on:
       - 'tests/fixtures/sector_index_phase0_workbooks.tsv'
       - 'tests/sector_index_phase0/**'
       - 'tests/sector_index_service/**'
+      - 'tests/test_sector_indices_phase6_ui.py'
+      - 'docs/index.html'
+      - 'docs/ui-refresh.css'
       - 'tools/audit_sector_index_testdata.py'
       - 'tools/fetch_tsetmc_industry_classification.py'
       - 'tools/run_sector_index_phase4_validation.py'
@@ -108,6 +111,7 @@ jobs:
           tests/sector_index_service/test_phase4_market_benchmarks.py
           tests/sector_index_service/test_phase4_acceptance.py
           tests/sector_index_service/test_phase5_api.py
+          tests/test_sector_indices_phase6_ui.py
       - name: Audit only the selected 47 workbooks (Phase 0)
         run: |
           mkdir -p output reports/sector_index_validation
@@ -158,6 +162,24 @@ jobs:
           python -m pytest -q
           tests/sector_index_service/test_real_testdata.py
           -k all_eligible_selected_workbooks_through_phase1_phase2_phase3
+      - name: Verify Phase 6 UI contract against selected-47 database
+        env:
+          PYTHONPATH: .
+          SECTOR_INDEX_DB_PATH: .test-data/selected-47/sector_index.sqlite
+        run: |
+          python -m pytest -q tests/test_sector_indices_phase6_ui.py
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from sector_index_service.repositories.read_repository import SectorIndexReadRepository
+          db = Path(os.environ["SECTOR_INDEX_DB_PATH"])
+          assert db.is_file(), f"selected-47 disposable database missing: {db}"
+          repo = SectorIndexReadRepository(str(db))
+          weighted, _ = repo.filtered_definitions(variant="sector_cap_price", limit=500)
+          equal, _ = repo.filtered_definitions(variant="sector_equal_price", limit=500)
+          assert weighted and equal, "selected-47 database must expose both variants"
+          print({"database": str(db), "weighted_definitions": len(weighted), "equal_definitions": len(equal), "group_count": len({x["group_code"] for x in weighted}), "scope": "exactly 47 pinned workbooks"})
+          PY
       - name: Exercise Phase 5 HTTP API against the database built from the selected 47 workbooks
         env:
           PYTHONPATH: .
