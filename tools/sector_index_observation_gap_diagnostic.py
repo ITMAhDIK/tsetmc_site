@@ -10,7 +10,7 @@ import re
 from openpyxl import load_workbook
 
 
-ID_SUFFIX = re.compile(r"_([0-9]{8,})\\.xlsx$", re.I)
+ID_SUFFIX = re.compile(r"_([0-9]{8,})\.xlsx$", re.I)
 
 
 def iso(value):
@@ -102,7 +102,7 @@ def main():
     for path in sorted(args.dataset_root.glob("*.xlsx")):
         match = ID_SUFFIX.search(path.name)
         if match and match.group(1) in targets:
-            results[match.group(1)] = inspect(path, match.group(1), targets[match.group(1]))
+            results[match.group(1)] = inspect(path, match.group(1), targets[match.group(1)])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"instruments_inspected": len(results), "target_windows": sum(len(x["targets"]) for x in results.values())}, ensure_ascii=False))
