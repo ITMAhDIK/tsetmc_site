@@ -183,6 +183,9 @@ class SectorIndexAnalyticsService:
             return {"status": "unavailable", "reason": "sector index definition is missing"}
         if definition["return_type"] != "total_return":
             return {"status": "unavailable", "reason": "price-return sector series is not convention-compatible with the market total-return benchmark"}
+        tables = {row["name"] for row in self.connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"market_index_benchmarks", "market_index_benchmark_daily"}.issubset(tables):
+            return {"status": "unavailable", "reason": "official benchmark storage has not been migrated"}
         benchmark = self.connection.execute(
             "SELECT * FROM market_index_benchmarks WHERE benchmark_id='market_total_return' AND status='active'"
         ).fetchone()
