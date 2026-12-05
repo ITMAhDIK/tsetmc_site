@@ -51,6 +51,8 @@ def inspect_workbook(path: Path, expected_id: str) -> dict:
             "expected_ins_code": expected_id,
             "metadata_ins_code": metadata.get("ins_code"),
             "instrument_id_matches": str(actual_id) == str(expected_id),
+            "metadata_cSecVal": metadata.get("cSecVal") or metadata.get("group_code") or metadata.get("sector_code"),
+            "metadata_lSecVal": metadata.get("lSecVal") or metadata.get("group_name"),
             "sheets": sorted(sheets),
             "missing_required_sheets": missing_sheets,
             "price_columns_ready": required_price.issubset(holdings_headers),
@@ -145,8 +147,19 @@ def main():
         str(row.get("ins_code") or key): str(row.get("cSecVal") or "").strip()
         for key, row in ref.items() if isinstance(row, dict) and str(row.get("cSecVal") or "").strip()
     }
-    mapped = [x for x in files if x["ins_code"] in sector_map]
-    unmapped = [x for x in files if x["ins_code"] not in sector_map]
+    audit_by_id = {row["expected_ins_code"]: row for row in file_audit}
+    mapped = [
+        x for x in files
+        if x["ins_code"] in sector_map
+        or str(audit_by_id.get(x["ins_code"], {}).get("metadata_cSecVal") or "").strip()
+    ]
+    unmapped = [x for x in files if x not in mapped]
+    mapping_sources = {
+        x["ins_code"]: (
+            "sector_reference" if x["ins_code"] in sector_map else "explicit_workbook_metadata"
+        )
+        for x in mapped
+    }
 
     report = {
         "dataset_repository": manifest["dataset_repository"],
@@ -160,6 +173,22 @@ def main():
         "mapped_file_count": len(mapped),
         "unmapped_file_count": len(unmapped),
         "unmapped_files": [{"filename": x["filename"], "ins_code": x["ins_code"]} for x in unmapped],
+        "mapping_source_counts": {
+            "sector_reference": sum(1 for source in mapping_sources.values() if source == "sector_reference"),
+            "explicit_workbook_metadata": sum(1 for source in mapping_sources.values() if source == "explicit_workbook_metadata"),
+        },
+        "workbook_metadata_group_conflicts": [
+            {
+                "filename": item["filename"],
+                "ins_code": item["ins_code"],
+                "reference_cSecVal": sector_map[item["ins_code"]],
+                "workbook_cSecVal": str(audit_by_id.get(item["ins_code"], {}).get("metadata_cSecVal") or "").strip(),
+            }
+            for item in files
+            if item["ins_code"] in sector_map
+            and str(audit_by_id.get(item["ins_code"], {}).get("metadata_cSecVal") or "").strip()
+            and str(audit_by_id.get(item["ins_code"], {}).get("metadata_cSecVal") or "").strip() != sector_map[item["ins_code"]]
+        ],
         "groups_loaded": len(groups),
         "group_results": {},
         "integration_errors": [],
