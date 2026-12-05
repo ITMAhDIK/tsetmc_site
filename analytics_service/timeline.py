@@ -78,7 +78,7 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
             conn.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s AND identity_session_id=%s",
                          (user_id,identity_session_id))
             return {"session_id":str(sid),"event_count":0,"status":"empty"}
-        consent=conn.execute("SELECT product_analytics FROM analytics_consents WHERE user_id=%s",
+        consent=conn.execute("SELECT product_analytics FROM analytics_consents WHERE user_id=%s FOR SHARE",
                              (user_id,)).fetchone()
         if not consent or not consent["product_analytics"]:
             conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(sid,))
