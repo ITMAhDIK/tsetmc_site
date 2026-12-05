@@ -13,6 +13,8 @@ on:
       - 'tests/test_sector_index_phase3_checkpoint.py'
       - 'tests/test_sector_index_phase4_validation.py'
       - 'tests/test_sector_index_phase5_api.py'
+      - 'tests/architecture/test_api_contract.py'
+      - 'tests/architecture/test_public_market_api.py'
       - '.github/workflows/sector-index-phase5.yml'
   pull_request:
     branches: [own_index]
@@ -26,6 +28,8 @@ on:
       - 'tests/test_sector_index_phase3_checkpoint.py'
       - 'tests/test_sector_index_phase4_validation.py'
       - 'tests/test_sector_index_phase5_api.py'
+      - 'tests/architecture/test_api_contract.py'
+      - 'tests/architecture/test_public_market_api.py'
   workflow_dispatch:
 jobs:
   phase0-to-phase5:
@@ -53,3 +57,5 @@ jobs:
         run: python -m pytest -q tests/test_sector_index_phase4_validation.py
       - name: Phase 5 storage and API integration
         run: python -m pytest -q tests/test_sector_index_phase5_api.py
+      - name: Existing HTTP API contract and public read-only regressions
+        run: python -m pytest -q tests/architecture/test_api_contract.py tests/architecture/test_public_market_api.py
