@@ -11,7 +11,7 @@ def read(path: str) -> str:
 
 def test_analytics_is_a_separate_production_compose_service():
     compose = read("docker-compose.saas.production.yml")
-    for service in ("analytics-migrate:", "analytics-api:", "analytics-retention-worker:", "analytics-loop-worker:"):
+    for service in ("analytics-migrate:", "analytics-api:", "analytics-retention-worker:", "analytics-loop-worker:", "analytics-friction-worker:"):
         assert service in compose
     analytics_api = compose.split("  analytics-api:", 1)[1].split("\n  analytics-retention-worker:", 1)[0]
     assert "ANALYTICS_DATABASE_URL:" in analytics_api
@@ -87,3 +87,25 @@ def test_browser_sdk_is_loaded_but_remains_disabled_without_an_api_origin():
     assert 'href="./analytics.css"' in index
     assert 'apiBase: ""' in config
     assert "TLOOMBERG_ANALYTICS_ROUTE_SYNCED" in index
+
+
+def test_phase5_friction_worker_is_separately_supervised_and_scoped():
+    compose = read("docker-compose.saas.production.yml")
+    worker = compose.split("  analytics-friction-worker:", 1)[1].split("\n  analytics-retention-worker:", 1)[0]
+    assert "- analytics_service.friction.worker" in worker
+    assert "ANALYTICS_DATABASE_URL:" in worker
+    assert "ANALYTICS_EXPECTED_DATABASE_NAME:" in worker
+    assert "restart: unless-stopped" in worker
+    assert "read_only: true" in worker
+    assert "cap_drop:" in worker and "- ALL" in worker
+    assert "ports:" not in worker
+
+    api = read("analytics_service/api.py")
+    assert "analytics_friction_jobs" in api
+    assert "006_ux_friction_detection" in api
+    assert "router.include_router(friction_router)" in api
+
+    worker_source = read("analytics_service/friction/worker.py")
+    assert "FOR UPDATE SKIP LOCKED" in worker_source
+    assert "source_loop_generation" in worker_source
+    assert "d.detection_algorithm_version='behavioral-loop-v1'" in worker_source

@@ -191,6 +191,16 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
                  status='pending',available_at=now(),lease_owner=NULL,lease_expires_at=NULL,
                  last_error_code=NULL,updated_at=now()""",
             (sid,generation))
+        # Phase 5 is queued only after the new Phase 3 timeline and checkpoint exist.
+        conn.execute(
+            """INSERT INTO analytics_friction_jobs
+               (analytics_session_id,source_timeline_generation,source_loop_generation,status,available_at)
+               VALUES (%s,%s,NULL,'pending',now())
+               ON CONFLICT(analytics_session_id) DO UPDATE SET
+                 source_timeline_generation=EXCLUDED.source_timeline_generation,
+                 source_loop_generation=NULL,status='pending',available_at=now(),
+                 attempts=0,lease_owner=NULL,lease_expires_at=NULL,last_error_code=NULL,updated_at=now()""",
+            (sid,generation))
         return {"session_id":str(sid),"event_count":len(rows),"status":overall}
 
 

@@ -103,6 +103,10 @@ jobs:
         run: |
           python -m py_compile analytics_service/loop_detection.py analytics_service/loop_worker.py scripts/benchmark_analytics_loops.py
           python scripts/benchmark_analytics_loops.py --sizes 100 1000 10000 100000
+      - name: Compile and benchmark bounded Phase 5 friction detection
+        run: |
+          python -m py_compile analytics_service/friction/*.py scripts/benchmark_analytics_friction.py
+          python scripts/benchmark_analytics_friction.py --sizes 100 1000 10000 100000
       - name: Verify forward migration preserves an existing legacy Analytics database
         run: |
           python - <<'PY'

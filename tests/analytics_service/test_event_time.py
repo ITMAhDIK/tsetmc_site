@@ -128,3 +128,20 @@ def test_semantic_search_requires_interaction_id_and_rejects_query_text():
     assert normalized["interaction_id"]==UUID(event["interaction_id"])
     with pytest.raises((ValueError,KeyError)):
         normalize_event({**event,"metadata":{"source":"user_action","query":"secret"}},now)
+
+
+def test_semantic_click_accepts_only_allowlisted_user_action_source():
+    now = datetime.now(timezone.utc)
+    event = base_event(
+        event_name="click", page_path="/market", page_key="market",
+        target_id="market_search", metadata={"source": "user_action"},
+    )
+    normalized = normalize_event(event, now)
+    assert normalized["metadata"] == {"source": "user_action"}
+    system = {**event, "client_event_id": str(uuid4()), "client_sequence": 11,
+              "metadata": {"source": "system_action"}}
+    assert normalize_event(system, now)["metadata"]["source"] == "system_action"
+    invalid = {**event, "client_event_id": str(uuid4()), "client_sequence": 12,
+               "metadata": {"source": "user_action", "text": "must-not-be-collected"}}
+    with pytest.raises(ValueError):
+        normalize_event(invalid, now)

@@ -44,6 +44,7 @@
   const SORT_CODES = new Set(["symbol","market_value","disclosed_shareholder_count","disclosed_ownership_percent_sum"]);
   const EXPORT_TYPES = new Set(["xlsx"]);
   const METADATA_KEYS_BY_EVENT = Object.freeze({
+    click:["source"],
     tab_change:["source"],
     filter_apply:["filter_code","count","source"],
     sort_change:["sort_code","direction","source"],
@@ -427,6 +428,7 @@
     }
 
     function onClick(event) {
+      if(!event || event.isTrusted !== true) return;
       const target=event&&event.target;
       if(!target||typeof target.closest!=="function") return;
       if(target.closest("#tloomberg-analytics-consent, #tloomberg-analytics-settings, [data-analytics-ignore='true']")) return;
@@ -434,7 +436,7 @@
       const element=target.closest("[data-analytics-target], [data-analytics-id], button, a, [role='button'], [role='tab']");
       if(!element) return;
       const semanticTarget=element.getAttribute&&element.getAttribute("data-analytics-target");
-      if(semanticTarget){trackSemanticEvent("click",{page_key:pageKeyForRoute(currentRoute),target_id:semanticTarget});return;}
+      if(semanticTarget){trackSemanticEvent("click",{page_key:pageKeyForRoute(currentRoute),target_id:semanticTarget,metadata:{source:"user_action"}});return;}
       const tag=(element.tagName||"").toLowerCase();
       const roleValue=element.getAttribute&&element.getAttribute("role");
       const role=safeIdentifier(roleValue,tag==="a"?"link":tag==="button"?"button":"other");

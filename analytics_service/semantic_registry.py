@@ -24,6 +24,7 @@ ALLOWED_EVENT_NAMES = frozenset({
 
 
 EVENT_METADATA_KEYS = {
+    "click": frozenset({"source"}),
     "tab_change": frozenset({"source"}),
     "filter_apply": frozenset({"filter_code", "count", "source"}),
     "sort_change": frozenset({"sort_code", "direction", "source"}),

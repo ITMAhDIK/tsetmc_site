@@ -39,7 +39,9 @@ def verify_analytics_database():
                  "analytics_reconstruction_jobs", "analytics_sessions",
                  "analytics_timeline_entries", "analytics_reconstruction_checkpoints",
                  "analytics_loop_detection_jobs", "analytics_loop_detections",
-                 "analytics_loop_occurrences", "analytics_loop_occurrence_entries")
+                 "analytics_loop_occurrences", "analytics_loop_occurrence_entries",
+                 "analytics_friction_jobs", "analytics_friction_findings",
+                 "analytics_friction_evidence")
         row = conn.execute(
             "SELECT " + ", ".join(
                 f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in names
@@ -742,7 +744,8 @@ def test_phase3_consent_withdrawal_removes_derived_projection_and_jobs(client,db
     assert response.status_code==200
     with psycopg.connect(_DSN,row_factory=dict_row) as conn:
         for table in ("analytics_events","analytics_reconstruction_jobs","analytics_sessions",
-                      "analytics_timeline_entries","analytics_reconstruction_checkpoints"):
+                      "analytics_timeline_entries","analytics_reconstruction_checkpoints",
+                      "analytics_friction_jobs","analytics_friction_findings","analytics_friction_evidence"):
             assert conn.execute(f"SELECT count(*) AS n FROM {table} WHERE user_id=%s",
                                 (principal["id"],)).fetchone()["n"]==0
 
@@ -774,6 +777,158 @@ def test_phase3_late_event_requeues_and_rebuilds_same_projection_idempotently(cl
         assert [row["event_name"] for row in ordered]==["tab_view","page_view"]
         assert not any(row["sequence_gap_before"] for row in ordered)
         assert conn.execute("SELECT status FROM analytics_reconstruction_jobs").fetchone()["status"]=="completed"
+
+
+
+def test_phase5_detects_click_burst_and_associates_only_valid_phase4_context(client, db):
+    from analytics_service.timeline import run_once as reconstruct
+    from analytics_service.loop_worker import run_once as detect_loops
+    from analytics_service.friction.worker import run_once as detect_friction
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+    instance = uuid4()
+    events = [
+        ("tab_change", {"page_key":"stock_detail","tab_key":"overview","target_id":"stock_tab_overview",
+                        "interaction_id":str(uuid4()),"metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("click", {"page_key":"stock_detail","target_id":"stock_tab_holders",
+                   "metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("click", {"page_key":"stock_detail","target_id":"stock_tab_holders",
+                   "metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("click", {"page_key":"stock_detail","target_id":"stock_tab_holders",
+                   "metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("tab_change", {"page_key":"stock_detail","tab_key":"holders","target_id":"stock_tab_holders",
+                        "interaction_id":str(uuid4()),"metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("tab_change", {"page_key":"stock_detail","tab_key":"overview","target_id":"stock_tab_overview",
+                        "interaction_id":str(uuid4()),"metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("tab_change", {"page_key":"stock_detail","tab_key":"holders","target_id":"stock_tab_holders",
+                        "interaction_id":str(uuid4()),"metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("tab_change", {"page_key":"stock_detail","tab_key":"overview","target_id":"stock_tab_overview",
+                        "interaction_id":str(uuid4()),"metadata":{"source":"user_action"},"page_path":"/stock"}),
+        ("tab_change", {"page_key":"stock_detail","tab_key":"holders","target_id":"stock_tab_holders",
+                        "interaction_id":str(uuid4()),"metadata":{"source":"user_action"},"page_path":"/stock"}),
+    ]
+    for sequence, (name, fields) in enumerate(events, 1):
+        _phase3_send_v1(client, token, instance, sequence, name, **fields)
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        assert reconstruct(conn, "phase5-reconstruction-worker") is True
+        assert detect_loops(conn, "phase5-loop-worker") is True
+        assert detect_friction(conn, "phase5-friction-worker") is True
+        finding = conn.execute(
+            """SELECT friction_id,classification,severity,occurrence_count,
+                      source_timeline_generation,source_loop_generation,
+                      (SELECT count(*) FROM analytics_friction_evidence e
+                       WHERE e.friction_id=f.friction_id AND e.evidence_type='event') AS event_evidence,
+                      (SELECT count(*) FROM analytics_friction_evidence e
+                       WHERE e.friction_id=f.friction_id AND e.evidence_type='loop') AS loop_evidence
+               FROM analytics_friction_findings f
+               WHERE analytics_session_id=(SELECT id FROM analytics_sessions WHERE user_id=%s)""",
+            (principal["id"],),
+        ).fetchone()
+        assert finding is not None
+        assert finding["classification"] == "candidate"
+        assert finding["severity"] == "low"
+        assert finding["occurrence_count"] == 3
+        assert finding["event_evidence"] == 3
+        assert finding["loop_evidence"] == 1
+        assert finding["source_loop_generation"] == finding["source_timeline_generation"]
+        session_id = conn.execute(
+            "SELECT id FROM analytics_sessions WHERE user_id=%s", (principal["id"],)
+        ).fetchone()["id"]
+
+    signals = client.get("/analytics/friction/me/signals",
+                         headers={"Authorization": f"Bearer {token}"})
+    assert signals.status_code == 200, signals.text
+    assert len(signals.json()["items"]) == 1
+    assert "source_event_id" not in signals.text and "metadata" not in signals.text
+    session_view = client.get(
+        f"/analytics/friction/me/sessions/{session_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert session_view.status_code == 200
+    stranger, other = actor()
+    _PRINCIPALS[stranger] = other
+    denied = client.get(
+        f"/analytics/friction/me/sessions/{session_id}",
+        headers={"Authorization": f"Bearer {stranger}"},
+    )
+    assert denied.status_code == 404
+
+    from analytics_service.service import purge_expired_events
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """UPDATE analytics_events SET occurred_at=now()-interval '60 days'
+               WHERE user_id=%s AND event_name='click'""",
+            (principal["id"],),
+        )
+        conn.commit()
+        assert purge_expired_events(conn, retention_days=30) == 3
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_friction_findings WHERE analytics_session_id=%s",
+            (session_id,),
+        ).fetchone()["n"] == 0
+        invalid = conn.execute(
+            """SELECT status,last_error_code FROM analytics_friction_jobs
+               WHERE analytics_session_id=%s""",
+            (session_id,),
+        ).fetchone()
+        assert invalid["status"] == "failed"
+        assert invalid["last_error_code"] == "source_timeline_invalidated"
+
+
+def test_phase5_worker_claims_distinct_jobs_and_reclaims_expired_lease(client, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from analytics_service.friction.worker import claim_job
+    sessions = []
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        for _ in range(2):
+            user_id, identity_session = uuid4(), uuid4()
+            analytics_session = uuid4()
+            conn.execute(
+                """INSERT INTO analytics_consents(user_id,essential,product_analytics,consent_version)
+                   VALUES (%s,TRUE,TRUE,'v1')""", (user_id,)
+            )
+            conn.execute(
+                """INSERT INTO analytics_sessions
+                   (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                    session_policy_version,reconstruction_status,reconstruction_version,event_count)
+                   VALUES (%s,%s,%s,now(),now(),'open_unknown','identity-session-v1/no-inactivity-timeout',
+                           'trusted','journey-v1',0)""",
+                (analytics_session,user_id,identity_session),
+            )
+            conn.execute(
+                """INSERT INTO analytics_reconstruction_checkpoints
+                   (user_id,identity_session_id,processed_generation,reconstruction_version)
+                   VALUES (%s,%s,1,'journey-v1')""", (user_id,identity_session)
+            )
+            conn.execute(
+                """INSERT INTO analytics_friction_jobs
+                   (analytics_session_id,source_timeline_generation,status)
+                   VALUES (%s,1,'pending')""", (analytics_session,)
+            )
+            sessions.append(analytics_session)
+        conn.commit()
+
+    def claim(worker):
+        with psycopg.connect(_DSN, row_factory=dict_row) as connection:
+            return claim_job(connection, worker)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(claim, ["friction-a","friction-b"]))
+    assert first and second
+    assert first["id"] != second["id"]
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        assert claim_job(conn, "no-free-job") is None
+        conn.execute(
+            """UPDATE analytics_friction_jobs SET lease_expires_at=now()-interval '1 second'
+               WHERE analytics_session_id=%s""", (sessions[0],)
+        )
+        conn.commit()
+        reclaimed = claim_job(conn, "lease-owner-restart")
+        assert reclaimed is not None
+        assert reclaimed["analytics_session_id"] == sessions[0]
+        assert reclaimed["attempts"] == 2
 
 
 def test_loop_worker_materializes_idempotent_session_scoped_results(client, db):

@@ -669,6 +669,19 @@ def purge_expired_events(
                                WHERE analytics_session_id=%s""",
                             (projection["id"],),
                         )
+                        # Phase 5 findings also depend on the deleted timeline evidence.
+                        cur.execute(
+                            "DELETE FROM analytics_friction_findings WHERE analytics_session_id=%s",
+                            (projection["id"],),
+                        )
+                        cur.execute(
+                            """UPDATE analytics_friction_jobs
+                               SET status='failed',source_loop_generation=NULL,
+                                   last_error_code='source_timeline_invalidated',
+                                   lease_owner=NULL,lease_expires_at=NULL,updated_at=now()
+                               WHERE analytics_session_id=%s""",
+                            (projection["id"],),
+                        )
                     cur.execute(
                         """INSERT INTO analytics_reconstruction_jobs
                            (user_id,identity_session_id,generation,status,available_at,updated_at)

@@ -370,3 +370,49 @@ test("semantic scroll milestones are attributed and deduplicated per registered 
   ["stock_chart_container",25],["page_main",25]
  ]);
 });
+
+
+test("semantic click producer ignores programmatic events and marks trusted user clicks", async () => {
+  const win = makeWindow();
+  const { calls, fetchImpl } = makeFetch(true);
+  const listeners = new Map();
+  const doc = {
+    visibilityState: "visible",
+    documentElement: { scrollHeight: 100 },
+    body: { scrollHeight: 100 },
+    hasFocus: () => true,
+    addEventListener(name, callback) { listeners.set(name, callback); },
+    removeEventListener(name) { listeners.delete(name); },
+  };
+  const sdk = createAnalyticsSdk({
+    windowRef: win, documentRef: doc,
+    config: { apiBase: "https://api.example.test" }, fetchImpl,
+  });
+  await sdk.init();
+  const element = {
+    tagName: "BUTTON",
+    getAttribute(name) { return name === "data-analytics-target" ? "market_search" : null; },
+  };
+  const target = {
+    closest(selector) {
+      if (selector.includes("#tloomberg-analytics-consent")) return null;
+      if (selector.includes("input, textarea")) return null;
+      if (selector.includes("[data-analytics-target]")) return element;
+      return null;
+    },
+  };
+  const click = listeners.get("click");
+  assert.equal(typeof click, "function");
+  click({ isTrusted: false, target, clientX: 10, clientY: 10 });
+  assert.equal(sdk.getState().queuedEvents, 3);
+  click({ isTrusted: true, target, clientX: 10, clientY: 10 });
+  assert.equal(sdk.getState().queuedEvents, 4);
+  await sdk.flush();
+  const post = calls.find(call => call.url.endsWith("/analytics/events") && call.options.method === "POST");
+  const events = JSON.parse(post.options.body).events;
+  const semanticClick = events.find(event => event.event_name === "click");
+  assert.equal(semanticClick.target_id, "market_search");
+  assert.deepEqual(semanticClick.metadata, { source: "user_action" });
+  assert.equal("x_pct" in semanticClick, false);
+  sdk.destroy();
+});
