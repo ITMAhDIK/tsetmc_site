@@ -25,7 +25,8 @@ permissions:
 
 concurrency:
   group: sector-index-full-dataset-own-index
-  cancel-in-progress: true
+  # Avoid cancelling expensive 249-workbook runs on follow-up commits.
+  cancel-in-progress: false
 
 jobs:
   full-dataset-scale:
