@@ -471,9 +471,13 @@ def load_workbook_dataset(
             # mark it as source-gap-verified (never as an ordinary fresh price).
             common_dates = sorted(record["common_dates"])
             for gap_start, gap_end in record.get("verified_price_gaps", ()):
-                for day in group_calendar:
-                    if day < max(member_start, gap_start) or day > gap_end or day in record["common_dates"]:
-                        continue
+                gap_sessions = [
+                    day for day in group_calendar
+                    if day >= max(member_start, gap_start)
+                    and day <= gap_end
+                    and day not in record["common_dates"]
+                ]
+                for day in gap_sessions[:3]:
                     previous_index = bisect_left(common_dates, day) - 1
                     if previous_index < 0:
                         continue
@@ -482,6 +486,12 @@ def load_workbook_dataset(
                         instrument_id, day, record["prices"][previous_day], record["shares"][previous_day],
                         eligible=True, stale=True, carried_forward=True, source_gap_verified=True,
                     ))
+                if len(gap_sessions) > 3:
+                    warnings.append(
+                        f"{instrument_id}: verified no-price gap {gap_start}..{gap_end} spans "
+                        f"{len(gap_sessions)} group sessions; only the first 3 are carried and "
+                        "the calculation must fail closed on the fourth session"
+                    )
 
             actions.extend(
                 action for action in record["actions"]
