@@ -73,6 +73,7 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
             "group_code": str(row.get("cSecVal") or "").strip(),
             "group_name": str(row.get("lSecVal") or "").strip(),
             "symbol": str(row.get("symbol") or "").strip(),
+            "mapping_source": str(row.get("mapping_source") or "sector_reference").strip(),
         }
         for key, row in reference.items() if isinstance(row, dict)
     }
@@ -107,7 +108,7 @@ def audit_dataset(dataset_root: Path, sector_reference_path: Path) -> dict:
             ).strip()
             group_code = (sector["group_code"] if sector else "") or metadata_group
             group_name = (sector["group_name"] if sector else "") or metadata.get("lSecVal") or ""
-            group_source = "sector_reference" if sector and sector["group_code"] else (
+            group_source = (sector.get("mapping_source") if sector and sector["group_code"] else None) or (
                 "workbook_metadata" if metadata_group else None
             )
             if group_code:
