@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sector_index_service.adapters.workbook_dataset_adapter import load_workbook_dataset
 from sector_index_service.adapters.phase2_event_adapter import apply_phase2_events
 from sector_index_service.api import build_four_indices
+from sector_index_service.engine.index_calculator import IndexCalculationError
 from sector_index_service.models.constituent_history import IndexConstituent, IndexEvent
 from sector_index_service.repositories.constituent_repository import ConstituentRepository
 from sector_index_service.repositories.index_repository import IndexRepository
@@ -210,13 +211,13 @@ def main():
             "complete_session_pct": round(100.0 * complete_sessions / total_sessions, 4) if total_sessions else 0.0,
             "missing_observations_by_symbol": dict(sorted(missing_by_symbol.items())),
             "first_gaps": coverage_gaps[:20],
-            "policy": "No forward-filled or fabricated prices; an active constituent gap blocks the affected index history",
+            "policy": "Raw source rows are preserved. Missing active rows may carry the previous close for up to 3 consecutive group sessions and are marked stale; longer gaps and explicit stale/suspension source rows fail closed.",
         }
         if not inputs.constituents or not inputs.observations:
-            group_report["phase1_full_engine"] = "blocked_no_common_group_base_date"
+            group_report["phase1_full_engine"] = "blocked_no_usable_price_share_observations"
             group_report["phase2_persistence_and_adapter"] = "blocked_no_constituents"
             group_report["phase3_checkpointed_backfill"] = "blocked_no_observations"
-            report["integration_warnings"].append(f"group {group_code}: no usable common base session")
+            report["integration_warnings"].append(f"group {group_code}: no usable price/share observations")
             continue
 
         connection = sqlite3.connect(":memory:")
@@ -283,8 +284,8 @@ def main():
             group_report["phase2_synthetic_dividend_fixture"] = synthetic_dividend
             group_report["phase2_warnings"] = list(phase2_warnings)
 
-            # Phase 1 full-history engine. Missing daily price rows are source-coverage
-            # gaps, not permission to synthesize stale prices or drop active members.
+            # Phase 1 full-history engine. The engine applies the documented
+            # three-session stale carry policy and fails closed beyond that limit.
             phase1_series = None
             phase1_error = None
             try:
@@ -293,11 +294,9 @@ def main():
                 )
                 group_report["phase1_full_engine"] = "passed"
                 group_report["phase1_series_points"] = {k: len(v.points) for k, v in phase1_series.items()}
-            except Exception as exc:
-                if "missing active constituent observations" not in str(exc):
-                    raise
+            except IndexCalculationError as exc:
                 phase1_error = exc
-                group_report["phase1_full_engine"] = "blocked_incomplete_daily_price_coverage"
+                group_report["phase1_full_engine"] = "blocked_source_data_quality_gate"
                 group_report["phase1_data_gap"] = str(exc)
 
             # Phase 3 is always run, even when Phase 1 detects a data gap. It must
@@ -323,15 +322,23 @@ def main():
                 if not phase1_error or type(exc) is not type(phase1_error) or str(exc) != str(phase1_error):
                     raise
                 phase3_error = exc
-                match = re.search(r"on (\d{4}-\d{2}-\d{2}):", str(exc))
+                match = re.search(
+                    r"(?:for ([0-9]{10,25}) )?on (\d{4}-\d{2}-\d{2}):",
+                    str(exc),
+                )
                 if not match:
                     raise RuntimeError(f"group {group_code}: Phase 3 error has no parseable date") from exc
-                error_date = match.group(1)
-                if not coverage_gaps or coverage_gaps[0]["date"] != error_date:
+                error_symbol, error_date = match.group(1), match.group(2)
+                matching_gap = next(
+                    (gap for gap in coverage_gaps
+                     if gap["date"] == error_date
+                     and (not error_symbol or error_symbol in gap["missing_instrument_ids"])),
+                    None,
+                )
+                if matching_gap is None:
                     raise RuntimeError(
-                        f"group {group_code}: engine failure date {error_date} does not match "
-                        f"the first audited price-coverage gap "
-                        f"{coverage_gaps[0]['date'] if coverage_gaps else None}"
+                        f"group {group_code}: engine failure {error_symbol} on {error_date} "
+                        "does not match an audited source-coverage gap"
                     ) from exc
                 error_rows = checkpoint_repo.errors(group_code)
                 if not any(
@@ -367,6 +374,7 @@ def main():
                 group_report["phase3_checkpointed_backfill"] = "blocked_fail_closed_on_same_data_gap"
                 group_report["phase3_error_logged"] = True
                 group_report["phase3_error_date"] = error_date
+                group_report["phase3_error_symbol"] = error_symbol
                 group_report["phase3_checkpoint_dates_before_gap"] = {
                     code: item["checkpoint_date"] if item else None
                     for code, item in checkpoints_before.items()
