@@ -253,5 +253,105 @@ class CheckpointedBackfillTests(unittest.TestCase):
         finally:
             other_db.close()
 
+
+    def test_resume_survives_database_connection_restart(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "sector-index.sqlite"
+            initial = self.observations([
+                ("2026-01-01", 100, 100),
+                ("2026-01-02", 110, 90),
+            ])
+            db1 = sqlite3.connect(database_path)
+            try:
+                index1 = IndexRepository(db1)
+                index1.initialize()
+                constituents1 = ConstituentRepository(db1)
+                constituents1.initialize()
+                checkpoints1 = BackfillCheckpointRepository(db1)
+                checkpoints1.initialize()
+                first = run_historical_backfill(
+                    ["10"], lambda group: initial, lambda group: self.members,
+                    lambda group: (), index1,
+                    constituent_repository=constituents1,
+                    checkpoint_repository=checkpoints1,
+                    historical_membership_ready=True, total_return_ready=True,
+                )["10"]
+                prefix = {code: tuple(series.points) for code, series in first.items()}
+            finally:
+                db1.close()
+
+            extended = self.observations([
+                ("2026-01-01", 100, 100),
+                ("2026-01-02", 110, 90),
+                ("2026-01-05", 115, 95),
+            ])
+            db2 = sqlite3.connect(database_path)
+            try:
+                index2 = IndexRepository(db2)
+                index2.initialize()
+                constituents2 = ConstituentRepository(db2)
+                constituents2.initialize()
+                checkpoints2 = BackfillCheckpointRepository(db2)
+                checkpoints2.initialize()
+                resumed = run_historical_backfill(
+                    ["10"], lambda group: extended, lambda group: self.members,
+                    lambda group: (), index2,
+                    constituent_repository=constituents2,
+                    checkpoint_repository=checkpoints2,
+                    historical_membership_ready=True, total_return_ready=True,
+                )["10"]
+                for code in resumed:
+                    self.assertEqual(tuple(resumed[code].points[:2]), prefix[code])
+                    self.assertEqual(len(resumed[code].points), 3)
+                    self.assertEqual(
+                        db2.execute(
+                            "SELECT COUNT(*) FROM sector_index_backfill_checkpoints "
+                            "WHERE group_code='10' AND series_code=?",
+                            (code,),
+                        ).fetchone()[0],
+                        3,
+                    )
+            finally:
+                db2.close()
+
+    def test_failed_appended_day_preserves_published_prefix_and_checkpoint(self):
+        initial = self.observations([
+            ("2026-01-01", 100, 100),
+            ("2026-01-02", 110, 90),
+        ])
+        before = self.run_job(initial)
+        prefix = {code: tuple(series.points) for code, series in before.items()}
+        extended = self.observations([
+            ("2026-01-01", 100, 100),
+            ("2026-01-02", 110, 90),
+            ("2026-01-05", 115, 95),
+        ])
+        original = self.constituent_repo._write_series_weights
+
+        def fail_on_new_day(series, *, replace=False):
+            if series.points and series.points[0].date == "2026-01-05":
+                raise RuntimeError("simulated failure while publishing appended session")
+            return original(series, replace=replace)
+
+        self.constituent_repo._write_series_weights = fail_on_new_day
+        with self.assertRaisesRegex(RuntimeError, "appended session"):
+            self.run_job(extended)
+        self.constituent_repo._write_series_weights = original
+
+        for code in prefix:
+            stored = self.index_repo.load_series(code, group_code="10")
+            self.assertEqual(tuple(stored.points), prefix[code])
+            self.assertEqual(self.point_count(code), 2)
+            self.assertEqual(self.checkpoint_count(code), 2)
+
+        completed = self.run_job(extended)
+        for code in completed:
+            self.assertEqual(len(completed[code].points), 3)
+            self.assertEqual(self.point_count(code), 3)
+            self.assertEqual(self.checkpoint_count(code), 3)
+
 if __name__ == "__main__":
     unittest.main()
