@@ -10,7 +10,7 @@ from sector_index_service.adapters.workbook_dataset_adapter import (
 )
 
 
-def make_workbook(path, ins_code, rows, *, action_status="source_feed"):
+def make_workbook(path, ins_code, rows, *, action_status="source_feed", share_rows=None, data_gaps=None):
     workbook = Workbook()
     metadata = workbook.active
     metadata.title = "metadata"
@@ -26,11 +26,11 @@ def make_workbook(path, ins_code, rows, *, action_status="source_feed"):
 
     company = workbook.create_sheet("company_history")
     company.append(["symbol", "date_gregorian", "total_company_shares"])
-    for day, shares in [
+    for day, shares in (share_rows or [
         ("2026-01-01", 1000),
         ("2026-01-02", 1000),
         ("2026-01-05", 1000),
-    ]:
+    ]):
         company.append(["SYM", day, shares])
 
     actions = workbook.create_sheet("corporate_actions")
@@ -39,6 +39,14 @@ def make_workbook(path, ins_code, rows, *, action_status="source_feed"):
         "verification_status", "share_ratio_new_over_old", "source_url",
     ])
     actions.append(["SYM", "capital_increase", "2026-01-05", action_status, 1.5, "CODAL-REF"])
+    if data_gaps is not None:
+        gaps = workbook.create_sheet("data_gaps")
+        gaps.append([
+            "symbol", "date_from", "date_to", "field", "id_scheme",
+            "shareholder_id", "reason", "attempted_resolution", "data_available", "endpoint",
+        ])
+        for row in data_gaps:
+            gaps.append(row)
     workbook.save(path)
 
 
@@ -165,6 +173,33 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         )
         self.assertEqual(len(group.observations), 4)
         self.assertTrue(any("staggered" in warning for warning in group.warnings))
+
+    def test_explicit_no_price_gap_uses_previous_close_and_is_marked_verified_stale(self):
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2009-10-08", 100), ("2009-10-12", 110)],
+            share_rows=[("2009-10-08", 1000), ("2009-10-12", 1000)],
+            data_gaps=[(
+                "A", "1388/07/17", "1388/07/17", "price/market_value", None, None,
+                "no_price_record_for_date",
+                "no price record; prev_close_price is provided separately",
+                False, "closing_price_daily_list",
+            )],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2009-10-08", 200), ("2009-10-09", 205), ("2009-10-12", 210)],
+            share_rows=[("2009-10-08", 1000), ("2009-10-09", 1000), ("2009-10-12", 1000)],
+        )
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        carried = next(
+            row for row in group.observations
+            if row.instrument_id == self.ids[0] and row.date == "2009-10-09"
+        )
+        self.assertEqual(carried.close, 100.0)
+        self.assertTrue(carried.stale)
+        self.assertTrue(carried.carried_forward)
+        self.assertTrue(carried.source_gap_verified)
 
     def test_instrument_without_valid_price_share_overlap_is_explicitly_excluded(self):
         make_workbook(
