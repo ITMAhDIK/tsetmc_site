@@ -7,6 +7,11 @@ on:
       - 'tools/sector_index_phase123_47_integration.py'
       - 'tools/sector_index_data_gap_diagnostic.py'
       - 'tests/fixtures/sector_index_phase123_47_manifest.json'
+      - 'tests/test_sector_index_engine.py'
+      - 'tests/test_sector_index_phase3_checkpoint.py'
+      - 'tests/test_sector_index_workbook_dataset_adapter.py'
+      - 'tests/test_sector_index_integration.py'
+      - 'tests/test_sector_index_phase2.py'
       - '.github/workflows/sector-index-phase123-47.yml'
   workflow_dispatch:
 jobs:
@@ -57,7 +62,7 @@ jobs:
         run: |
           python tools/sector_index_data_gap_diagnostic.py \
             --dataset-root designated-dataset \
-            --instrument-ids 70219663893822560 50185721305191887 63600824877528094 33691604510941113 \
+            --instrument-ids 70219663893822560 50185721305191887 63600824877528094 33691604510941113 7938050719939504 \
             --output output/sector_index_gap_diagnostic.json
       - name: Run all three phases on the 47 real workbooks
         run: |
