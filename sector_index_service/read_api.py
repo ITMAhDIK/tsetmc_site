@@ -24,7 +24,14 @@ class SectorIndexReadService:
         self.storage.sync_existing_engine_tables()
 
     @staticmethod
+    def _first(value):
+        if isinstance(value, (list, tuple)):
+            return value[0] if value else None
+        return value
+
+    @staticmethod
     def _date(value: str | None, name: str) -> str | None:
+        value = SectorIndexReadService._first(value)
         if value in (None, ""):
             return None
         try:
@@ -34,6 +41,7 @@ class SectorIndexReadService:
 
     @staticmethod
     def _limit(value: object, default: int = 500, maximum: int = 5000) -> int:
+        value = SectorIndexReadService._first(value)
         try:
             limit = int(value) if value is not None else default
         except (TypeError, ValueError):
@@ -47,9 +55,9 @@ class SectorIndexReadService:
         return dict(row)
 
     def list_indices(self, params: Mapping[str, object]) -> dict[str, object]:
-        sector_code = params.get("sector_code")
-        index_type = params.get("index_type")
-        status = params.get("status", "active")
+        sector_code = self._first(params.get("sector_code"))
+        index_type = self._first(params.get("index_type"))
+        status = self._first(params.get("status", "active"))
         clauses, values = [], []
         for column, value in (("sector_code", sector_code), ("index_type", index_type), ("status", status)):
             if value not in (None, ""):
@@ -84,7 +92,7 @@ class SectorIndexReadService:
         return {"sector_code": sector_code, "indices": result}
 
     def history(self, sector_code: str, params: Mapping[str, object]) -> dict[str, object]:
-        index_type = str(params.get("index_type") or "sector_cap_price")
+        index_type = str(self._first(params.get("index_type")) or "sector_cap_price")
         if index_type not in SERIES_TYPES:
             raise ValueError("unsupported index_type")
         start, end = self._date(params.get("from"), "from"), self._date(params.get("to"), "to")
@@ -110,7 +118,7 @@ class SectorIndexReadService:
 
     def constituents(self, sector_code: str, params: Mapping[str, object]) -> dict[str, object]:
         day = self._date(params.get("date"), "date")
-        index_type = str(params.get("index_type") or "sector_cap_price")
+        index_type = str(self._first(params.get("index_type")) or "sector_cap_price")
         if index_type not in SERIES_TYPES:
             raise ValueError("unsupported index_type")
         index_id = f"sector:{sector_code}:{index_type}"
@@ -149,7 +157,7 @@ class SectorIndexReadService:
                 "items": [self._dict(row) for row in rows], "count": len(rows)}
 
     def compare(self, params: Mapping[str, object]) -> dict[str, object]:
-        raw_codes = params.get("sector_codes") or params.get("sectors") or ""
+        raw_codes = self._first(params.get("sector_codes")) or self._first(params.get("sectors")) or ""
         codes = sorted({part.strip() for part in str(raw_codes).split(",") if part.strip()})
         if not 2 <= len(codes) <= 20:
             raise ValueError("sector_codes must contain between 2 and 20 distinct comma-separated codes")
