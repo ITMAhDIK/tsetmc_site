@@ -268,7 +268,10 @@ def load_workbook_dataset(
         ins_code = str(row.get("ins_code") or key).strip()
         group_code = str(row.get("cSecVal") or "").strip()
         if ins_code and group_code:
-            sector_by_id[ins_code] = group_code
+            sector_by_id[ins_code] = {
+                "group_code": group_code,
+                "source": str(row.get("mapping_source") or "sector_reference"),
+            }
 
     per_group: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for path in sorted(root.glob("*.xlsx")):
@@ -282,17 +285,20 @@ def load_workbook_dataset(
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
             metadata = _metadata(workbook)
-            reference_group = sector_by_id.get(instrument_id)
+            reference_row = sector_by_id.get(instrument_id)
+            reference_group = reference_row.get("group_code") if reference_row else None
             metadata_group = str(
                 metadata.get("cSecVal") or metadata.get("group_code") or metadata.get("sector_code") or ""
             ).strip()
             group_code = reference_group or metadata_group
             if not group_code or (group_codes is not None and group_code not in group_codes):
                 continue
-            membership_source = "sector_reference" if reference_group else "workbook_metadata"
+            membership_source = (
+                reference_row.get("source", "sector_reference") if reference_group else "workbook_metadata"
+            )
             if not reference_group:
                 warnings.append(
-                    f"{instrument_id}: group code sourced from explicit workbook metadata field, not the sector reference"
+                    f"{instrument_id}: group code sourced from explicit workbook metadata field, not the enriched sector reference"
                 )
             if "holdings_history" not in workbook.sheetnames or "company_history" not in workbook.sheetnames:
                 raise WorkbookDatasetError(f"{instrument_id}: required history worksheet is missing")
@@ -382,7 +388,7 @@ def load_workbook_dataset(
             warnings=tuple(warnings),
             membership_basis=(
                 "current_sector_metadata_or_reference_snapshot_with_staggered_history_starts"
-                if any(record.get("membership_source") == "workbook_metadata" for record in usable.values())
+                if any(record.get("membership_source") in ("workbook_metadata", "tsetmc_current_instrument_metadata") for record in usable.values())
                 else "current_sector_reference_snapshot_with_staggered_history_starts"
             ),
             historical_membership_ready=False,
