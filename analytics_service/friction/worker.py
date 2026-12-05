@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import threading
 import time
 
 import psycopg
@@ -19,6 +20,60 @@ from analytics_service.friction.taxonomy import (
 
 LOG = logging.getLogger("tloomberg.analytics.friction")
 LEASE_SECONDS = 180  # Exceeds the detector hard limit plus PostgreSQL overhead.
+LEASE_HEARTBEAT_SECONDS = max(5, LEASE_SECONDS // 3)
+
+
+class _LeaseHeartbeat:
+    """Renew a claimed job lease while database reads or detection are in progress.
+
+    A separate PostgreSQL connection is required because the worker connection may
+    be occupied by a long-running query. Renewal never resurrects an already-expired
+    lease or changes ownership.
+    """
+
+    def __init__(self, conn, job, worker_id: str, *, interval_seconds=None):
+        self.dsn = conn.info.dsn
+        self.job_id = job["id"]
+        self.worker_id = worker_id
+        self.interval_seconds = (
+            LEASE_HEARTBEAT_SECONDS if interval_seconds is None else interval_seconds
+        )
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run, name=f"friction-lease-{worker_id}", daemon=True
+        )
+
+    def start(self):
+        self._thread.start()
+
+    def _run(self):
+        try:
+            with psycopg.connect(self.dsn, autocommit=True) as heartbeat_conn:
+                while not self._stop.wait(self.interval_seconds):
+                    renewed = heartbeat_conn.execute(
+                        f"""UPDATE analytics_friction_jobs
+                            SET lease_expires_at=now()+interval '{LEASE_SECONDS} seconds',
+                                updated_at=now()
+                            WHERE id=%s AND status='running' AND lease_owner=%s
+                              AND lease_expires_at>now()""",
+                        (self.job_id, self.worker_id),
+                    ).rowcount
+                    if renewed != 1:
+                        LOG.warning(
+                            "friction_detection_lease_lost job_id=%s worker_id=%s",
+                            self.job_id, self.worker_id,
+                        )
+                        return
+        except Exception:
+            if not self._stop.is_set():
+                LOG.exception(
+                    "friction_detection_lease_heartbeat_failed job_id=%s",
+                    self.job_id,
+                )
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=max(2, self.interval_seconds + 1))
 
 
 def claim_job(conn, worker_id: str):
@@ -244,6 +299,8 @@ def run_once(conn, worker_id="analytics-friction-worker", *, max_entries=None):
         return False
     job["lease_owner"] = worker_id
     started_at = time.perf_counter()
+    heartbeat = _LeaseHeartbeat(conn, job, worker_id)
+    heartbeat.start()
     try:
         with conn.transaction():
             session, rows, loops = _load_session(conn, job, limit)
@@ -299,6 +356,8 @@ def run_once(conn, worker_id="analytics-friction-worker", *, max_entries=None):
                 (job["id"],worker_id),
             )
         raise
+    finally:
+        heartbeat.stop()
 
 
 def _validate_connection(dsn):
