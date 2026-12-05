@@ -26,10 +26,11 @@ Supported index types are the four Phase 1 series. Supported volatility/relative
 ## Benchmark provenance and data gate
 
 - `MarketBenchmarkRepository` creates the benchmark storage schema as part of writer-side `IndexRepository.initialize()`.
-- Official benchmark history must be loaded through `replace_official_total_return_history()`, with source set to `tsetmc_official`, an HTTPS TSETMC-domain source URL, a methodology identifier, unique ISO dates, and finite positive close values.
+- Official benchmark history must be loaded through `replace_official_total_return_history()`, with source set to `tsetmc_official`, HTTPS TSETMC-domain source URLs for the file and every observation, a methodology identifier, unique ISO dates, and finite positive close values.
 - The importer validates source metadata, duplicate dates, values, and minimum history length before replacing existing rows transactionally.
-- The repository does **not** invent or download official market-index observations. No official benchmark history was present in the inspected `own_index` read model when Phase 7 was implemented. Therefore Relative Strength and market-relative Sector Rotation correctly return `status=unavailable` until a verified official benchmark history is imported.
-- The source URL/domain check is a provenance guard, not a cryptographic proof that a supplied file is authentic. The operator must verify the downloaded reference file and methodology before import.
+- Imported benchmark data remains `pending_methodology_alignment` by default. Relative Strength and market-relative Sector Rotation remain unavailable until an explicit `certify_methodology_alignment()` action records an official TSETMC methodology reference and activates the benchmark. This preserves the still-open Phase 4 methodology-alignment gate; Phase 7 does not waive it.
+- The repository does **not** invent or download official market-index observations. No official benchmark history was present in the inspected `own_index` read model when Phase 7 was implemented. Therefore Relative Strength and market-relative Sector Rotation correctly return `status=unavailable` until verified data is imported and the methodology gate is explicitly certified.
+- The source URL/domain check is a provenance guard, not a cryptographic proof that a supplied file is authentic. The operator must verify the downloaded reference file and methodology before import and before certification.
 - No cross-sectional median or sample series is used as a fallback for Relative Strength.
 
 ## Storage/API behavior
