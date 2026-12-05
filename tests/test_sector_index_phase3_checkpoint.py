@@ -38,7 +38,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
             ))
         return tuple(rows)
 
-    def run_job(self, rows, *, rebuild_from_date=None, algorithm_version="sector-index-phase3-v1"):
+    def run_job(self, rows, *, rebuild_from_date=None, algorithm_version="sector-index-phase3-v2"):
         return run_historical_backfill(
             ["10"],
             lambda group: rows,
