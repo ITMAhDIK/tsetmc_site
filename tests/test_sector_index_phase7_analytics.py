@@ -116,7 +116,7 @@ def test_benchmark_import_rejects_unverified_source_duplicate_dates_and_invalid_
     with pytest.raises(ValueError,match="positive"):
         importer.replace_official_total_return_history(
             [{"date":"2026-01-01","close_value":100},{"date":"2026-01-02","close_value":0}],
-            source="tsetmc_official",source_reference="x",methodology_id="m")
+            source="tsetmc_official",source_reference="https://www.tsetmc.com/market-index-history",methodology_id="m")
 
 
 def test_analytics_rejects_invalid_window(analytics_db):
