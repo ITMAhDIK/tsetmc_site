@@ -72,8 +72,10 @@ class MarketBenchmarkRepository:
                 raise ValueError(f"duplicate official benchmark date: {day}")
             seen.add(day)
             row_source = str(row.get("source_reference") or source_reference).strip()
-            if not row_source:
-                raise ValueError(f"source reference is required for {day}")
+            row_parsed = urlparse(row_source)
+            row_host = (row_parsed.hostname or "").lower()
+            if row_parsed.scheme != "https" or not (row_host == "tsetmc.com" or row_host.endswith(".tsetmc.com")):
+                raise ValueError(f"official benchmark row source must be an HTTPS TSETMC URL on {day}")
             prepared.append((day, value, row_source))
         prepared.sort()
         if len(prepared) < 2:
