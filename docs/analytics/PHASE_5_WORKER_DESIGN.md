@@ -23,6 +23,7 @@ Run with `python -m analytics_service.friction.worker`. The process uses the ded
 - Retry limit: 8; backoff capped at 300 seconds.
 - Duplicate delivery is idempotent by deterministic finding keys and transactional replacement.
 - Expired leases are reclaimable by another worker.
+- When Phase 4 claims a rebuild, it first deletes Phase 5 findings that may contain old loop context and clears the Phase 5 loop generation. The independent Phase 5 job remains pending and can run without loop context if Phase 4 fails.
 - A Phase 4 completion requeues Phase 5 at the same timeline generation so late loop context is incorporated.
 - Consent withdrawal and retention invalidation prevent stale findings from remaining visible.
 

@@ -21,7 +21,7 @@ LOG = logging.getLogger("tloomberg.analytics.loops")
 
 def claim_job(conn, worker_id: str):
     with conn.transaction():
-        return conn.execute(
+        job = conn.execute(
             """WITH candidate AS (
                  SELECT id FROM analytics_loop_detection_jobs
                  WHERE (status='pending' AND available_at<=now())
@@ -35,6 +35,21 @@ def claim_job(conn, worker_id: str):
                RETURNING j.id,j.analytics_session_id,j.source_generation,j.attempts""",
             (worker_id,),
         ).fetchone()
+        if job:
+            # Phase 5 may have attached old Phase 4 context to a finding.
+            # Invalidate that derived projection before Phase 4 recomputes.
+            conn.execute(
+                "DELETE FROM analytics_friction_findings WHERE analytics_session_id=%s",
+                (job["analytics_session_id"],),
+            )
+            conn.execute(
+                """UPDATE analytics_friction_jobs
+                   SET source_loop_generation=NULL,status='pending',available_at=now(),
+                       lease_owner=NULL,lease_expires_at=NULL,last_error_code=NULL,updated_at=now()
+                   WHERE analytics_session_id=%s""",
+                (job["analytics_session_id"],),
+            )
+        return job
 
 
 def _load_eligible_session(conn, session_id, max_entries):

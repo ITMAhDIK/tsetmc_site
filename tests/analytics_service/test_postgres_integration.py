@@ -857,6 +857,37 @@ def test_phase5_detects_click_burst_and_associates_only_valid_phase4_context(cli
     )
     assert denied.status_code == 404
 
+    # A Phase 4 rebuild invalidates old Phase 5 loop context and requeues the
+    # independent friction projection at the same Phase 3 generation.
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """UPDATE analytics_loop_detection_jobs SET status='pending',available_at=now()
+               WHERE analytics_session_id=%s""", (session_id,)
+        )
+        conn.commit()
+        assert detect_loops(conn, "phase4-rebuild-worker") is True
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_friction_findings WHERE analytics_session_id=%s",
+            (session_id,),
+        ).fetchone()["n"] == 0
+        queued = conn.execute(
+            """SELECT status,source_loop_generation FROM analytics_friction_jobs
+               WHERE analytics_session_id=%s""", (session_id,)
+        ).fetchone()
+        assert queued["status"] == "pending"
+        assert queued["source_loop_generation"] == 9
+        assert detect_friction(conn, "phase5-rebuild-worker") is True
+        rebuilt = conn.execute(
+            """SELECT f.classification,f.source_loop_generation,
+                      (SELECT count(*) FROM analytics_friction_evidence e
+                       WHERE e.friction_id=f.friction_id AND e.evidence_type='loop') AS loop_evidence
+               FROM analytics_friction_findings f WHERE f.analytics_session_id=%s""",
+            (session_id,),
+        ).fetchone()
+        assert rebuilt["classification"] == "candidate"
+        assert rebuilt["source_loop_generation"] == 9
+        assert rebuilt["loop_evidence"] == 1
+
     from analytics_service.service import purge_expired_events
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         conn.execute(

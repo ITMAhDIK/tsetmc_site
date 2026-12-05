@@ -154,6 +154,24 @@ def _persist(conn, job, session, findings):
             or int(locked_job["source_timeline_generation"]) != int(job["source_timeline_generation"])
             or locked_job["source_loop_generation"] != job["source_loop_generation"]
         ):
+            current_generation = int(checkpoint["processed_generation"])
+            phase4 = conn.execute(
+                """SELECT source_generation,status FROM analytics_loop_detection_jobs
+                   WHERE analytics_session_id=%s""",
+                (session_id,),
+            ).fetchone()
+            current_loop_generation = (
+                current_generation if phase4 and phase4["status"] == "completed"
+                and int(phase4["source_generation"]) == current_generation else None
+            )
+            conn.execute(
+                """UPDATE analytics_friction_jobs
+                   SET source_timeline_generation=%s,source_loop_generation=%s,
+                       status='pending',available_at=now(),lease_owner=NULL,
+                       lease_expires_at=NULL,last_error_code='stale_generation',
+                       updated_at=now() WHERE id=%s AND lease_owner=%s""",
+                (current_generation,current_loop_generation,job["id"],job["lease_owner"]),
+            )
             return "stale_generation"
 
         # Atomic replacement: readers see the previous complete set or this one.
@@ -293,7 +311,6 @@ def main():
     if not dsn or not expected:
         raise RuntimeError("Analytics database URL and expected database name are required")
     _validate_connection(dsn)
-    params=conninfo_to_dict(dsn)
     if expected in {
         os.getenv("SAAS_EXPECTED_DATABASE_NAME","").strip(),
         os.getenv("IDENTITY_EXPECTED_DATABASE_NAME","").strip(),

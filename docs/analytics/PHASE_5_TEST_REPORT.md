@@ -14,6 +14,7 @@
 - Unregistered targets and automatic visibility events.
 - Deterministic finding identity.
 - Phase 4 context association without classification upgrade.
+- Phase 4 rebuild invalidates old Phase 5 findings and triggers a new context-aware projection.
 - Input/evidence/configuration bounds.
 
 ### Browser SDK
