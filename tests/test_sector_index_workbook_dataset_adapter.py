@@ -207,7 +207,7 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
             [("2026-01-01", 100), ("2026-01-06", 110)],
             share_rows=[("2026-01-01", 1000), ("2026-01-06", 1000)],
             data_gaps=[(
-                "A", "2026-01-02", "2026-01-05", "price/market_value", None, None,
+                "A", "1404/10/12", "1404/10/15", "price/market_value", None, None,
                 "no_price_record_for_date",
                 "no price record; prev_close_price is provided separately",
                 False, "closing_price_daily_list",
