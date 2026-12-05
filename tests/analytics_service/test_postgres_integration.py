@@ -598,3 +598,45 @@ def test_funnel_uses_client_sequence_for_equal_trusted_timestamps(client, db):
     assert result["suppressed"] is False
     assert result["steps"][0]["users"] == 6
     assert result["steps"][1]["users"] == 6
+
+
+def test_v1_api_returns_event_level_idempotency_acknowledgements(client, db):
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    user_id = principal["id"]
+    session_id = principal["session_id"]
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """INSERT INTO analytics_consents
+               (user_id,essential,product_analytics,consent_version)
+               VALUES (%s,TRUE,TRUE,'v1')""", (user_id,)
+        )
+        conn.commit()
+    event = {
+        "client_event_id": str(uuid4()),
+        "event_schema_version": 1,
+        "client_instance_id": str(uuid4()),
+        "client_sequence": 1,
+        "client_occurred_at": __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ).isoformat(),
+        "event_name": "page_view",
+        "page_path": "/phase-1-api",
+    }
+    headers = {"Authorization": f"Bearer {token}"}
+    first = client.post("/analytics/events", json={"events": [event]}, headers=headers)
+    assert first.status_code == 200, first.text
+    first_result = first.json()
+    assert first_result["event_results"][0]["status"] == "accepted"
+    assert first_result["inserted"] == 1
+
+    duplicate = client.post("/analytics/events", json={"events": [event]}, headers=headers)
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["event_results"][0]["status"] == "duplicate"
+    assert duplicate.json()["duplicates"] == 1
+
+    changed = {**event, "page_path": "/changed"}
+    conflict = client.post("/analytics/events", json={"events": [changed]}, headers=headers)
+    assert conflict.status_code == 200, conflict.text
+    assert conflict.json()["event_results"][0]["status"] == "conflict"
+    assert conflict.json()["event_results"][0]["reason"] == "idempotency_conflict"

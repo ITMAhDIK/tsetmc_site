@@ -10,13 +10,20 @@ import logging
 import os
 import platform
 import re
+import sys
 import time
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from uuid import uuid4
 
 import psycopg
 from psycopg.rows import dict_row
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
 from analytics_service.ingestion import record_event_batch
 
 DB_TRANSACTION_SAMPLES: list[float] = []
