@@ -7,6 +7,8 @@ on:
       - 'tools/sector_index_phase123_47_integration.py'
       - 'tools/sector_index_data_gap_diagnostic.py'
       - 'tools/sector_index_observation_gap_diagnostic.py'
+      - 'tools/resolve_sector_reference_from_tsetmc.py'
+      - 'tests/test_sector_index_tsetmc_sector_resolver.py'
       - 'tests/fixtures/sector_index_phase123_47_manifest.json'
       - 'tests/test_sector_index_engine.py'
       - 'tests/test_sector_index_phase3_checkpoint.py'
@@ -56,6 +58,14 @@ jobs:
           python-version: '3.12'
       - name: Install workbook reader
         run: python -m pip install openpyxl
+      - name: Resolve missing subset sector codes from exact TSETMC instrument metadata
+        run: |
+          python tools/resolve_sector_reference_from_tsetmc.py \
+            --dataset-root designated-dataset \
+            --sector-reference data/instrument_sectors.json \
+            --output output/sector_reference_enriched.json \
+            --audit output/tsetmc_sector_resolution_audit.json \
+            --request-delay 0.1
       - name: Phase 1 engine regression
         run: python -m unittest discover -s tests -p 'test_sector_index_engine.py' -v
       - name: Phase 0 to Phase 2 integration regression
@@ -90,7 +100,7 @@ jobs:
         run: |
           python tools/sector_index_phase123_47_integration.py \
             --dataset-root designated-dataset \
-            --sector-reference data/instrument_sectors.json \
+            --sector-reference output/sector_reference_enriched.json \
             --manifest tests/fixtures/sector_index_phase123_47_manifest.json \
             --output output/sector_index_phase123_47_report.json
       - name: Upload 48-workbook integration report
@@ -103,4 +113,6 @@ jobs:
             output/sector_index_gap_diagnostic.json
             output/sector_index_observation_gap_diagnostic.json
             output/sector_index_gap_targets.json
+            output/sector_reference_enriched.json
+            output/tsetmc_sector_resolution_audit.json
           if-no-files-found: warn
