@@ -19,6 +19,68 @@ def definitions():
     return {"items": items, "count": len(items)}
 
 
+@router.get("/me")
+def my_user_features(user=Depends(current_user), conn=Depends(get_conn)):
+    user_id=user["id"]
+    consent=conn.execute(
+        "SELECT product_analytics FROM analytics_consents WHERE user_id=%s",(user_id,)
+    ).fetchone()
+    if not consent or not consent["product_analytics"]:
+        raise HTTPException(status_code=404,detail="user_feature_materialization_unavailable")
+    materialization=conn.execute(
+        """SELECT id,computation_version,materialization_version,observation_window_start,
+                  observation_window_end,knowledge_cutoff,source_generations,source_schema_versions,
+                  data_quality,freshness_status,computed_at,published_at
+           FROM analytics_feature_materializations
+           WHERE owner_user_id=%s AND entity_scope='user' AND entity_id=%s
+             AND publication_status='published'
+           ORDER BY materialization_version DESC LIMIT 1""",(user_id,str(user_id)),
+    ).fetchone()
+    if not materialization:
+        raise HTTPException(status_code=404,detail="user_feature_materialization_unavailable")
+    job=conn.execute(
+        "SELECT requested_generation,completed_generation FROM analytics_user_feature_jobs WHERE user_id=%s",
+        (user_id,),
+    ).fetchone()
+    stale=materialization["freshness_status"]!="fresh" or (
+        job is not None and int(job["requested_generation"])>int(job["completed_generation"])
+    )
+    rows=conn.execute(
+        """SELECT v.feature_key,v.definition_version,v.value,v.value_type,v.availability_status,
+                  v.reason_code,v.quality,v.source_generation_refs,d.algorithm_version,d.definition
+           FROM analytics_feature_values v JOIN analytics_feature_definitions d
+             ON d.feature_key=v.feature_key AND d.definition_version=v.definition_version
+           WHERE v.materialization_id=%s ORDER BY v.feature_key""",(materialization["id"],),
+    ).fetchall()
+    return {
+        "entity_scope":"user","entity_id":str(user_id),
+        "observation_window":{
+            "start":materialization["observation_window_start"].isoformat() if materialization["observation_window_start"] else None,
+            "end":materialization["observation_window_end"].isoformat() if materialization["observation_window_end"] else None,
+        },
+        "point_in_time":{"knowledge_cutoff":materialization["knowledge_cutoff"].isoformat()},
+        "materialization":{
+            "computation_version":materialization["computation_version"],
+            "materialization_version":materialization["materialization_version"],
+            "source_generations":materialization["source_generations"],
+            "source_schema_versions":materialization["source_schema_versions"],
+            "data_quality":materialization["data_quality"],
+            "computed_at":materialization["computed_at"].isoformat(),
+            "published_at":materialization["published_at"].isoformat(),
+            "freshness_status":"stale" if stale else materialization["freshness_status"],
+        },
+        "features":[{
+            "feature_key":row["feature_key"],"definition_version":row["definition_version"],
+            "algorithm_version":row["algorithm_version"],
+            "value":None if stale else row["value"],"value_type":"null" if stale else row["value_type"],
+            "availability_status":"stale" if stale else row["availability_status"],
+            "reason_code":"source_generation_changed" if stale else row["reason_code"],
+            "quality":row["quality"],"source_generations":row["source_generation_refs"],
+            "definition":row["definition"],
+        } for row in rows],
+    }
+
+
 @router.get("/me/sessions/{session_id}")
 def my_session_features(
     session_id: UUID,

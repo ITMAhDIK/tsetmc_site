@@ -15,6 +15,9 @@ from analytics_service.feature_store.calculator import (
     calculate_session_features, calculate_semantic_scope_features,
 )
 from analytics_service.feature_store.registry import FEATURE_DEFINITIONS, list_definitions
+from analytics_service.feature_store.user_rollups import (
+    upsert_session_contribution, claim_user_job, process_user_job,
+)
 
 LOG = logging.getLogger("tloomberg.analytics.features")
 COMPUTATION_VERSION = "behavioral-feature-store-v1"
@@ -28,8 +31,11 @@ class FeatureSourceStale(RuntimeError):
 
 
 class LeaseHeartbeat:
-    def __init__(self, dsn, job_id, owner):
-        self.dsn, self.job_id, self.owner = dsn, job_id, owner
+    def __init__(self, dsn, job_id, owner, table="analytics_feature_jobs"):
+        if table not in {"analytics_feature_jobs", "analytics_user_feature_jobs"}:
+            raise ValueError("invalid_heartbeat_table")
+        self.dsn, self.job_id, self.owner, self.table = dsn, job_id, owner, table
+        self.key_column = "id" if table == "analytics_feature_jobs" else "user_id"
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -41,9 +47,9 @@ class LeaseHeartbeat:
             with psycopg.connect(self.dsn, autocommit=True) as conn:
                 while not self.stop_event.wait(HEARTBEAT_SECONDS):
                     changed = conn.execute(
-                        """UPDATE analytics_feature_jobs
+                        f"""UPDATE {self.table}
                            SET lease_expires_at=now()+interval '180 seconds',updated_at=now()
-                           WHERE id=%s AND status='running' AND lease_owner=%s
+                           WHERE {self.key_column}=%s AND status='running' AND lease_owner=%s
                              AND lease_expires_at>now()""",
                         (self.job_id, self.owner),
                     ).rowcount
@@ -360,6 +366,11 @@ def _publish(conn, job, owner, session, materializations, generations):
                      value["value_type"],value["availability_status"],value["reason_code"],
                      Jsonb(value["quality"]),Jsonb(value["source_generations"])),
                 )
+        session_item=next(item for item in materializations if item["scope"]=="session")
+        upsert_session_contribution(
+            conn,session=session,job=job,session_values=session_item["values"],
+            source_generations=generations,
+        )
         conn.execute(
             """UPDATE analytics_feature_jobs SET status='completed',lease_owner=NULL,
                lease_expires_at=NULL,last_error_code=NULL,updated_at=now() WHERE id=%s""",
@@ -374,7 +385,28 @@ def run_once(dsn, owner=None):
         enqueue_pending_jobs(conn)
         job = claim_job(conn, owner)
         if not job:
-            return False
+            user_job=claim_user_job(conn,owner)
+            if not user_job:
+                return False
+            heartbeat=LeaseHeartbeat(dsn,user_job["user_id"],owner,table="analytics_user_feature_jobs")
+            heartbeat.start()
+            try:
+                process_user_job(conn,user_job,owner)
+                return True
+            except Exception:
+                LOG.exception("user_feature_rollup_failed user_id=%s",user_job["user_id"])
+                with conn.transaction():
+                    conn.execute(
+                        """UPDATE analytics_user_feature_jobs SET
+                           status=CASE WHEN attempts >= %s THEN 'failed' ELSE 'pending' END,
+                           available_at=now()+(LEAST(300,POWER(2,LEAST(attempts,8))) * interval '1 second'),
+                           lease_owner=NULL,lease_expires_at=NULL,last_error_code='user_rollup_failed',updated_at=now()
+                           WHERE user_id=%s AND status='running' AND lease_owner=%s""",
+                        (MAX_RETRIES,user_job["user_id"],owner),
+                    )
+                return True
+            finally:
+                heartbeat.close()
         heartbeat = LeaseHeartbeat(dsn, job["id"], owner)
         heartbeat.start()
         try:

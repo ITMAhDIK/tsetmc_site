@@ -47,7 +47,8 @@ def verify_analytics_database():
                  "analytics_friction_evidence", "analytics_feature_definitions",
                  "analytics_feature_jobs", "analytics_feature_materializations",
                  "analytics_feature_values", "analytics_feature_backfills",
-                 "analytics_feature_backfill_checkpoints")
+                 "analytics_feature_backfill_checkpoints", "analytics_user_feature_jobs",
+                 "analytics_user_feature_contributions")
         row = conn.execute(
             "SELECT " + ", ".join(
                 f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in names
@@ -64,7 +65,7 @@ def db(verify_analytics_database):
         conn.execute(
             "TRUNCATE TABLE analytics_audit_logs, analytics_ingestion_limits, analytics_events, "
             "analytics_consent_history, analytics_consents, analytics_reconstruction_jobs, "
-            "analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
+            "analytics_user_feature_jobs, analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
         )
         conn.commit()
     yield
@@ -72,7 +73,7 @@ def db(verify_analytics_database):
         conn.execute(
             "TRUNCATE TABLE analytics_audit_logs, analytics_ingestion_limits, analytics_events, "
             "analytics_consent_history, analytics_consents, analytics_reconstruction_jobs, "
-            "analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
+            "analytics_user_feature_jobs, analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
         )
         conn.commit()
 
@@ -1759,6 +1760,28 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         assert values["session_active_duration_seconds"]["value"] is None
         assert values["session_active_duration_seconds"]["availability_status"] == "unavailable"
 
+    # The next worker pass consumes the durable user-rollup job created by session publication.
+    assert materialize_features(_DSN, owner="phase0-6-user-rollup") is True
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        user_materialization=conn.execute(
+            """SELECT id,freshness_status FROM analytics_feature_materializations
+               WHERE owner_user_id=%s AND entity_scope='user' AND publication_status='published'
+               ORDER BY materialization_version DESC LIMIT 1""",(principal["id"],),
+        ).fetchone()
+        assert user_materialization is not None
+        assert user_materialization["freshness_status"]=="fresh"
+        user_values={
+            row["feature_key"]:row for row in conn.execute(
+                "SELECT feature_key,value,availability_status FROM analytics_feature_values WHERE materialization_id=%s",
+                (user_materialization["id"],),
+            ).fetchall()
+        }
+        assert user_values["user_observed_session_count"]["value"]==1
+        assert user_values["user_observed_event_count"]["value"]==len(events)
+        assert user_values["user_unique_page_count"]["value"]==1
+        assert user_values["user_unique_tab_count"]["value"]==2
+        assert user_values["user_repeated_click_candidate_count"]["value"]==3
+
     # The self-scoped read API exposes the published version and its provenance.
     response = client.get(
         f"/analytics/features/me/sessions/{session_id}",
@@ -1766,6 +1789,10 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
     )
     assert response.status_code == 200, response.text
     assert response.json()["materialization"]["freshness_status"] == "fresh"
+    user_features=client.get("/analytics/features/me",headers={"Authorization":f"Bearer {token}"})
+    assert user_features.status_code==200
+    assert user_features.json()["entity_scope"]=="user"
+    assert user_features.json()["materialization"]["freshness_status"]=="fresh"
     stranger, other = actor()
     _PRINCIPALS[stranger] = other
     denied = client.get(

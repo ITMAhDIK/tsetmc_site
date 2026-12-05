@@ -154,3 +154,14 @@ def test_unknown_availability_is_not_zero():
     }
     with pytest.raises(ValueError):
         availability("available", "some_reason")
+
+
+def test_registry_includes_lifetime_scoped_user_rollups():
+    user_definitions={key:item for key,item in FEATURE_DEFINITIONS.items() if item.entity_scope=="user"}
+    assert {
+        "user_observed_session_count","user_observed_event_count","user_unique_page_count",
+        "user_unique_tab_count","user_unique_panel_count","user_feature_view_count",
+        "user_feature_interaction_count","user_repeated_click_candidate_count",
+        "user_session_start_days_count",
+    } <= set(user_definitions)
+    assert all(item.time_window=="consented_observation_lifetime" for item in user_definitions.values())

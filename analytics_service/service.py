@@ -263,6 +263,7 @@ def update_consent(conn, *, user_id: UUID, product_analytics: bool, consent_vers
             if not product_analytics:
                 # Remove user-scope derived materializations as well as session cascades.
                 cur.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s",(user_id,))
+                cur.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s",(user_id,))
                 # Derived projections and queued jobs must be removed before raw-event erasure.
                 cur.execute("DELETE FROM analytics_sessions WHERE user_id=%s",(user_id,))
                 cur.execute("DELETE FROM analytics_reconstruction_jobs WHERE user_id=%s",(user_id,))
@@ -662,6 +663,9 @@ def purge_expired_events(
                     if projection:
                         # Feature snapshots depend on every retained timeline row. Invalidate
                         # them before the asynchronous Phase 3 rebuild is scheduled.
+                        from analytics_service.feature_store.user_rollups import enqueue_user_rollup
+                        cur.execute("DELETE FROM analytics_user_feature_contributions WHERE analytics_session_id=%s", (projection["id"],))
+                        enqueue_user_rollup(cur, affected_user)
                         cur.execute(
                             """UPDATE analytics_feature_materializations
                                SET publication_status='invalidated',freshness_status='invalidated',
@@ -713,6 +717,8 @@ def purge_expired_events(
                 else:
                     cur.execute("DELETE FROM analytics_sessions WHERE user_id=%s AND identity_session_id=%s",
                                 (affected_user,identity_session))
+                    from analytics_service.feature_store.user_rollups import enqueue_user_rollup
+                    enqueue_user_rollup(cur, affected_user)
                     cur.execute("DELETE FROM analytics_reconstruction_jobs WHERE user_id=%s AND identity_session_id=%s",
                                 (affected_user,identity_session))
                     cur.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s AND identity_session_id=%s",
