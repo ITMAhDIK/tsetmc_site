@@ -800,8 +800,8 @@ def test_loop_worker_materializes_idempotent_session_scoped_results(client, db):
                (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
                 session_policy_version,reconstruction_status,reconstruction_version,event_count)
                VALUES (%s,%s,%s,%s,%s,'open_unknown','identity-session-v1/no-inactivity-timeout',
-                       'trusted','journey-v1',6)""",
-            (analytics_session_id,user_id,identity_session_id,base,base+timedelta(seconds=50)),
+                       'trusted','journey-v1',7)""",
+            (analytics_session_id,user_id,identity_session_id,base,base+timedelta(seconds=60)),
         )
         for index, tab in enumerate(tabs, 1):
             occurred = base + timedelta(seconds=index * 10)
@@ -827,6 +827,17 @@ def test_loop_worker_materializes_idempotent_session_scoped_results(client, db):
                 (analytics_session_id,source_id,user_id,identity_session_id,instance_id,
                  tab,occurred,occurred,index,index,index),
             )
+        # Keep one recent non-navigation source event so retention must
+        # invalidate the old projection while the session itself still exists.
+        recent = datetime.now(timezone.utc)
+        conn.execute(
+            """INSERT INTO analytics_events
+               (user_id,session_id,event_name,page_path,occurred_at,received_at,
+                client_event_id,client_instance_id,client_sequence,client_occurred_at,
+                event_schema_version,timestamp_validation_status)
+               VALUES (%s,%s,'click','/stock',%s,%s,%s,%s,7,%s,1,'trusted')""",
+            (user_id,identity_session_id,recent,recent,uuid4(),instance_id,recent),
+        )
         conn.execute(
             """INSERT INTO analytics_reconstruction_checkpoints
                (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
@@ -882,3 +893,32 @@ def test_loop_worker_materializes_idempotent_session_scoped_results(client, db):
         headers={"Authorization": f"Bearer {other_token}"},
     )
     assert denied.status_code == 404
+
+    # Retention removes the old tab-change events but leaves the recent click.
+    # Old loop detections must be invalidated before the timeline rebuild runs.
+    from analytics_service.service import purge_expired_events
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """UPDATE analytics_events SET occurred_at=now()-interval '60 days'
+               WHERE user_id=%s AND event_name='tab_change'""",
+            (user_id,),
+        )
+        conn.commit()
+        assert purge_expired_events(conn, retention_days=30) == 6
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_loop_detections WHERE analytics_session_id=%s",
+            (analytics_session_id,),
+        ).fetchone()["n"] == 0
+        invalidated = conn.execute(
+            """SELECT status,last_error_code FROM analytics_loop_detection_jobs
+               WHERE analytics_session_id=%s""",
+            (analytics_session_id,),
+        ).fetchone()
+        assert invalidated["status"] == "failed"
+        assert invalidated["last_error_code"] == "source_timeline_invalidated"
+        reconstruction = conn.execute(
+            """SELECT status FROM analytics_reconstruction_jobs
+               WHERE user_id=%s AND identity_session_id=%s""",
+            (user_id,identity_session_id),
+        ).fetchone()
+        assert reconstruction["status"] == "pending"
