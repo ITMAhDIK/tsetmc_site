@@ -2985,7 +2985,7 @@
 
       useEffect(() => { refresh(); }, [refresh]);
 
-      const groups = useMemo(() => dataTools ? dataTools.buildGroups(items, names) : [], [items, names]);
+      const groups = useMemo(() => { const monthly = Object.fromEntries((rankings["20d"] || []).map(x => [x.sector_code, Number(x.return_pct) / 100])); return dataTools ? dataTools.buildGroups(items, names).map(g => ({...g, monthly_return: Number.isFinite(monthly[g.sector_code]) ? monthly[g.sector_code] : null})) : []; }, [items, names, rankings]);
       const groupByCode = useMemo(() => Object.fromEntries(groups.map(g => [g.sector_code, g])), [groups]);
       const positive = groups.filter(g => Number(g.daily_return) > 0).length;
       const negative = groups.filter(g => Number(g.daily_return) < 0).length;
@@ -3006,6 +3006,8 @@
           setHistories(Object.fromEntries(results));
         } finally { setHistoryBusy(false); }
       }, [groups, histories]);
+
+      useEffect(() => { if (groups.length) fetchHistories(); }, [groups.length]);
 
       const heatmap = useMemo(() => groups.map(g => {
         const rows = histories[g.sector_code] || [];
