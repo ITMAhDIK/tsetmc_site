@@ -5,8 +5,8 @@ Branch: `own_index`
 ## Scope delivered
 - Added the Persian `شاخص‌ها` navigation entry to the existing single-page application and registered the route with privacy-minimized page analytics.
 - Added an API-backed overview using `GET /api/v1/sector-indices` and `GET /api/v1/sector-indices/rankings`.
-- Added summary KPIs, a group table, trading-observation heatmap periods (1/5/20/60/120/240), per-group detail, capitalization/equal-weight price charts, and constituent list.
-- Added a four-quadrant rotation classification. Relative strength is explicitly a cross-sectional proxy: each group's 20-observation return relative to the median of groups with sufficient history. Momentum is the change between 20- and 40-observation relative returns.
+- Added summary KPIs, a group table, trading-observation heatmap periods (1/5/20/60/120/240), per-group detail, capitalization/equal-weight price charts, six return windows, and constituent list.
+- Added a four-quadrant rotation classification and an interactive SVG RRG-style scatter plot. Relative strength is explicitly a cross-sectional proxy: each group's 20-observation return relative to the median of groups with sufficient history. Momentum is the change between 20- and 40-observation relative returns.
 - Added empty/error/loading states. No sample values are rendered when the API has no published indices.
 - Added responsive dark/light-theme styling and pure data-transform tests.
 
@@ -27,7 +27,7 @@ Branch: `own_index`
 
 ## CI evidence (2026-12-05)
 
-- GitHub Actions run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47526517289
+- GitHub Actions run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47526614377
 - Branch: `own_index`
 - Node tests (dashboard transforms + analytics routing): 18 passed.
 - Embedded React JSX parser: passed.
