@@ -27,9 +27,14 @@ def _persist_complete_bundle(
     connection.execute("BEGIN IMMEDIATE")
     try:
         for series in result.values():
+            storage_code = index_repository.storage_code(series.definition)
             connection.execute(
                 "DELETE FROM sector_index_points WHERE index_code=?",
-                (index_repository.storage_code(series.definition),),
+                (storage_code,),
+            )
+            connection.execute(
+                "DELETE FROM sector_index_daily WHERE index_id=?",
+                (storage_code,),
             )
             index_repository._write_series(series)
             constituent_repository._write_series_weights(series, replace=True)
