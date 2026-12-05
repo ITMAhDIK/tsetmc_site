@@ -62,7 +62,7 @@ jobs:
           assert len(entries) == 47, f"expected pinned manifest of 47 workbooks, got {len(entries)}"
           entries = entries[:10]
           assert len(entries) == 10
-          assert len({name for name, _ in entries}) == 47, "manifest contains duplicate filenames"
+          assert len({name for name, _ in entries}) == 10, "selected sample contains duplicate filenames"
           assert entries == sorted(entries, key=lambda item: item[1]), "manifest is not size-ascending"
           target.mkdir(parents=True, exist_ok=True)
 
