@@ -38,14 +38,23 @@ def _drift_weights(weights: dict[str, float], returns: dict[str, float], portfol
         raise IndexCalculationError("portfolio return would make index value non-positive")
     return {symbol: weight * (1.0 + returns[symbol]) / denominator for symbol, weight in weights.items() if symbol in returns}
 
-def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObservation], constituents: Iterable[Constituent], actions: Iterable[CorporateAction] = ()) -> IndexSeries:
-    """Calculate one index series from point-in-time closes and share counts.
+def calculate_index(
+    definition: IndexDefinition,
+    observations: Iterable[DailyObservation],
+    constituents: Iterable[Constituent],
+    actions: Iterable[CorporateAction] = (),
+    *,
+    max_stale_sessions: int = 3,
+) -> IndexSeries:
+    """Calculate one index from point-in-time closes and share counts.
 
-    Missing observations for an active, continuing constituent and stale prices are
-    hard errors. A newly admitted constituent enters at its first observed close and
-    begins contributing returns on the following session. A constituent removed
-    before a session no longer contributes from that session onward.
+    A missing price on a group session is carried forward for at most
+    max_stale_sessions consecutive sessions. Carried values produce zero return
+    and are explicitly marked in point metadata. Longer gaps fail closed.
+    Entrants require a real first observation; no synthetic entry price is created.
     """
+    if not isinstance(max_stale_sessions, int) or max_stale_sessions < 0:
+        raise ValueError("max_stale_sessions must be a non-negative integer")
     by_date: dict[str, dict[str, DailyObservation]] = defaultdict(dict)
     for row in observations:
         if row.instrument_id in by_date[row.date]:
@@ -86,22 +95,52 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
     equal_weight_state: dict[str, float] = {}
     last_rebalance_key: str | None = None
 
+    stale_runs: dict[str, int] = {}
     for date in dates[1:]:
-        current_rows = by_date[date]
+        current_rows = dict(by_date[date])
         active = set(constituents_on_date(members, date, definition.group_code)) if members else {
             s for s, row in current_rows.items() if row.eligible
         }
         continuing = active & previous_active
         entrants = active - previous_active
-        missing = sorted(s for s in active if s not in current_rows)
-        if missing:
-            raise IndexCalculationError(f"missing active constituent observations on {date}: {missing}")
+
+        # A missing row on a group session is treated as a no-trade/stale close
+        # only when a prior valid observation exists. Entrants still require a
+        # real first observation; no synthetic entry price is ever created.
+        for symbol in sorted(active):
+            if symbol not in current_rows:
+                if symbol not in continuing or symbol not in previous_rows:
+                    raise IndexCalculationError(
+                        f"missing first active constituent observation on {date}: {symbol}"
+                    )
+                previous = previous_rows[symbol]
+                current_rows[symbol] = DailyObservation(
+                    symbol, date, previous.close, previous.shares, eligible=True, stale=True
+                )
+
         ineligible = sorted(s for s in active if not current_rows[s].eligible)
         if ineligible:
             raise IndexCalculationError(f"active constituents marked ineligible on {date}: {ineligible}")
-        stale = sorted(s for s in continuing if previous_rows[s].stale or current_rows[s].stale)
-        if stale:
-            raise IndexCalculationError(f"stale prices require an explicit policy: {stale}")
+
+        stale = []
+        for symbol in sorted(active):
+            row = current_rows[symbol]
+            if row.stale:
+                if symbol not in continuing:
+                    raise IndexCalculationError(f"new constituent has stale entry price on {date}: {symbol}")
+                if row.close != previous_rows[symbol].close:
+                    raise IndexCalculationError(
+                        f"stale observation must carry forward the previous close on {date}: {symbol}"
+                    )
+                stale_runs[symbol] = stale_runs.get(symbol, 0) + 1
+                if stale_runs[symbol] > max_stale_sessions:
+                    raise IndexCalculationError(
+                        f"stale-price limit ({max_stale_sessions} sessions) exceeded for {symbol} on {date}"
+                    )
+                stale.append(symbol)
+            else:
+                stale_runs[symbol] = 0
+
         if not continuing:
             # A complete constituent turnover cannot produce a market return without
             # an explicit transition valuation. Keep the series from inventing one.
@@ -115,7 +154,13 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
         for symbol in sorted(continuing):
             prev, curr = previous_rows[symbol], current_rows[symbol]
             multiplier, cash = adjustments.get(symbol, (1.0, 0.0))
-            if definition.return_method == ReturnMethod.TOTAL_RETURN:
+            if curr.stale:
+                if multiplier != 1.0 or cash != 0.0:
+                    raise IndexCalculationError(
+                        f"corporate action cannot be valued from a stale close for {symbol} on {date}"
+                    )
+                ret = 0.0
+            elif definition.return_method == ReturnMethod.TOTAL_RETURN:
                 ret = total_return(prev.close, curr.close, cash, multiplier)
             else:
                 ret = price_return(prev.close / multiplier, curr.close)
@@ -167,6 +212,9 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "entrants": sorted(entrants),
             "removed": sorted(previous_active - active),
             "excluded_stale": 0,
+            "stale_constituents": stale,
+            "stale_count": len(stale),
+            "stale_price_policy": {"mode": "carry_forward", "max_consecutive_sessions": max_stale_sessions},
             "weights": closing_weights,
             "applied_weights": applied_weights,
             "active_constituents": sorted(active),
@@ -176,6 +224,7 @@ def calculate_index(definition: IndexDefinition, observations: Iterable[DailyObs
             "unchanged_count": sum(1 for value in returns.values() if value == 0),
             "constituent_returns": dict(returns),
         }))
+        stale_runs = {symbol: count for symbol, count in stale_runs.items() if symbol in active}
         previous_rows, previous_active, previous_date = current_rows, active, date
 
     return IndexSeries(definition, tuple(points))
