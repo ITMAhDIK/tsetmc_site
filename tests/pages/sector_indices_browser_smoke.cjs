@@ -53,7 +53,7 @@ const fixture = {
     await nav.waitFor({state:"visible", timeout:45000});
     await nav.click();
     await page.getByRole("heading", {name:"شاخص‌های گروه‌های بورسی"}).waitFor({state:"visible", timeout:45000});
-    await page.getByText("فلزات اساسی", {exact:false}).first().waitFor({state:"visible", timeout:15000});
+    await page.getByText("فلزات اساسي", {exact:false}).first().waitFor({state:"visible", timeout:15000});
     if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
     console.log("Browser rendered Sector Indices from API fixture; navigation, page heading and sector data are visible");
   } finally {
