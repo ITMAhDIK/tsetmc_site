@@ -79,7 +79,7 @@ jobs:
             --dataset-root designated-dataset \
             --targets output/sector_index_gap_targets.json \
             --output output/sector_index_observation_gap_diagnostic.json
-      - name: Run all three phases on the 47 real workbooks
+      - name: Run all three phases on the 48 designated real workbooks
         run: |
           python tools/sector_index_phase123_47_integration.py \
             --dataset-root designated-dataset \
