@@ -82,7 +82,7 @@ def initialize_index_state(
     state = {
         "last_date": day,
         "value": definition.base_value,
-        "previous_rows": _serialize_rows(current_rows),
+        "previous_rows": _serialize_rows(rows),
         "previous_active": sorted(active),
         "weights": dict(weights),
         "last_rebalance_key": (
@@ -248,7 +248,7 @@ def calculate_next_index_point(
     next_state = {
         "last_date": day,
         "value": next_value,
-        "previous_rows": _serialize_rows(rows),
+        "previous_rows": _serialize_rows(current_rows),
         "previous_active": sorted(active),
         "weights": dict(next_weights),
         "last_rebalance_key": next_rebalance_key,
