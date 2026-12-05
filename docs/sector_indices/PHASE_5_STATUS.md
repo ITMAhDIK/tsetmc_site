@@ -34,4 +34,4 @@ Compare semantics are strict: every sector must have an observation on the exact
 
 ## Verification
 
-Run `python -m pytest -q tests/test_sector_index_phase5_api.py` for Phase 5 storage/API integration. The Phase 0–5 workflow reruns all targeted suites in sequence.
+Run `python -m pytest -q tests/test_sector_index_phase5_api.py` for Phase 5 storage/API integration. The Phase 0–5 workflow reruns all targeted suites in sequence and also verifies the pre-existing API route contract and public read-only policy. Legacy Phase 1 history is migrated once during writer initialization; read-only HTTP requests do not perform schema migrations or writes.
