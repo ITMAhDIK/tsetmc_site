@@ -45,6 +45,10 @@ class SectorIndexStorage:
         );
         CREATE INDEX IF NOT EXISTS idx_sector_index_daily_date
             ON sector_index_daily(index_id, date);
+        CREATE TABLE IF NOT EXISTS sector_index_storage_migrations (
+            migration_key TEXT PRIMARY KEY,
+            completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         """)
         self.connection.commit()
 
@@ -101,6 +105,11 @@ class SectorIndexStorage:
 
     def sync_existing_engine_tables(self) -> int:
         """One-time, idempotent migration from Phase 1/3 canonical engine tables."""
+        migrated = self.connection.execute(
+            "SELECT 1 FROM sector_index_storage_migrations WHERE migration_key='phase1_to_phase5_read_model'"
+        ).fetchone()
+        if migrated:
+            return 0
         tables = {r["name"] for r in self.connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
@@ -137,5 +146,9 @@ class SectorIndexStorage:
             )
             self.write_series(series)
             synced += 1
+        self.connection.execute(
+            "INSERT OR REPLACE INTO sector_index_storage_migrations(migration_key) "
+            "VALUES ('phase1_to_phase5_read_model')"
+        )
         self.connection.commit()
         return synced
