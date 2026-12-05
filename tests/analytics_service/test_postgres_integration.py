@@ -1566,3 +1566,209 @@ def test_feature_worker_publishes_atomically_and_refreshes_for_phase5_generation
             (current["id"],),
         ).fetchone()
         assert friction_value == {"value":0,"availability_status":"available"}
+
+
+def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
+    """Exercise the real producer-to-projection chain without synthetic source rows.
+
+    Phase 0 consent/event contract -> Phase 1 event-time ingestion ->
+    Phase 2 semantic identifiers -> Phase 3 timeline -> Phase 4 loop evidence ->
+    Phase 5 friction findings -> Phase 6 feature materialization.
+    """
+    from analytics_service.timeline import run_once as reconstruct
+    from analytics_service.loop_worker import run_once as detect_loops
+    from analytics_service.friction.worker import run_once as detect_friction
+    from analytics_service.feature_store.worker import run_once as materialize_features
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+
+    instance = uuid4()
+    events = [
+        ("tab_change", {
+            "page_key": "stock_detail", "tab_key": "overview",
+            "target_id": "stock_tab_overview", "interaction_id": str(uuid4()),
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("click", {
+            "page_key": "stock_detail", "target_id": "stock_tab_holders",
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("click", {
+            "page_key": "stock_detail", "target_id": "stock_tab_holders",
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("click", {
+            "page_key": "stock_detail", "target_id": "stock_tab_holders",
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("tab_change", {
+            "page_key": "stock_detail", "tab_key": "holders",
+            "target_id": "stock_tab_holders", "interaction_id": str(uuid4()),
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("tab_change", {
+            "page_key": "stock_detail", "tab_key": "overview",
+            "target_id": "stock_tab_overview", "interaction_id": str(uuid4()),
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("tab_change", {
+            "page_key": "stock_detail", "tab_key": "holders",
+            "target_id": "stock_tab_holders", "interaction_id": str(uuid4()),
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("tab_change", {
+            "page_key": "stock_detail", "tab_key": "overview",
+            "target_id": "stock_tab_overview", "interaction_id": str(uuid4()),
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+        ("tab_change", {
+            "page_key": "stock_detail", "tab_key": "holders",
+            "target_id": "stock_tab_holders", "interaction_id": str(uuid4()),
+            "metadata": {"source": "user_action"}, "page_path": "/stock",
+        }),
+    ]
+    accepted = []
+    for sequence, (event_name, fields) in enumerate(events, 1):
+        accepted.append(
+            _phase3_send_v1(client, token, instance, sequence, event_name, **fields)
+        )
+
+    # Phase 0/1 idempotency: redelivery of an identical client event is not a
+    # second source observation and must not inflate any downstream feature.
+    duplicate = client.post(
+        "/analytics/events",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"events": [accepted[0]]},
+    )
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["inserted"] == 0
+    assert duplicate.json()["duplicates"] == 1
+
+    # Phase 3 consumes the accepted event stream and creates the canonical
+    # timeline. No timeline/session rows are inserted by this test.
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        assert reconstruct(conn, "phase0-6-reconstruction") is True
+        session = conn.execute(
+            """SELECT s.id,s.event_count,s.session_status,s.reconstruction_status,
+                      c.processed_generation
+               FROM analytics_sessions s
+               JOIN analytics_reconstruction_checkpoints c
+                 ON c.user_id=s.user_id AND c.identity_session_id=s.identity_session_id
+               WHERE s.user_id=%s""",
+            (principal["id"],),
+        ).fetchone()
+        assert session is not None
+        session_id = session["id"]
+        assert session["event_count"] == len(events)
+        assert session["processed_generation"] == 1
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_timeline_entries WHERE analytics_session_id=%s",
+            (session_id,),
+        ).fetchone()["n"] == len(events)
+
+        # Phase 4 consumes only the Phase 3 projection.
+        assert detect_loops(conn, "phase0-6-loop-detection") is True
+        loop_job = conn.execute(
+            """SELECT status,source_generation FROM analytics_loop_detection_jobs
+               WHERE analytics_session_id=%s""",
+            (session_id,),
+        ).fetchone()
+        assert loop_job == {"status": "completed", "source_generation": 1}
+        loop_count = conn.execute(
+            """SELECT count(*) AS n FROM analytics_loop_detections
+               WHERE analytics_session_id=%s AND source_generation=1""",
+            (session_id,),
+        ).fetchone()["n"]
+        assert loop_count >= 1
+
+        # Phase 5 consumes the current Phase 3 timeline and Phase 4 context.
+        assert detect_friction(conn, "phase0-6-friction") is True
+        friction_job = conn.execute(
+            """SELECT status,source_timeline_generation,source_loop_generation
+               FROM analytics_friction_jobs WHERE analytics_session_id=%s""",
+            (session_id,),
+        ).fetchone()
+        assert friction_job == {
+            "status": "completed",
+            "source_timeline_generation": 1,
+            "source_loop_generation": 1,
+        }
+        findings = conn.execute(
+            """SELECT classification,severity,occurrence_count,source_timeline_generation,
+                      source_loop_generation
+               FROM analytics_friction_findings WHERE analytics_session_id=%s
+               AND signal_code='repeated_click_burst'""",
+            (session_id,),
+        ).fetchall()
+        assert len(findings) == 1
+        assert findings[0]["classification"] == "candidate"
+        assert findings[0]["severity"] == "low"
+        assert findings[0]["occurrence_count"] == 3
+        assert findings[0]["source_timeline_generation"] == 1
+        assert findings[0]["source_loop_generation"] == 1
+
+    # Phase 6 discovers/enqueues the current source generations itself, then
+    # materializes only those durable Phase 3/5 projections.
+    assert materialize_features(_DSN, owner="phase0-6-feature-store") is True
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        feature_job = conn.execute(
+            """SELECT status,source_timeline_generation,source_friction_generation,
+                      computation_version
+               FROM analytics_feature_jobs WHERE analytics_session_id=%s
+               ORDER BY id DESC LIMIT 1""",
+            (session_id,),
+        ).fetchone()
+        assert feature_job["status"] == "completed"
+        assert feature_job["source_timeline_generation"] == 1
+        assert feature_job["source_friction_generation"] == 1
+
+        materialization = conn.execute(
+            """SELECT id,source_generations,publication_status,freshness_status
+               FROM analytics_feature_materializations
+               WHERE analytics_session_id=%s AND entity_scope='session'
+               ORDER BY materialization_version DESC LIMIT 1""",
+            (session_id,),
+        ).fetchone()
+        assert materialization is not None
+        assert materialization["publication_status"] == "published"
+        assert materialization["freshness_status"] == "fresh"
+        assert materialization["source_generations"] == {
+            "phase3_timeline": 1, "phase5_friction": 1,
+        }
+        values = {
+            row["feature_key"]: row
+            for row in conn.execute(
+                """SELECT feature_key,value,availability_status,reason_code,quality
+                   FROM analytics_feature_values WHERE materialization_id=%s""",
+                (materialization["id"],),
+            ).fetchall()
+        }
+        assert values["session_unique_page_count"]["value"] == 1
+        assert values["session_unique_tab_count"]["value"] == 2
+        assert values["session_repeated_click_burst_count"]["value"] == 1
+        assert values["session_friction_occurrence_count"]["value"] == 3
+        assert values["session_unique_friction_target_count"]["value"] == 1
+        # The global Phase 4 gate remains BLOCKED: loop evidence can inform
+        # Phase 5 context, but Phase 6 must not publish loop metrics as verified.
+        assert values["session_confirmed_loop_count"]["value"] is None
+        assert values["session_confirmed_loop_count"]["availability_status"] == "unavailable"
+        assert values["session_active_duration_seconds"]["value"] is None
+        assert values["session_active_duration_seconds"]["availability_status"] == "unavailable"
+
+    # The self-scoped read API exposes the published version and its provenance.
+    response = client.get(
+        f"/analytics/features/me/sessions/{session_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["materialization"]["freshness_status"] == "fresh"
+    stranger, other = actor()
+    _PRINCIPALS[stranger] = other
+    denied = client.get(
+        f"/analytics/features/me/sessions/{session_id}",
+        headers={"Authorization": f"Bearer {stranger}"},
+    )
+    assert denied.status_code == 404
