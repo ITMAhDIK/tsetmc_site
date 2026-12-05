@@ -74,6 +74,7 @@ def _run_one(writer, group, job, batch_size, resume, force_rebuild):
     member_analytics = build_member_daily_analytics(
         group, observations, constituents, series, actions=actions,
         membership_provenance=job.get("membership_provenance", {}),
+        tax_rate=coverage.tax_rate if coverage is not None else "0",
     )
 
     def calculated_data_quality():
