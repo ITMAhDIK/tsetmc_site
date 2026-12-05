@@ -1,14 +1,17 @@
 """Self-scoped, bounded Phase 6 Feature Store read APIs."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from analytics_service.db import get_conn
 from analytics_service.identity import current_user
-from analytics_service.feature_store.registry import list_definitions
+from analytics_service.feature_store.calculator import calculate_session_features
+from analytics_service.feature_store.registry import FEATURE_DEFINITIONS, list_definitions
+
+MAX_POINT_IN_TIME_ROWS = 100_000
 
 router = APIRouter(prefix="/features", tags=["analytics-features"])
 
@@ -92,17 +95,87 @@ def my_session_features(
     if (as_of is None) != (known_at is None):
         raise HTTPException(status_code=422, detail="as_of_and_known_at_must_be_supplied_together")
     for value in (as_of, known_at):
-        if value is not None and value.tzinfo is None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise HTTPException(status_code=422, detail="timezone_aware_timestamps_required")
     session = conn.execute(
-        """SELECT s.id,s.started_at,s.last_activity_at,s.session_status,c.processed_generation
-           FROM analytics_sessions s JOIN analytics_reconstruction_checkpoints c
+        """SELECT s.id,s.started_at,s.last_activity_at,s.session_status,s.reconstruction_status,
+                  c.processed_generation
+           FROM analytics_sessions s
+           JOIN analytics_reconstruction_checkpoints c
              ON c.user_id=s.user_id AND c.identity_session_id=s.identity_session_id
+           JOIN analytics_consents co ON co.user_id=s.user_id AND co.product_analytics=TRUE
            WHERE s.id=%s AND s.user_id=%s""",
         (session_id,user["id"]),
     ).fetchone()
     if not session:
         raise HTTPException(status_code=404, detail="session_not_found")
+
+    # A caller-supplied (as_of, known_at) pair requests an arbitrary point-in-time
+    # view, not the nearest completed-session snapshot. Recompute from the bounded
+    # Phase 3 projection so delayed events are included only after received_at <= known_at.
+    if as_of is not None:
+        rows=conn.execute(
+            """SELECT id,event_order,client_instance_id,client_sequence,event_name,page_key,
+                      tab_key,panel_key,target_id,effective_event_time,received_at,
+                      chronology_status,entry_status
+               FROM analytics_timeline_entries
+               WHERE analytics_session_id=%s
+               ORDER BY effective_event_time,received_at,event_order,id
+               LIMIT %s""",
+            (session_id,MAX_POINT_IN_TIME_ROWS+1),
+        ).fetchall()
+        if len(rows)>MAX_POINT_IN_TIME_ROWS:
+            raise HTTPException(status_code=413,detail="point_in_time_timeline_limit_exceeded")
+        generations={"phase3_timeline":int(session["processed_generation"])}
+        values=calculate_session_features(
+            rows,session_id=str(session_id),as_of=as_of,known_at=known_at,
+            source_generations=generations,session_status=session["session_status"],
+            reconstruction_status=session["reconstruction_status"],
+        )
+        for key,definition in FEATURE_DEFINITIONS.items():
+            if definition.entity_scope=="session" and key not in values:
+                reason=("point_in_time_phase5_snapshot_unavailable"
+                        if definition.feature_group=="friction"
+                        else "point_in_time_source_unavailable")
+                values[key]={
+                    "value":None,"value_type":"null","availability_status":"unavailable",
+                    "reason_code":reason,
+                    "quality":{"status":"unknown","eligible_observation_count":None,
+                               "excluded_observation_count":None,"missing_source_count":1,
+                               "coverage_ratio":None,"coverage_denominator":None,"notes":[]},
+                    "source_generations":generations,
+                    "definition_version":definition.definition_version,
+                    "algorithm_version":definition.algorithm_version,
+                }
+        definitions_by_key={item["feature_key"]:item for item in list_definitions()}
+        computed_at=datetime.now(timezone.utc)
+        return {
+            "entity_scope":"session","entity_id":str(session_id),
+            "observation_window":{"start":session["started_at"].isoformat(),"end":as_of.isoformat()},
+            "point_in_time":{
+                "as_of":as_of.isoformat(),"known_at":known_at.isoformat(),
+                "knowledge_cutoff":known_at.isoformat(),
+            },
+            "materialization":{
+                "computation_version":"point-in-time-on-demand-v1",
+                "materialization_version":None,"source_generations":generations,
+                "source_schema_versions":{"phase3_timeline":"journey-v1"},
+                "data_quality":{"status":"partial" if session["reconstruction_status"]!="trusted"
+                                or session["session_status"]!="ended_observed" else "valid",
+                                "reconstruction_status":session["reconstruction_status"]},
+                "computed_at":computed_at.isoformat(),"published_at":None,
+                "publication_status":"ephemeral","freshness_status":"fresh",
+            },
+            "features":[{
+                "feature_key":key,"definition_version":item["definition_version"],
+                "algorithm_version":item["algorithm_version"],"value":item["value"],
+                "value_type":item["value_type"],"availability_status":item["availability_status"],
+                "reason_code":item["reason_code"],"quality":item["quality"],
+                "source_generations":item["source_generations"],
+                "definition":definitions_by_key[key],
+            } for key,item in sorted(values.items())],
+        }
+
     clauses = ["m.analytics_session_id=%s","m.owner_user_id=%s",
                "m.entity_scope='session'","m.publication_status IN ('published','superseded')"]
     params = [session_id,user["id"]]

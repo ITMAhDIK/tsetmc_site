@@ -1852,3 +1852,37 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         assert latest_values["user_observed_session_count"]["value"]==1
         assert latest_values["user_observed_event_count"]["value"]==len(events)
         assert latest_values["user_repeated_click_candidate_count"]["availability_status"]=="unavailable"
+
+    # Arbitrary mid-session point-in-time snapshots are computed from Phase 3.
+    # A late-arriving click is excluded before its receive time and included after it.
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        late_event=conn.execute(
+            """SELECT id FROM analytics_timeline_entries
+               WHERE analytics_session_id=%s AND event_name='click'
+               ORDER BY timeline_position DESC LIMIT 1""",(session_id,),
+        ).fetchone()
+        assert late_event is not None
+        conn.execute(
+            "UPDATE analytics_timeline_entries SET received_at=now()+interval '1 hour' WHERE id=%s",
+            (late_event["id"],),
+        )
+    as_of=datetime.now(timezone.utc)+timedelta(hours=2)
+    known_before=datetime.now(timezone.utc)+timedelta(minutes=30)
+    before=client.get(
+        f"/analytics/features/me/sessions/{session_id}",
+        headers={"Authorization":f"Bearer {token}"},
+        params={"as_of":as_of.isoformat(),"known_at":known_before.isoformat()},
+    )
+    after=client.get(
+        f"/analytics/features/me/sessions/{session_id}",
+        headers={"Authorization":f"Bearer {token}"},
+        params={"as_of":as_of.isoformat(),"known_at":as_of.isoformat()},
+    )
+    assert before.status_code==200,before.text
+    assert after.status_code==200,after.text
+    before_features={x["feature_key"]:x for x in before.json()["features"]}
+    after_features={x["feature_key"]:x for x in after.json()["features"]}
+    assert before.json()["materialization"]["publication_status"]=="ephemeral"
+    assert before_features["session_feature_interaction_count"]["value"]+1 == after_features["session_feature_interaction_count"]["value"]
+    assert before_features["session_repeated_click_burst_count"]["availability_status"]=="unavailable"
+
