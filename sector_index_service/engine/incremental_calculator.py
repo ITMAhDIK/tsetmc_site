@@ -82,7 +82,7 @@ def initialize_index_state(
     state = {
         "last_date": day,
         "value": definition.base_value,
-        "previous_rows": _serialize_rows(rows),
+        "previous_rows": _serialize_rows(current_rows),
         "previous_active": sorted(active),
         "weights": dict(weights),
         "last_rebalance_key": (
