@@ -2973,7 +2973,7 @@
               if(common.length>=21){
                 const normalized=usable.map(x=>{const map=new Map(x.points.map(p=>[p.date,p.value]));const base=map.get(common[0]);return{x,values:new Map(common.map(d=>[d,map.get(d)/base*100]))};}).filter(x=>[...x.values.values()].every(Number.isFinite));
                 const avg=new Map(common.map(d=>[d,normalized.reduce((sum,x)=>sum+x.values.get(d),0)/normalized.length]));
-                normalized.forEach(item=>{const a=common[common.length-1],b=common[common.length-21],rs=item.values.get(a)/avg.get(a)*100,old=item.values.get(b)/avg.get(b)*100;if(Number.isFinite(rs)&&Number.isFinite(old)&&old!==0)result.push({sector_code:item.x.row.sector_code,sector_name:item.x.row.sector_name||item.x.row.sector_code,rs,momentum:(rs/old-1)*100});});
+                normalized.forEach(item=>{const a=common[common.length-1],b=common[common.length-21],rs=item.values.get(a)/avg.get(a)*100,old=item.values.get(b)/avg.get(b)*100;if(Number.isFinite(rs)&&Number.isFinite(old)&&old!==0)result.push({sector_code:item.x.row.sector_code,sector_name:item.x.row.sector_name||item.x.row.sector_code,rs,momentum:(rs/old-1)*100,momentum20:(item.values.get(a)/item.values.get(b)-1)*100});});
               }
             }
             if(!cancelled){setRrg(result);if(!result.length)setRrgError('برای محاسبه RRG حداقل ۲۱ مشاهده تاریخی هم‌تراز لازم است.');}
@@ -3009,7 +3009,7 @@
           <article><span>گروه‌های فعال</span><strong>{loading?'—':fmtNum(rows.filter(x=>x.latest_value!==null).length)}</strong><small>دارای مقدار شاخص</small></article>
           <article><span>بهترین گروه امروز</span><strong className="positive">{loading?'—':best?.sector_name||'—'}</strong><small>{loading?'':siPct(best?.daily_return)}</small></article>
           <article><span>ضعیف‌ترین گروه امروز</span><strong className="negative">{loading?'—':worst?.sector_name||'—'}</strong><small>{loading?'':siPct(worst?.daily_return)}</small></article>
-          <article><span>بهترین بازده ماهانه</span><strong>{loading?'—':bestMonth?.sector_name||'—'}</strong><small>{loading?'':siPct(bestMonth&&siPerf(bestMonth,'monthly'))}</small></article>
+          <article><span>بیشترین مومنتوم ۲۰ روزه</span><strong>{loading?'—':([...rrg].sort((a,b)=>b.momentum20-a.momentum20)[0]?.sector_name||'—')}</strong><small>{loading?'':siPct([...rrg].sort((a,b)=>b.momentum20-a.momentum20)[0]?.momentum20/100)}</small></article>
           <article><span>گروه‌های مثبت / منفی</span><strong><b className="positive">{loading?'—':fmtNum(positive)}</b> / <b className="negative">{loading?'—':fmtNum(negative)}</b></strong><small>بر اساس بازده روزانه معتبر</small></article>
         </section>
         <section className="sector-index-panel">
@@ -3039,9 +3039,12 @@
         {selected&&<section className="sector-index-panel">
           <div className="sector-index-section-head"><div><h2>جزئیات {detail?.sector_name||selected}</h2><p>تاریخ داده: {selectedRow?.trading_date||'—'}</p></div><button type="button" onClick={closeDetail}>بستن ×</button></div>
           {detailLoading?<div className="sector-index-empty">در حال دریافت جزئیات…</div>:detailError?<div className="sector-index-error">{detailError}</div>:<>
-            <div className="sector-index-variant-switch"><button className={variant==='sector_cap_price'?'active':''} onClick={()=>setVariant('sector_cap_price')}>شاخص وزنی</button><button className={variant==='sector_equal_price'?'active':''} onClick={()=>setVariant('sector_equal_price')}>شاخص هم‌وزن</button></div>
-            <div className="sector-index-detail-kpis">{[{n:1,l:'روزانه'},{n:5,l:'هفتگی'},{n:21,l:'ماهانه'},{n:63,l:'سه‌ماهه'},{n:126,l:'شش‌ماهه'},{n:252,l:'سالانه'}].map(x=><article key={x.l}><span>{x.l}</span><strong className={siTone(ret(currentHistory,x.n))}>{siPct(ret(currentHistory,x.n)/100)}</strong></article>)}</div>
-            <SectorIndexSparkline points={currentHistory} height={230}/>
+            <div className="sector-index-two-charts">
+              <article><h3>شاخص وزنی</h3><strong className="num">{selectedRow?.latest_value==null?'—':fmtNum(selectedRow.latest_value)}</strong><small className={siTone(selectedRow?.daily_return)}>{siPct(selectedRow?.daily_return)}</small><SectorIndexSparkline points={historyW} height={210}/></article>
+              <article><h3>شاخص هم‌وزن</h3><strong className="num">{(detail?.indices||[]).find(x=>x.index_type==='sector_equal_price')?.latest_value==null?'—':fmtNum((detail?.indices||[]).find(x=>x.index_type==='sector_equal_price')?.latest_value)}</strong><small className={siTone((detail?.indices||[]).find(x=>x.index_type==='sector_equal_price')?.daily_return)}>{siPct((detail?.indices||[]).find(x=>x.index_type==='sector_equal_price')?.daily_return)}</small><SectorIndexSparkline points={historyE} height={210}/></article>
+            </div>
+            <div className="sector-index-detail-kpis">{[{n:1,l:'روزانه'},{n:5,l:'هفتگی'},{n:21,l:'ماهانه'},{n:63,l:'سه‌ماهه'},{n:126,l:'شش‌ماهه'},{n:252,l:'سالانه'}].map(x=><article key={x.l}><span>{x.l}</span><strong className={siTone(ret(historyW,x.n))}>{siPct(ret(historyW,x.n)/100)}</strong></article>)}</div>
+            <div className="sector-index-benchmark-unavailable"><b>مقایسه با شاخص کل و شاخص کل هم‌وزن</b><span>در API فعلی سرویس شاخص گروهی، سری زمانی این دو شاخص مرجع موجود نیست. برای جلوگیری از مقایسه ساختگی، نمودار مقایسه پس از اتصال فید رسمی شاخص‌های کل فعال خواهد شد.</span></div>
             <div className="sector-index-section-head"><div><h3>نمادهای تشکیل‌دهنده</h3><p>وزن فقط در صورت ذخیره‌شدن وزن تاریخی نمایش داده می‌شود.</p></div><span>{fmtNum(members.length)} نماد</span></div>
             <div className="overflow-x-auto"><table className="sector-index-table"><thead><tr><th>نماد</th><th>شناسه</th><th>اطمینان عضویت</th><th>وزن تاریخی</th></tr></thead><tbody>
               {members.map((m,i)=><tr key={m.ins_code||m.instrument_id||i}><td>{m.symbol||m.instrument_name||'—'}</td><td>{m.ins_code||'—'}</td><td>{m.membership_confidence||m.data_quality_status||'—'}</td><td>{m.weight==null?'ذخیره نشده':siPct(Number(m.weight)*100)}</td></tr>)}
