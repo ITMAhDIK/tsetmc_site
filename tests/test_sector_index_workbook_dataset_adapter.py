@@ -73,11 +73,13 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         groups = load_workbook_dataset(self.dataset, self.reference)
         group = groups["10"]
         self.assertEqual(len(group.constituents), 2)
-        self.assertTrue(all(item.effective_from == "2026-01-02" for item in group.constituents))
-        self.assertEqual(len(group.observations), 4)
+        effective_dates = {item.instrument_id: item.effective_from for item in group.constituents}
+        self.assertEqual(effective_dates, {self.ids[0]: "2026-01-01", self.ids[1]: "2026-01-02"})
+        self.assertEqual(len(group.observations), 5)
         self.assertEqual(
             {(row.instrument_id, row.date, row.close) for row in group.observations},
             {
+                (self.ids[0], "2026-01-01", 100.0),
                 (self.ids[0], "2026-01-02", 110.0),
                 (self.ids[0], "2026-01-05", 115.0),
                 (self.ids[1], "2026-01-02", 200.0),
@@ -123,6 +125,23 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         group = load_workbook_dataset(self.dataset, self.reference)["10"]
         self.assertEqual(group.actions, ())
         self.assertTrue(any("not independently verified" in warning for warning in group.warnings))
+
+    def test_group_with_non_overlapping_histories_uses_staggered_provisional_starts(self):
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 100), ("2026-01-02", 110)],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2026-01-05", 200), ("2026-01-06", 210)],
+        )
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        self.assertEqual(
+            {item.instrument_id: item.effective_from for item in group.constituents},
+            {self.ids[0]: "2026-01-01", self.ids[1]: "2026-01-05"},
+        )
+        self.assertEqual(len(group.observations), 4)
+        self.assertTrue(any("staggered" in warning for warning in group.warnings))
 
     def test_group_without_a_common_base_date_is_not_fabricated(self):
         make_workbook(
