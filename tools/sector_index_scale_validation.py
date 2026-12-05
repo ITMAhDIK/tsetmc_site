@@ -106,7 +106,7 @@ def main() -> int:
                 series = calculate_sector_price_indices(code, inputs.observations, inputs.constituents, inputs.actions)
                 expected = {"sector_cap_price", "sector_equal_price"}
                 if set(series) != expected:
-                    raise RuntimeError(f"group {code}: expected four series, got {sorted(series)}")
+                    raise RuntimeError(f"group {code}: expected two price-return series, got {sorted(series)}")
                 group["calculation_status"] = "passed_price_only_provisional"
                 group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
                 successful_groups += 1
@@ -138,7 +138,7 @@ def main() -> int:
                 scaled_series = calculate_sector_price_indices(code, scaled_observations, scaled_members, scaled_actions)
                 scale_elapsed = time.perf_counter() - scale_started
                 if set(scaled_series) != expected:
-                    raise RuntimeError(f"group {code}: scaled run did not return all four series")
+                    raise RuntimeError(f"group {code}: scaled run did not return both price-return series")
                 report["synthetic_scale_test"]["eligible_groups"] += 1
                 report["synthetic_scale_test"]["passed_groups"] += 1
                 report["synthetic_scale_test"]["elapsed_seconds"] += scale_elapsed
