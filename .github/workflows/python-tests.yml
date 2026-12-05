@@ -167,6 +167,8 @@ jobs:
               assert row[2] is None and row[3] is None and row[4] is None
               assert row[5] == 0 and row[6] == "legacy_unavailable"
           PY
+      - name: Compile Phase 6 Feature Store modules
+        run: python -m py_compile analytics_service/feature_store/*.py
       - name: Run Analytics unit and PostgreSQL integration tests
         run: python -m pytest -q tests/analytics_service tests/architecture/test_analytics_microservice.py
       - name: Run Commerce service PostgreSQL/API tests

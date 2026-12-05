@@ -338,6 +338,38 @@ services:
     networks:
       - saas-backend
 
+  analytics-feature-worker:
+    image: ${ANALYTICS_API_IMAGE:?Set an immutable Analytics API image reference}
+    command:
+      - python
+      - -m
+      - analytics_service.feature_store.worker
+    environment:
+      APP_ENV: production
+      ANALYTICS_DATABASE_URL: ${ANALYTICS_DATABASE_URL:?Set the separate low-privilege Analytics database URL}
+      ANALYTICS_EXPECTED_DATABASE_NAME: ${ANALYTICS_EXPECTED_DATABASE_NAME:?Set the dedicated Analytics database name}
+      ANALYTICS_FEATURE_WORKER_IDLE_SECONDS: ${ANALYTICS_FEATURE_WORKER_IDLE_SECONDS:-2}
+    depends_on:
+      analytics-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 50
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    networks:
+      - saas-backend
+
   analytics-retention-worker:
     image: ${ANALYTICS_API_IMAGE:?Set an immutable Analytics API image reference}
     command:

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from analytics_service.db import get_conn, lifespan_pool
 from analytics_service.identity import current_user
 from analytics_service.friction.api import router as friction_router
+from analytics_service.feature_store.api import router as feature_router
 from analytics_service.service import (
     DEFAULT_RETENTION_DAYS, get_consent, heatmap, normalize_page_path,
     funnel, overview, purge_expired_events, retention,
@@ -504,7 +505,10 @@ def ready(conn=Depends(get_conn)):
                     "analytics_timeline_entries", "analytics_reconstruction_checkpoints",
                     "analytics_loop_detection_jobs", "analytics_loop_detections",
                     "analytics_loop_occurrences", "analytics_loop_occurrence_entries",
-                    "analytics_friction_jobs", "analytics_friction_findings", "analytics_friction_evidence")
+                    "analytics_friction_jobs", "analytics_friction_findings", "analytics_friction_evidence",
+                    "analytics_feature_definitions", "analytics_feature_jobs",
+                    "analytics_feature_materializations", "analytics_feature_values",
+                    "analytics_feature_backfills", "analytics_feature_backfill_checkpoints")
         row = conn.execute("SELECT " + ", ".join(
             f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in required)).fetchone()
         if not all(row.values()):
@@ -539,6 +543,12 @@ def ready(conn=Depends(get_conn)):
         ).fetchone()
         if not phase5:
             raise HTTPException(status_code=503, detail="Analytics Phase 5 migration is not ready")
+        phase6 = conn.execute(
+            """SELECT 1 FROM analytics_schema_migrations
+               WHERE version='007_behavioral_feature_store'"""
+        ).fetchone()
+        if not phase6:
+            raise HTTPException(status_code=503, detail="Analytics Phase 6 migration is not ready")
     except HTTPException:
         raise
     except Exception:
@@ -548,5 +558,6 @@ def ready(conn=Depends(get_conn)):
 # Register v1 before the legacy v0 route; existing clients remain supported.
 from analytics_service.event_time_api import router as event_time_router
 router.include_router(friction_router)
+router.include_router(feature_router)
 app.include_router(event_time_router)
 app.include_router(router)

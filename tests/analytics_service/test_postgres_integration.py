@@ -41,7 +41,10 @@ def verify_analytics_database():
                  "analytics_loop_detection_jobs", "analytics_loop_detections",
                  "analytics_loop_occurrences", "analytics_loop_occurrence_entries",
                  "analytics_friction_jobs", "analytics_friction_findings",
-                 "analytics_friction_evidence")
+                 "analytics_friction_evidence", "analytics_feature_definitions",
+                 "analytics_feature_jobs", "analytics_feature_materializations",
+                 "analytics_feature_values", "analytics_feature_backfills",
+                 "analytics_feature_backfill_checkpoints")
         row = conn.execute(
             "SELECT " + ", ".join(
                 f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in names
@@ -1347,3 +1350,36 @@ def test_phase5_postgres_worker_load_100k_events_four_concurrent_workers(client,
         plan_text = " ".join(row["QUERY PLAN"] for row in plan)
         assert "Execution Time" in plan_text
     assert elapsed < 120, f"100k PostgreSQL worker load exceeded 120s: {elapsed:.2f}s"
+
+def test_feature_definition_discovery_and_self_scoped_session_lookup(client, db):
+    response = client.get("/analytics/features/definitions")
+    assert response.status_code == 200
+    payload = response.json()
+    keys = {item["feature_key"] for item in payload["items"]}
+    assert "session_navigation_count" in keys
+    assert "session_active_duration_seconds" in keys
+    assert "session_confirmed_loop_count" in keys
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    foreign_session = uuid4()
+    foreign_user = uuid4()
+    with psycopg.connect(_DSN) as conn:
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,
+                session_policy_version,reconstruction_status,reconstruction_version,event_count)
+               VALUES (%s,%s,%s,now(),now(),'identity-session-v1/no-inactivity-timeout',
+                       'trusted','journey-v1',0)""",
+            (foreign_session,foreign_user,uuid4()),
+        )
+    missing = client.get(
+        f"/analytics/features/me/sessions/{uuid4()}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert missing.status_code == 404
+    idor = client.get(
+        f"/analytics/features/me/sessions/{foreign_session}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert idor.status_code == 404
