@@ -22,6 +22,7 @@ class DailyObservation:
     eligible: bool = True
     stale: bool = False
     carried_forward: bool = False
+    source_gap_verified: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.close) or not isfinite(self.shares) or self.close <= 0 or self.shares <= 0:
@@ -116,7 +117,8 @@ def calculate_index(
                     )
                 previous = previous_rows[symbol]
                 current_rows[symbol] = DailyObservation(
-                    symbol, date, previous.close, previous.shares, eligible=True, stale=True, carried_forward=True
+                    symbol, date, previous.close, previous.shares,
+                    eligible=True, stale=True, carried_forward=True,
                 )
 
         ineligible = sorted(s for s in active if not current_rows[s].eligible)
@@ -138,9 +140,14 @@ def calculate_index(
                         f"stale observation must carry forward the previous close on {date}: {symbol}"
                     )
                 stale_runs[symbol] = stale_runs.get(symbol, 0) + 1
-                if stale_runs[symbol] > max_stale_sessions:
+                stale_limit = 30 if row.source_gap_verified else max_stale_sessions
+                if row.source_gap_verified and not row.carried_forward:
                     raise IndexCalculationError(
-                        f"stale-price limit ({max_stale_sessions} sessions) exceeded for {symbol} on {date}"
+                        f"verified no-price gap must use a carried-forward close for {symbol} on {date}"
+                    )
+                if stale_runs[symbol] > stale_limit:
+                    raise IndexCalculationError(
+                        f"stale-price limit ({stale_limit} sessions) exceeded for {symbol} on {date}"
                     )
                 stale.append(symbol)
             else:
@@ -219,7 +226,14 @@ def calculate_index(
             "excluded_stale": 0,
             "stale_constituents": stale,
             "stale_count": len(stale),
-            "stale_price_policy": {"mode": "carry_forward", "max_consecutive_sessions": max_stale_sessions},
+            "stale_price_policy": {
+                "mode": "carry_forward",
+                "max_unverified_consecutive_sessions": max_stale_sessions,
+                "max_verified_no_price_record_sessions": 30,
+            },
+            "source_gap_verified_constituents": [
+                symbol for symbol in stale if current_rows[symbol].source_gap_verified
+            ],
             "weights": closing_weights,
             "applied_weights": applied_weights,
             "active_constituents": sorted(active),
