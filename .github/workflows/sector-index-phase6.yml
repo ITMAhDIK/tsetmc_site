@@ -1,0 +1,50 @@
+name: Sector Indices Phase 6 UI
+on:
+  push:
+    branches: [own_index]
+    paths:
+      - "docs/index.html"
+      - "docs/analytics.js"
+      - "docs/sector-indices.css"
+      - "docs/sector-indices-data.js"
+      - "tests/pages/sector_indices.test.cjs"
+      - ".github/workflows/sector-index-phase6.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frontend-and-phases-0-5:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test sector-index UI data contracts
+        run: node --test tests/pages/sector_indices.test.cjs tests/pages/analytics.test.cjs
+      - name: Verify JSX and page integration markers
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          html = Path("docs/index.html").read_text(encoding="utf-8")
+          required = ["SectorIndicesPage", "sector-indices", "/api/v1/sector-indices", "SectorMiniChart"]
+          missing = [item for item in required if item not in html]
+          assert not missing, f"Missing UI integration markers: {missing}"
+          assert "نمونه" in html and "هیچ مقدار نمونه‌ای" in html
+          print("Sector Indices page integration markers: OK")
+          PY
+      - name: Run Phase 0-5 regression suite
+        run: |
+          python -m pytest -q \
+            tests/test_sector_index_phase0_audit.py \
+            tests/test_sector_index_engine.py \
+            tests/test_sector_index_integration.py \
+            tests/test_sector_index_phase2.py \
+            tests/test_sector_index_phase3_checkpoint.py \
+            tests/test_sector_index_phase4_validation.py \
+            tests/test_sector_index_phase5_api.py
