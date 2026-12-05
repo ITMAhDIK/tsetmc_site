@@ -143,12 +143,15 @@ class CheckpointedBackfillTests(unittest.TestCase):
             DailyObservation("A", "2026-01-01", 100, 100),
             DailyObservation("B", "2026-01-01", 100, 50),
             DailyObservation("A", "2026-01-02", 110, 100),
+            DailyObservation("A", "2026-01-05", 111, 100),
+            DailyObservation("A", "2026-01-06", 112, 100),
+            DailyObservation("A", "2026-01-07", 113, 100),
         )
-        with self.assertRaisesRegex(ValueError, "missing active constituent"):
+        with self.assertRaisesRegex(ValueError, "stale-price limit"):
             self.run_job(incomplete)
         self.assertEqual(self.checkpoint_count("sector_cap_price"), 1)
         errors = self.checkpoints.errors("10")
-        self.assertEqual(errors[-1]["error_date"], "2026-01-02")
+        self.assertEqual(errors[-1]["error_date"], "2026-01-07")
         self.assertIn("B", errors[-1]["message"])
         self.assertEqual(errors[-1]["instrument_id"], "B")
 
