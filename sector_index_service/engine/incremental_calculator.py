@@ -139,6 +139,10 @@ def calculate_next_index_point(
     stale = []
     for key in sorted(active):
         row = current_rows[key]
+        if row.source_gap_verified and (not row.stale or not row.carried_forward):
+            raise IndexCalculationError(
+                f"verified no-price gap must be stale and carried forward for {key} on {day}"
+            )
         if row.stale:
             if key not in continuing:
                 raise IndexCalculationError(f"new constituent has stale entry price on {day}: {key}")
