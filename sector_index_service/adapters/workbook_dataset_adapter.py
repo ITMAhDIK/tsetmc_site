@@ -64,6 +64,85 @@ def _iso(value: Any) -> str | None:
     return None
 
 
+def _jalali_to_iso(value: Any) -> str | None:
+    if isinstance(value, (datetime, date)):
+        return value.date().isoformat() if isinstance(value, datetime) else value.isoformat()
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    digit_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+    raw = raw.translate(digit_map).replace("-", "/")
+    match = re.fullmatch(r"(\d{4})/(\d{1,2})/(\d{1,2})", raw)
+    if not match:
+        return _iso(raw)
+    jy, jm, jd = map(int, match.groups())
+    if not (1 <= jm <= 12 and 1 <= jd <= (31 if jm <= 6 else 30)):
+        return None
+    jy += 1595
+    days = -355668 + (365 * jy) + (jy // 33 * 8) + ((jy % 33 + 3) // 4) + jd
+    if jm < 7:
+        days += (jm - 1) * 31
+    else:
+        days += ((jm - 7) * 30) + 186
+    gy = 400 * (days // 146097)
+    days %= 146097
+    if days > 36524:
+        gy += 100 * ((days - 1) // 36524)
+        days = (days - 1) % 36524
+        if days >= 365:
+            days += 1
+    gy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        gy += (days - 1) // 365
+        days = (days - 1) % 365
+    gd = days + 1
+    leap = (gy % 4 == 0 and gy % 100 != 0) or gy % 400 == 0
+    month_lengths = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    gm = 1
+    while gm <= 12 and gd > month_lengths[gm - 1]:
+        gd -= month_lengths[gm - 1]
+        gm += 1
+    if gm > 12:
+        return None
+    return date(gy, gm, gd).isoformat()
+
+
+def _read_verified_price_gaps(workbook, warnings: list[str], instrument_id: str) -> tuple[tuple[str, str], ...]:
+    if "data_gaps" not in workbook.sheetnames:
+        return ()
+    ws = workbook["data_gaps"]
+    headers, indexes = _sheet_headers(ws)
+    required = {"date_from", "date_to", "field", "reason", "attempted_resolution", "endpoint"}
+    if not required.issubset(indexes):
+        warnings.append(f"{instrument_id}: data_gaps sheet lacks price-gap evidence columns")
+        return ()
+    max_column = max(indexes[name] for name in required) + 1
+    intervals = set()
+    for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
+        field = str(row[indexes["field"]] or "").strip().lower()
+        reason = str(row[indexes["reason"]] or "").strip().lower()
+        resolution = str(row[indexes["attempted_resolution"]] or "").strip().lower()
+        endpoint = str(row[indexes["endpoint"]] or "").strip().lower()
+        if (
+            "price" not in field
+            or reason != "no_price_record_for_date"
+            or "prev_close_price" not in resolution
+            or endpoint != "closing_price_daily_list"
+        ):
+            continue
+        start = _jalali_to_iso(row[indexes["date_from"]])
+        end = _jalali_to_iso(row[indexes["date_to"]])
+        if start and end and start <= end:
+            intervals.add((start, end))
+    if intervals:
+        warnings.append(
+            f"{instrument_id}: {len(intervals)} explicit no-price-record interval(s) include a separate previous-close reference; "
+            "carried values will be flagged stale and limited to 30 consecutive group sessions"
+        )
+    return tuple(sorted(intervals))
+
+
 def _positive(value: Any) -> float | None:
     if value is None or value == "":
         return None
@@ -296,6 +375,7 @@ def load_workbook_dataset(
             membership_source = (
                 reference_row.get("source", "sector_reference") if reference_group else "workbook_metadata"
             )
+            verified_price_gaps = _read_verified_price_gaps(workbook, warnings, instrument_id)
             if membership_source == "workbook_metadata":
                 warnings.append(
                     f"{instrument_id}: group code sourced from explicit workbook metadata field, not the enriched sector reference"
@@ -322,6 +402,7 @@ def load_workbook_dataset(
                 "prices": prices, "shares": shares_asof, "common_dates": common,
                 "actions": actions, "warnings": warnings, "filename": path.name,
                 "membership_source": membership_source,
+                "verified_price_gaps": verified_price_gaps,
             }
         finally:
             workbook.close()
@@ -371,6 +452,9 @@ def load_workbook_dataset(
         observations = []
         constituents = []
         actions = []
+        group_calendar = sorted({
+            day for record in usable.values() for day in record["common_dates"]
+        })
         for instrument_id, record in sorted(usable.items()):
             member_start = first_dates[instrument_id]
             constituents.append(Constituent(instrument_id, group_code, member_start))
@@ -379,6 +463,25 @@ def load_workbook_dataset(
                     observations.append(DailyObservation(
                         instrument_id, day, record["prices"][day], record["shares"][day]
                     ))
+
+            # The workbook gap register explicitly records dates with no price row
+            # while stating that prev_close_price is available separately. On those
+            # exact group sessions, carry the last valid close/share snapshot and
+            # mark it as source-gap-verified (never as an ordinary fresh price).
+            common_dates = sorted(record["common_dates"])
+            for gap_start, gap_end in record.get("verified_price_gaps", ()):
+                for day in group_calendar:
+                    if day < max(member_start, gap_start) or day > gap_end or day in record["common_dates"]:
+                        continue
+                    previous_days = [candidate for candidate in common_dates if candidate < day]
+                    if not previous_days:
+                        continue
+                    previous_day = previous_days[-1]
+                    observations.append(DailyObservation(
+                        instrument_id, day, record["prices"][previous_day], record["shares"][previous_day],
+                        eligible=True, stale=True, carried_forward=True, source_gap_verified=True,
+                    ))
+
             actions.extend(
                 action for action in record["actions"]
                 if action.effective_date >= member_start
