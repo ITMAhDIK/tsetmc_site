@@ -5,9 +5,9 @@ the index calculator. No source database is opened or modified here.
 """
 from __future__ import annotations
 
-from ..engine.constituent_manager import active_constituents
-from ..engine.corporate_actions import actions_by_instrument_date
-from ..engine.total_return import constituent_return
+from .engine.constituent_manager import active_constituents
+from .engine.corporate_actions import actions_by_instrument_date
+from .engine.total_return import constituent_return
 
 
 def build_member_daily_analytics(
