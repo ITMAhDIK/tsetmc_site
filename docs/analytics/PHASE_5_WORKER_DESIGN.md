@@ -19,7 +19,7 @@ Run with `python -m analytics_service.friction.worker`. The process uses the ded
 
 - One unique job per Analytics session.
 - Worker claims use `SKIP LOCKED`.
-- Lease duration: 120 seconds.
+- Lease duration: 180 seconds, exceeding the detector's 120-second hard processing ceiling to leave room for PostgreSQL reads and atomic persistence.
 - Retry limit: 8; backoff capped at 300 seconds.
 - Detector processing budget: 30 seconds by default; configurable between 0.1 and 120 seconds. A time-bound violation fails the job visibly.
 - Duplicate delivery is idempotent by deterministic finding keys and transactional replacement.

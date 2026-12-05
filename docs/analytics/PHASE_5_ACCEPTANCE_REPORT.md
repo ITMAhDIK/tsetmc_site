@@ -2,7 +2,9 @@
 
 ## Status
 
-`BLOCKED_PENDING_CI` — implementation and tests have been added to `database-optimizer`; final acceptance awaits the complete CI run and inspection of its logs.
+`PASS_WITH_LIMITATIONS` — the complete GitHub Actions Python test workflow passed on `database-optimizer` at commit `e6079dfa6e1fbe99d9cb59dfbee74fe48eddc504`. This is an automated acceptance result only; it is not production-release approval.
+
+CI run: [47567700726](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47567700726)
 
 ## Scope delivered
 
@@ -17,6 +19,17 @@
 - Retention invalidation and consent/session cascades.
 - Unit, SDK, PostgreSQL, concurrency, lease-expiry and IDOR coverage.
 
+## CI evidence
+
+- Workflow job: `pytest` — **success**.
+- Analytics unit and PostgreSQL integration tests: **138 passed**.
+- Complete repository test suite: **686 passed, 5 skipped**.
+- Fresh Analytics migration 006 and migration-history check: **passed**.
+- Legacy Analytics forward-migration preservation check: **passed**.
+- Frontend Analytics SDK syntax and Node tests: **passed**.
+- Phase 5 synthetic detector benchmark at 100 / 1,000 / 10,000 / 100,000 entries, both low- and high-friction: **passed**.
+- 100,000-entry detector-only timings: **0.569062 s** low-friction and **0.640153 s** high-friction.
+
 ## Deferred signal families
 
 Dead-click detection, validation-error repetition, failed-search repetition, filter-adjustment friction, loading delays and navigation abandonment are not emitted. Required outcome producers, expected-outcome contracts, reason-code registries or approved session-end evidence are missing. No synthetic events are invented.
@@ -25,7 +38,7 @@ Dead-click detection, validation-error repetition, failed-search repetition, fil
 
 | Criterion | Status | Evidence / limitation |
 |---|---|---|
-| Branch isolation | Pending final ref verification | All writes explicitly target `database-optimizer` |
+| Branch isolation | Verified for this CI commit | Workflow checked out `database-optimizer` at the exact SHA above |
 | Taxonomy and definitions | Implemented | Phase 5 taxonomy/signal docs |
 | Repeated click evidence | Implemented | Trusted source marker, registered target, per-client chronology |
 | Dead-click false positives | Safe by omission | No expected-outcome correlation; not emitted |
@@ -33,15 +46,21 @@ Dead-click detection, validation-error repetition, failed-search repetition, fil
 | Abandonment | Deferred | Phase 3 session end remains unknown; no inactivity timeout |
 | Phase 4 integration | Conditional/context only | Current job/generation/version/evidence validation; no classification upgrade |
 | Determinism/idempotency | Implemented | Stable evidence hash/UUIDv5 and atomic replacement |
-| Worker concurrency/lease | CI pending | SKIP LOCKED; distinct-job and lease-reclaim tests added |
-| Crash/restart during transaction | Not fully verified | Lease reclaim tested; process-kill recovery test remains operational gate |
-| Consent/retention | Implemented | Transactional recheck, cascades and retention invalidation tests |
-| API/IDOR | CI pending | Self-scoped APIs and cross-user 404 test added |
-| Migration | CI pending | Fresh and legacy runner paths |
-| Performance | CI pending | Synthetic detector-only 100k benchmark; no PostgreSQL worker load test |
+| Worker concurrency/lease | CI passed | `SKIP LOCKED`, distinct-job claim and expired-lease reclaim tests |
+| Crash/restart during transaction | Not fully verified | Expired-lease reclaim is tested; process-kill recovery during live materialization remains an operational gate |
+| Consent/retention | CI passed | Transactional recheck, cascades and retention invalidation tests |
+| API/IDOR | CI passed | Self-scoped APIs and cross-user 404 test |
+| Migration | CI passed | Fresh migration and legacy forward-migration checks |
+| Performance | Limited pass | Synthetic detector-only 100k benchmark; no PostgreSQL worker load test |
 | Production deployment/alerts | Not verified | Compose definition only |
 | Browser automation | Not verified | SDK unit test only; no full browser runner |
 
-## Final status rule
+## Remaining release gates
 
-Do not report unconditional PASS. After CI, choose `PASS_WITH_LIMITATIONS` only if all automated tests and migration checks pass; otherwise remain `BLOCKED` or `FAIL` and report exact failing evidence.
+1. Re-run CI after the lease-duration hardening change.
+2. Run a process-kill/restart test during a live PostgreSQL materialization transaction.
+3. Exercise PostgreSQL worker throughput and query plans with 100,000-entry sessions and concurrent workers.
+4. Run full browser automation against the actual application controls.
+5. Verify production deployment, alert delivery, secret management and operational monitoring.
+
+Do not report unconditional PASS. Phase 5 remains `PASS_WITH_LIMITATIONS` until the operational release gates above are completed.

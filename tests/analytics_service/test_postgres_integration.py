@@ -912,7 +912,7 @@ def test_phase5_detects_click_burst_and_associates_only_valid_phase4_context(cli
 
 def test_phase5_worker_claims_distinct_jobs_and_reclaims_expired_lease(client, db):
     from concurrent.futures import ThreadPoolExecutor
-    from analytics_service.friction.worker import claim_job
+    from analytics_service.friction.worker import claim_job, LEASE_SECONDS
     sessions = []
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         for _ in range(2):
@@ -954,6 +954,12 @@ def test_phase5_worker_claims_distinct_jobs_and_reclaims_expired_lease(client, d
 
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         assert claim_job(conn, "no-free-job") is None
+        lease = conn.execute(
+            """SELECT EXTRACT(EPOCH FROM (lease_expires_at-now())) AS seconds
+               FROM analytics_friction_jobs WHERE analytics_session_id=%s""",
+            (sessions[0],),
+        ).fetchone()
+        assert lease["seconds"] >= LEASE_SECONDS - 5
         conn.execute(
             """UPDATE analytics_friction_jobs SET lease_expires_at=now()-interval '1 second'
                WHERE analytics_session_id=%s""", (sessions[0],)

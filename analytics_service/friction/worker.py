@@ -18,12 +18,13 @@ from analytics_service.friction.taxonomy import (
 )
 
 LOG = logging.getLogger("tloomberg.analytics.friction")
+LEASE_SECONDS = 180  # Exceeds the detector hard limit plus PostgreSQL overhead.
 
 
 def claim_job(conn, worker_id: str):
     with conn.transaction():
         return conn.execute(
-            """WITH candidate AS (
+            f"""WITH candidate AS (
                  SELECT id FROM analytics_friction_jobs
                  WHERE (status='pending' AND available_at<=now())
                     OR (status='running' AND lease_expires_at<now())
@@ -31,7 +32,7 @@ def claim_job(conn, worker_id: str):
                )
                UPDATE analytics_friction_jobs j
                SET status='running',attempts=j.attempts+1,lease_owner=%s,
-                   lease_expires_at=now()+interval '120 seconds',updated_at=now()
+                   lease_expires_at=now()+interval '{LEASE_SECONDS} seconds',updated_at=now()
                FROM candidate c WHERE j.id=c.id
                RETURNING j.id,j.analytics_session_id,j.source_timeline_generation,
                          j.source_loop_generation,j.attempts""",
