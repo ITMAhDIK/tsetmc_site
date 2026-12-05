@@ -130,6 +130,9 @@ def dispatch_api(api, method, path, params, body):
                 return service.compare(params), 200, "json"
             if rest == ["sector-indices", "rankings"]:
                 return service.rankings(params), 200, "json"
+            if rest == ["sector-indices", "analytics"]:
+                from sector_index_service.analytics import SectorIndexAnalyticsService
+                return SectorIndexAnalyticsService(connection).dashboard(params), 200, "json"
             if len(rest) == 2:
                 return service.detail(rest[1]), 200, "json"
             if len(rest) == 3 and rest[2] == "history":
