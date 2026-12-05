@@ -201,6 +201,35 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
         self.assertTrue(carried.carried_forward)
         self.assertTrue(carried.source_gap_verified)
 
+    def test_verified_gap_adapter_materializes_at_most_three_group_sessions(self):
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 100), ("2026-01-06", 110)],
+            share_rows=[("2026-01-01", 1000), ("2026-01-06", 1000)],
+            data_gaps=[(
+                "A", "2026-01-02", "2026-01-05", "price/market_value", None, None,
+                "no_price_record_for_date",
+                "no price record; prev_close_price is provided separately",
+                False, "closing_price_daily_list",
+            )],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [(f"2026-01-0{day}", 200 + day) for day in range(1, 7)],
+            share_rows=[("2026-01-01", 1000), ("2026-01-06", 1000)],
+        )
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        carried_days = sorted(
+            row.date for row in group.observations
+            if row.instrument_id == self.ids[0] and row.source_gap_verified
+        )
+        self.assertEqual(carried_days, ["2026-01-02", "2026-01-03", "2026-01-04"])
+        self.assertNotIn(
+            (self.ids[0], "2026-01-05"),
+            {(row.instrument_id, row.date) for row in group.observations},
+        )
+        self.assertTrue(any("only the first 3 are carried" in warning for warning in group.warnings))
+
     def test_shareholder_snapshot_gap_is_never_misclassified_as_a_price_gap(self):
         make_workbook(
             self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
