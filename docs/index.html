@@ -58,6 +58,7 @@
   </style>
   <link rel="stylesheet" href="./ui-refresh.css" />
   <link rel="stylesheet" href="./analytics.css" />
+  <link rel="stylesheet" href="./sector-indices.css" />
   <link rel="icon" type="image/png" href="./assets/tloomberg-favicon.png" />
   <link rel="apple-touch-icon" href="./assets/tloomberg-favicon.png" />
   <link rel="stylesheet" href="./brand-assets.css" />
@@ -71,6 +72,7 @@
 
   <script src="./analytics-config.js"></script>
   <script src="./analytics.js"></script>
+  <script src="./sector-indices-data.js"></script>
   <script type="text/babel" data-presets="react">
     const { useState, useEffect, useMemo, useRef, useCallback, useContext } = React;
     const ChartAccessContext = React.createContext({ allowed: false, onUpgrade: () => {} });
@@ -2905,6 +2907,7 @@
     // --- 12. Root Shell ---
     const NAV_PAGES = [
       { id: 'market', label: 'نمای کلی بازار' },
+      { id: 'sector-indices', label: 'شاخص‌ها' },
       { id: 'stock', label: 'صفحهٔ نماد' },
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
@@ -2925,6 +2928,170 @@
         if (allowed.includes(saved)) return saved;
       } catch (_) {}
       return fallback;
+    }
+
+
+    // --- Sector Indices Phase 6: API-backed dashboard (no demo values) ---
+    function SectorMiniChart({ points = [], color = '#22c55e', height = 88 }) {
+      const valid = points.filter(p => Number.isFinite(Number(p.value)));
+      if (valid.length < 2) return <div className="si-chart-empty">دادهٔ تاریخی کافی نیست</div>;
+      const values = valid.map(p => Number(p.value));
+      const min = Math.min(...values), max = Math.max(...values);
+      const span = max - min || 1;
+      const coords = values.map((v, i) => {
+        const x = 4 + i * (292 / Math.max(1, values.length - 1));
+        const y = height - 8 - ((v - min) / span) * (height - 16);
+        return `${x},${y}`;
+      }).join(' ');
+      return <svg className="si-mini-chart" viewBox={`0 0 300 ${height}`} role="img" aria-label="نمودار تاریخی شاخص">
+        <polyline points={coords} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>;
+    }
+
+    function SectorIndicesPage({ theme, dateMode }) {
+      const [items, setItems] = useState([]);
+      const [names, setNames] = useState({});
+      const [rankings, setRankings] = useState({});
+      const [histories, setHistories] = useState({});
+      const [selected, setSelected] = useState('');
+      const [detail, setDetail] = useState(null);
+      const [detailBusy, setDetailBusy] = useState(false);
+      const [period, setPeriod] = useState('20');
+      const [returnType, setReturnType] = useState('price');
+      const [loading, setLoading] = useState(true);
+      const [error, setError] = useState('');
+      const [historyBusy, setHistoryBusy] = useState(false);
+      const dataTools = window.SectorIndicesData;
+
+      const refresh = useCallback(async () => {
+        setLoading(true); setError('');
+        try {
+          const [list, rank, registry] = await Promise.all([
+            apiFetch('/api/v1/sector-indices?status=active'),
+            apiFetch('/api/v1/sector-indices/rankings?index_type=sector_cap_price'),
+            fetch('./data/instrument_sectors.json').then(r => r.ok ? r.json() : null).catch(() => null),
+          ]);
+          const labelMap = {};
+          Object.values(registry?.instruments || {}).forEach(row => {
+            if (row.cSecVal && row.lSecVal) labelMap[String(row.cSecVal)] = row.lSecVal;
+          });
+          setNames(labelMap);
+          setItems(Array.isArray(list.items) ? list.items : []);
+          setRankings(rank.rankings || {});
+        } catch (e) {
+          setError(e.message || 'دریافت اطلاعات شاخص‌ها ناموفق بود');
+        } finally { setLoading(false); }
+      }, []);
+
+      useEffect(() => { refresh(); }, [refresh]);
+
+      const groups = useMemo(() => dataTools ? dataTools.buildGroups(items, names) : [], [items, names]);
+      const groupByCode = useMemo(() => Object.fromEntries(groups.map(g => [g.sector_code, g])), [groups]);
+      const positive = groups.filter(g => Number(g.daily_return) > 0).length;
+      const negative = groups.filter(g => Number(g.daily_return) < 0).length;
+      const best = [...groups].filter(g => g.daily_return !== null).sort((a,b) => b.daily_return-a.daily_return)[0];
+      const worst = [...groups].filter(g => g.daily_return !== null).sort((a,b) => a.daily_return-b.daily_return)[0];
+      const momentum = (rankings['20d'] || []).filter(x => Number.isFinite(Number(x.return_pct))).sort((a,b)=>b.return_pct-a.return_pct)[0];
+
+      const fetchHistories = useCallback(async () => {
+        if (Object.keys(histories).length || !groups.length) return;
+        setHistoryBusy(true);
+        try {
+          const results = await Promise.all(groups.map(async g => {
+            try {
+              const res = await apiFetch(`/api/v1/sector-indices/${encodeURIComponent(g.sector_code)}/history?index_type=sector_cap_price&limit=5000`);
+              return [g.sector_code, res.items || []];
+            } catch (_) { return [g.sector_code, []]; }
+          }));
+          setHistories(Object.fromEntries(results));
+        } finally { setHistoryBusy(false); }
+      }, [groups, histories]);
+
+      const heatmap = useMemo(() => groups.map(g => {
+        const rows = histories[g.sector_code] || [];
+        const offset = Number(period);
+        const value = dataTools ? dataTools.periodReturn(rows, offset) : null;
+        return {...g, period_return: value};
+      }), [groups, histories, period]);
+
+      const rotation = useMemo(() => dataTools ? dataTools.rotationMap(groups, histories) : [], [groups, histories]);
+
+      const openDetail = async code => {
+        setSelected(code); setDetail(null); setDetailBusy(true);
+        try {
+          const [d, cap, equal, members] = await Promise.all([
+            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}`),
+            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/history?index_type=sector_cap_price&limit=5000`),
+            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/history?index_type=sector_equal_price&limit=5000`).catch(()=>({items:[]})),
+            apiFetch(`/api/v1/sector-indices/${encodeURIComponent(code)}/constituents?index_type=sector_cap_price`),
+          ]);
+          setDetail({definition:d, cap:cap.items||[], equal:equal.items||[], members:members.items||[]});
+        } catch(e) { setError(e.message || 'دریافت جزئیات گروه ناموفق بود'); }
+        finally { setDetailBusy(false); }
+      };
+
+      const selectedGroup = groupByCode[selected];
+      const selectedRows = detail?.definition?.indices || [];
+      const currentCap = selectedRows.find(x=>x.index_type==='sector_cap_price');
+      const currentEqual = selectedRows.find(x=>x.index_type==='sector_equal_price');
+      const rangeMap = {'1':'روزانه','5':'هفتگی','20':'ماهانه','60':'سه‌ماهه','120':'شش‌ماهه','240':'سالانه'};
+
+      return <section className="si-page" dir="rtl">
+        <div className="si-heading">
+          <div><span className="si-eyebrow">TLOOMBERG · SECTOR INTELLIGENCE</span><h1>شاخص‌های گروه‌های بورسی</h1><p>عملکرد گروه‌ها بر پایهٔ شاخص‌های وزنی و هم‌وزن؛ داده‌ها مستقیماً از سرویس شاخص‌ها دریافت می‌شوند.</p></div>
+          <button type="button" className="si-refresh" onClick={refresh} disabled={loading}>↻ به‌روزرسانی</button>
+        </div>
+        {error && <div className="si-alert" role="alert">{error}</div>}
+        {loading ? <div className="si-loading">در حال دریافت داده‌های واقعی شاخص‌ها…</div> : groups.length === 0 ? <div className="si-empty"><strong>هنوز داده‌ای برای نمایش وجود ندارد</strong><span>پس از محاسبه و ذخیرهٔ شاخص‌ها توسط موتور فازهای قبل، گروه‌های فعال در این صفحه ظاهر می‌شوند. هیچ مقدار نمونه‌ای جایگزین دادهٔ واقعی نمی‌شود.</span></div> : <>
+          <div className="si-kpis">
+            <article><small>گروه‌های فعال</small><strong>{fmtNum(groups.length)}</strong><span>دارای حداقل یک سری ثبت‌شده</span></article>
+            <article><small>بهترین گروه امروز</small><strong className="si-up">{best?.name || '—'}</strong><span>{best ? fmtPct(best.daily_return*100) : 'بازده روزانه در دسترس نیست'}</span></article>
+            <article><small>ضعیف‌ترین گروه امروز</small><strong className="si-down">{worst?.name || '—'}</strong><span>{worst ? fmtPct(worst.daily_return*100) : 'بازده روزانه در دسترس نیست'}</span></article>
+            <article><small>بیشترین مومنتوم ۲۰روزه</small><strong>{momentum ? (names[momentum.sector_code] || momentum.sector_code) : '—'}</strong><span>{momentum ? fmtPct(momentum.return_pct) : 'تاریخچهٔ کافی موجود نیست'}</span></article>
+            <article><small>گروه‌های مثبت / منفی</small><strong><span className="si-up">{fmtNum(positive)}</span> / <span className="si-down">{fmtNum(negative)}</span></strong><span>براساس آخرین بازده روزانهٔ ثبت‌شده</span></article>
+          </div>
+
+          <section className="si-panel">
+            <div className="si-section-head"><div><h2>نمای کلی گروه‌ها</h2><p>مقادیر شاخص آخرین روز موجود؛ بازده ماهانه بر مبنای ۲۰ مشاهدهٔ معاملاتی.</p></div><span className="si-live-dot">دادهٔ API</span></div>
+            <div className="si-table-wrap"><table className="si-table"><thead><tr><th>گروه</th><th>شاخص وزنی</th><th>شاخص هم‌وزن</th><th>بازده روزانه</th><th>بازده ماهانه</th><th>نمادها</th><th></th></tr></thead>
+              <tbody>{groups.map(g=><tr key={g.sector_code} className={selected===g.sector_code?'is-selected':''}>
+                <td><strong>{g.name}</strong><small>کد گروه: {toFa(g.sector_code)}</small></td>
+                <td className="num">{fmtNum(g.cap?.latest_value)}</td><td className="num">{fmtNum(g.equal?.latest_value)}</td>
+                <td className={g.daily_return>0?'si-up':g.daily_return<0?'si-down':''}>{g.daily_return==null?'—':fmtPct(g.daily_return*100)}</td>
+                <td>{g.monthly_return==null?'—':fmtPct(g.monthly_return*100)}</td><td>{fmtNum(g.cap?.constituent_count ?? g.equal?.constituent_count)}</td>
+                <td><button type="button" className="si-link" onClick={()=>openDetail(g.sector_code)}>جزئیات ←</button></td>
+              </tr>)}</tbody></table></div>
+          </section>
+
+          <section className="si-panel">
+            <div className="si-section-head"><div><h2>نقشهٔ حرارتی گروه‌ها</h2><p>رنگ و اندازهٔ کارت بر اساس بازده واقعی در بازهٔ انتخابی است.</p></div>
+              <select value={period} onChange={e=>{setPeriod(e.target.value);fetchHistories();}} aria-label="بازهٔ نقشهٔ حرارتی">{Object.entries(rangeMap).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
+            </div>
+            {historyBusy && !Object.keys(histories).length ? <div className="si-loading">در حال دریافت تاریخچهٔ گروه‌ها…</div> :
+              <div className="si-heatmap">{heatmap.map(g=><button type="button" key={g.sector_code} onClick={()=>openDetail(g.sector_code)} className={`si-heat-cell ${g.period_return==null?'is-neutral':g.period_return>=0?'is-positive':'is-negative'}`}>
+                <strong>{g.name}</strong><span>{g.period_return==null?'—':fmtPct(g.period_return*100)}</span><small>{toFa(g.sector_code)}</small>
+              </button>)}</div>}
+          </section>
+
+          <section className="si-panel">
+            <div className="si-section-head"><div><h2>چرخش و رتبه‌بندی گروه‌ها</h2><p>قدرت نسبی به‌صورت بازده ۲۰روزهٔ هر گروه نسبت به میانهٔ گروه‌های موجود محاسبه می‌شود؛ مومنتوم، تغییر قدرت نسبی بین دو پنجرهٔ متوالی است.</p></div></div>
+            <div className="si-rrg-legend"><span>Improving · در حال بهبود</span><span>Leading · پیشرو</span><span>Weakening · در حال تضعیف</span><span>Lagging · عقب‌مانده</span></div>
+            {historyBusy && !Object.keys(histories).length ? <div className="si-loading">در حال محاسبهٔ موقعیت گروه‌ها…</div> : <div className="si-rotation-grid">{rotation.map(g=><button type="button" key={g.sector_code} onClick={()=>openDetail(g.sector_code)} className={`si-rotation-card si-${g.quadrant.toLowerCase()}`}><strong>{g.name}</strong><span>{g.quadrant}</span><small>قدرت نسبی: {g.rs==null?'—':fmtPct(g.rs)} · مومنتوم: {g.momentum==null?'—':fmtPct(g.momentum)}</small></button>)}</div>}
+            <p className="si-disclaimer">این دسته‌بندی یک ابزار توصیفی و نسبی بر پایهٔ داده‌های موجود است؛ شاخص رسمی قدرت بازار نیست و توصیهٔ قطعی خرید یا فروش محسوب نمی‌شود.</p>
+          </section>
+
+          {selected && <section className="si-panel si-detail" aria-live="polite">
+            <div className="si-section-head"><div><h2>جزئیات {selectedGroup?.name || selected}</h2><p>مقایسهٔ دو روش وزن‌دهی و اعضای ثبت‌شده در آخرین تاریخ موجود.</p></div><button type="button" className="si-link" onClick={()=>{setSelected('');setDetail(null);}}>بستن</button></div>
+            {detailBusy ? <div className="si-loading">در حال دریافت تاریخچه و ترکیب گروه…</div> : detail && <>
+              <div className="si-detail-kpis"><div><small>شاخص وزنی</small><strong>{fmtNum(currentCap?.latest?.close_value)}</strong><span>{currentCap?.return_type || 'قیمت'}</span></div><div><small>شاخص هم‌وزن</small><strong>{fmtNum(currentEqual?.latest?.close_value)}</strong><span>{currentEqual?.return_type || 'قیمت'}</span></div><div><small>تعداد اعضا</small><strong>{fmtNum(detail.members.length)}</strong><span>اعضای واجد شرایط در تاریخ آخرین وزن</span></div></div>
+              <div className="si-charts"><article><h3>شاخص وزنی</h3><SectorMiniChart points={detail.cap.map(p=>({time:p.date,value:p.close_value}))} color="#38bdf8" /><small>{detail.cap.length?fmtGregorianDate(detail.cap[0].date)+' تا '+fmtGregorianDate(detail.cap[detail.cap.length-1].date):'تاریخچه موجود نیست'}</small></article><article><h3>شاخص هم‌وزن</h3><SectorMiniChart points={detail.equal.map(p=>({time:p.date,value:p.close_value}))} color="#34d399" /><small>{detail.equal.length?fmtGregorianDate(detail.equal[0].date)+' تا '+fmtGregorianDate(detail.equal[detail.equal.length-1].date):'تاریخچه موجود نیست'}</small></article></div>
+              <div className="si-subheading">نمادهای تشکیل‌دهنده</div>
+              {detail.members.length?<div className="si-table-wrap"><table className="si-table"><thead><tr><th>کد نماد</th><th>وزن ثبت‌شده</th><th>نوع وزن</th><th>وضعیت</th></tr></thead><tbody>{detail.members.map(m=><tr key={m.ins_code}><td className="num">{m.ins_code}</td><td>{m.weight==null?'—':fmtPct(m.weight*100)}</td><td>{m.weight_type||'—'}</td><td>{m.eligible?'مجاز':'—'}</td></tr>)}</tbody></table></div>:<div className="si-empty compact">ترکیب اعضا برای این تاریخ در API موجود نیست.</div>}
+              <div className="si-method-note">نسخهٔ فعلی API شاخص‌های گروه را ارائه می‌کند، اما سری شاخص کل و شاخص کل هم‌وزن را در قرارداد این فاز ندارد؛ بنابراین مقایسه با شاخص کل تا زمان اتصال منبع معتبر آن نمایش داده نمی‌شود.</div>
+            </>}
+          </section>}
+        </>}
+      </section>;
     }
 
     function App() {
@@ -3157,6 +3324,7 @@
           </header>
           <ChartAccessContext.Provider value={{ allowed: window.location.port === "8000" || window.TLOOMBERG_BOOTSTRAP?.entitlements?.includes("shareholders.graphs") === true, onUpgrade: () => navigateTo("account") }}>
           <main id="main-content" tabIndex={-1} className="app-main flex-1">
+            {page === 'sector-indices' && <SectorIndicesPage theme={theme} dateMode={dateMode} />}
             {page === 'market' && <MarketDashboardPage onOpenStock={openStock} onOpenInvestor={openInvestor} currency={currency} dateMode={dateMode} />}
             {page === 'stock' && <StockDetailPage symbol={activeSymbol} currency={currency} theme={theme} dateMode={dateMode} onOpenInvestor={openInvestor} />}
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
