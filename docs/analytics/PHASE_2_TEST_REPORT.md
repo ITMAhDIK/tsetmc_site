@@ -2,47 +2,66 @@
 
 ## Verified GitHub Actions result
 
-- Repository: ITMAhDIK/tsetmc_site
+- Repository: `ITMAhDIK/tsetmc_site`
 - Branch: `database-optimizer`
-- Verified implementation head at test time: `c5b60c96fc7b4eab5c91ff39bb358baa1a26a984`
-- Workflow: Python tests, run #2139
-- Run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47551238376
-- Job: `pytest` — SUCCESS
-- Full repository suite: **634 passed, 5 skipped in 27.81s**
+- Source commit tested: `3972405fe9bd8d2c6a08447e134e07a3ba80ca08`
+- Workflow: **Python tests**, run #2142
+- Run: https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47551890364
+- Job: `pytest` — **SUCCESS**
+- Full repository suite: **634 passed, 5 skipped in 32.71s**
 
-## Verified test groups
+## Focused test evidence
 
-- Frontend Analytics SDK validation and Node tests — PASS
-- SaaS migrations, checksum/lock checks and migration-history validation — PASS
-- Fresh disposable Identity, Commerce and Analytics database migrations — PASS
-- Analytics ingestion benchmark on disposable PostgreSQL — PASS
-- Forward migration against an existing legacy Analytics database — PASS
-- Phase 1 migration against existing legacy Analytics data — PASS
-- Analytics unit and PostgreSQL integration tests — PASS
-- Commerce PostgreSQL/API tests — PASS
-- Identity PostgreSQL/API tests — PASS
-- Market Data microservice and Phases 1–3 integration — PASS
-- Ownership microservice and shareholder contracts — PASS
-- Portfolio microservice and historical valuation contracts — PASS
-- Screener microservice and filter/export contracts — PASS
-- Phase 9 readiness and cross-platform integration tests — PASS
-- Complete repository test suite, including PostgreSQL integration — PASS
+| Test group | Result |
+|---|---:|
+| Browser Analytics SDK / SaaS Node test suite | 27 passed, 0 failed, 0 skipped |
+| Node syntax validation for `docs/analytics.js` and `docs/analytics-config.js` | PASS |
+| Analytics service + Analytics architecture tests | 89 passed |
+| Commerce tests | 33 passed |
+| Identity tests | 11 passed |
+| Market Data + Phases 1–3 integration | 33 passed |
+| Ownership + shareholder contracts | 31 passed |
+| Portfolio + valuation contracts | 30 passed |
+| Analytics/Screener contracts | 19 passed |
+| Phase 9 readiness and cross-platform integration | 64 passed |
+| Complete repository suite, including PostgreSQL integration | 634 passed, 5 skipped |
 
-Focused commands also reported 19 passed and 64 passed; these are subsets and are not additive to the full-suite count.
+The focused groups above are separate CI commands and are not additive to the full-suite count.
 
-## Coverage limitations (not covered by the green CI result)
+## PostgreSQL migration and compatibility
+
+- Fresh disposable Analytics database: migrations `001_analytics_core`, `002_event_time_ingestion` and `003_semantic_ui_instrumentation` were applied successfully; the migration manager reported three migrations recorded.
+- Existing legacy Analytics database: seeded an existing legacy `page_view`, then applied migrations 002 and 003; migration manager again reported three migrations recorded. The legacy event remained present and retained legacy-unavailable event-time semantics rather than receiving fabricated client timestamps.
+- Migration history and checksums passed.
+- CI PostgreSQL version: 16.16.
+
+## Synthetic ingestion benchmark
+
+The CI benchmark used a disposable PostgreSQL database and 1,000 synthetic events per scenario. All scenarios reported zero failed requests.
+
+| Scenario | Throughput (events/s) | Request P50 (ms) | Request P95 (ms) | Request P99 (ms) |
+|---|---:|---:|---:|---:|
+| Single event | 66.99 | 13.474 | 16.120 | 39.080 |
+| Full batch | 857.32 | 58.891 | 60.454 | 63.379 |
+| Duplicate-heavy | 2,281.94 | 22.384 | 23.457 | 23.767 |
+| Mixed valid/invalid | 848.17 | 54.275 | 59.617 | 140.888 |
+| Concurrent, 4 workers | 920.18 | 212.938 | 228.375 | 241.716 |
+
+The mixed scenario inserted 900 events and rejected 100 intentionally invalid events. The duplicate-heavy scenario acknowledged 1,000 duplicates. Environment: Python 3.12.16, PostgreSQL 16.16, GitHub-hosted Linux runner. These numbers are a synthetic CI baseline only, not a production-capacity guarantee or a browser/UI performance benchmark.
+
+## Coverage limitations not covered by the green CI result
 
 | Area | Status |
 |---|---|
-| Real-browser route/tab/nested-scroll tests | NOT RUN — no browser runner in inspected workflow |
+| Real-browser route/tab/nested-scroll tests | NOT RUN — no browser automation runner in the inspected workflow |
 | Actual frontend interaction performance | NOT RUN |
-| Production-scale/soak benchmark | NOT RUN |
+| Production-scale / soak benchmark | NOT RUN |
 | Portfolio, Investor History, Watchlist, Account and Admin semantic interactions | Lifecycle-only coverage |
-| Investor Network route | NOT PRESENT in the inspected frontend |
-| `loading_timeout` and `form_validation_error` | Deferred |
+| Investor Network route | Not present in the inspected frontend |
+| `loading_timeout` and `form_validation_error` producers | Deferred |
 
-Node.js deprecation and PostgreSQL test-fixture/server warnings appeared in the logs, but the job completed successfully. Expected append-only guard errors were emitted by negative tests; they did not fail the suite.
+Expected append-only guard errors appeared in negative PostgreSQL tests; the CI job itself completed successfully. GitHub also emitted a Node.js 20 action deprecation warning; it did not fail the job.
 
 ## Conclusion
 
-The full automated repository CI suite passed on the recorded head. This confirms the tested SDK, Analytics/PostgreSQL integration, migrations and listed service integration gates. It does **not** establish real-browser behavior, production UI performance or production-scale capacity.
+The full automated repository CI suite passed on source commit `3972405fe9bd8d2c6a08447e134e07a3ba80ca08`. This confirms the tested SDK, Analytics/PostgreSQL integration, migrations, legacy-data upgrade path and the listed repository integration gates. It does **not** establish real-browser behavior, production UI performance, or production-scale capacity.
