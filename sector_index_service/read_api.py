@@ -161,7 +161,7 @@ class SectorIndexReadService:
         codes = sorted({part.strip() for part in str(raw_codes).split(",") if part.strip()})
         if not 2 <= len(codes) <= 20:
             raise ValueError("sector_codes must contain between 2 and 20 distinct comma-separated codes")
-        index_type = str(params.get("index_type") or "sector_cap_price")
+        index_type = str(self._first(params.get("index_type")) or "sector_cap_price")
         if index_type not in SERIES_TYPES:
             raise ValueError("unsupported index_type")
         base_date = self._date(params.get("base_date"), "base_date")
@@ -204,7 +204,7 @@ class SectorIndexReadService:
                 "series": series}
 
     def rankings(self, params: Mapping[str, object]) -> dict[str, object]:
-        index_type = str(params.get("index_type") or "sector_cap_price")
+        index_type = str(self._first(params.get("index_type")) or "sector_cap_price")
         if index_type not in SERIES_TYPES:
             raise ValueError("unsupported index_type")
         as_of = self._date(params.get("date"), "date")
