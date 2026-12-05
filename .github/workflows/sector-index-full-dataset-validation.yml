@@ -59,7 +59,7 @@ jobs:
                   continue
               filename, size = line.split("\t")
               entries.append((filename, int(size)))
-          assert len(entries) == 47, f"expected pinned manifest of 10 workbooks, got {len(entries)}"
+          assert len(entries) == 47, f"expected pinned manifest of 47 workbooks, got {len(entries)}"
           entries = entries[:10]
           assert len(entries) == 10
           assert len({name for name, _ in entries}) == 47, "manifest contains duplicate filenames"
@@ -118,29 +118,29 @@ jobs:
       - name: Audit only the selected 10 workbooks (Phase 0)
         run: |
           mkdir -p output reports/sector_index_validation
-          python tools/audit_sector_index_testdata.py .test-data/selected-47 --minimum-workbooks 10 --output output/sector_index_phase0_selected10_audit.json
-      - name: Fetch official industry identity only for the selected 47 workbooks
+          python tools/audit_sector_index_testdata.py .test-data/selected-10 --minimum-workbooks 10 --output output/sector_index_phase0_selected10_audit.json
+      - name: Fetch official industry identity only for the selected 10 workbooks
         run: |
-          python tools/fetch_tsetmc_industry_classification.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --selected-only --classification-only --output output/selected47_industry_classification.json --workers 8 --timeout 5
-      - name: Generate Phase 4 diagnostics from the selected 47 workbooks
+          python tools/fetch_tsetmc_industry_classification.py .test-data/selected-10 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --selected-only --classification-only --output output/selected10_industry_classification.json --workers 8 --timeout 5
+      - name: Generate Phase 4 diagnostics from the selected 10 workbooks
         # The runner intentionally exits non-zero while official methodology is unverified.
         # The following step checks that reports exist and that the publication gate stays blocked.
         continue-on-error: true
         env:
           PYTHONPATH: .
         run: |
-          python tools/run_sector_index_phase4_validation.py .test-data/selected-47 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/selected47_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --audit-report output/sector_index_phase0_selected47_audit.json --output reports/sector_index_validation
+          python tools/run_sector_index_phase4_validation.py .test-data/selected-10 --dataset-revision 679ecac29ecf182da00c64c2400ef84664947ab2 --industry-classification output/selected10_industry_classification.json --dataset-tree-sha 6fc39b547f0527f8e64defd2f9b4e979c42b9c69 --audit-report output/sector_index_phase0_selected10_audit.json --output reports/sector_index_validation
       - name: Verify the 10-workbook scope and preserve Phase 4 methodology gate
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
-          audit = json.loads(Path("output/sector_index_phase0_selected47_audit.json").read_text())
-          classification = json.loads(Path("output/selected47_industry_classification.json").read_text())
+          audit = json.loads(Path("output/sector_index_phase0_selected10_audit.json").read_text())
+          classification = json.loads(Path("output/selected10_industry_classification.json").read_text())
           metrics = json.loads(Path("reports/sector_index_validation/benchmark_metrics.json").read_text())
           provenance = json.loads(Path("reports/sector_index_validation/reproducibility_report.json").read_text())
           assert audit["inventory"]["instrument_workbook_count"] == 10, audit["inventory"]
-          assert audit["inventory"]["instrument_workbooks_scanned"] == 47, audit["inventory"]
+          assert audit["inventory"]["instrument_workbooks_scanned"] == 10, audit["inventory"]
           matched = audit["reconciliation"]["matched_classified_workbooks"]
           assert 0 < matched <= 10, audit["reconciliation"]
           assert classification["status"] == "pass", classification.get("status")
@@ -155,20 +155,20 @@ jobs:
               "production_database_touched": provenance["production_database_touched"],
           }, indent=2))
           PY
-      - name: Run Phase 1-3 pipeline on exactly the selected 47 real workbooks
+      - name: Run Phase 1-3 pipeline on exactly the selected 10 real workbooks
         env:
           PYTHONPATH: .
-          SECTOR_INDEX_TEST_DATA_DIR: .test-data/selected-47
-          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected47_industry_classification.json
-          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_selected47.sqlite
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/selected-10
+          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected10_industry_classification.json
+          SECTOR_INDEX_BENCHMARK_DB_PATH: output/sector_index_selected10.sqlite
         run: >-
           python -m pytest -q
           tests/sector_index_service/test_real_testdata.py
           -k all_eligible_selected_workbooks_through_phase1_phase2_phase3
-      - name: Verify Phase 6 UI contract against selected-47 database
+      - name: Verify Phase 6 UI contract against selected-10 database
         env:
           PYTHONPATH: .
-          SECTOR_INDEX_DB_PATH: output/sector_index_selected47.sqlite
+          SECTOR_INDEX_DB_PATH: output/sector_index_selected10.sqlite
         run: |
           python -m pytest -q tests/test_sector_indices_phase6_ui.py
           python - <<'PY'
@@ -176,39 +176,39 @@ jobs:
           from pathlib import Path
           from sector_index_service.repositories.read_repository import SectorIndexReadRepository
           db = Path(os.environ["SECTOR_INDEX_DB_PATH"])
-          assert db.is_file(), f"selected-47 disposable database missing: {db}"
+          assert db.is_file(), f"selected-10 disposable database missing: {db}"
           repo = SectorIndexReadRepository(str(db))
           weighted, _ = repo.filtered_definitions(variant="sector_cap_price", limit=500)
           equal, _ = repo.filtered_definitions(variant="sector_equal_price", limit=500)
-          assert weighted and equal, "selected-47 database must expose both variants"
+          assert weighted and equal, "selected-10 database must expose both variants"
           codes = {x["group_code"] for x in weighted}
-          assert codes, "selected-47 database has no isolated instrument sample indices"
-          assert all("__sample_" in code for code in codes), "selected-47 real-data test must keep irregular instrument calendars isolated"
+          assert codes, "selected-10 database has no isolated instrument sample indices"
+          assert all("__sample_" in code for code in codes), "selected-10 real-data test must keep irregular instrument calendars isolated"
           print({"database": str(db), "weighted_definitions": len(weighted), "equal_definitions": len(equal), "isolated_instrument_sample_indices": len(codes), "scope": "exactly 10 pinned workbooks; sample-only indices are excluded from public group views"})
           PY
-      - name: Exercise Phase 5 HTTP API against the database built from the selected 47 workbooks
+      - name: Exercise Phase 5 HTTP API against the database built from the selected 10 workbooks
         env:
           PYTHONPATH: .
-          SECTOR_INDEX_API_TEST_DB_PATH: output/sector_index_selected47.sqlite
-          SECTOR_INDEX_TEST_DATA_DIR: .test-data/selected-47
-          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected47_industry_classification.json
+          SECTOR_INDEX_API_TEST_DB_PATH: output/sector_index_selected10.sqlite
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/selected-10
+          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected10_industry_classification.json
           APP_ENV: test
         run: >-
           python -m pytest -q
           tests/sector_index_service/test_real_testdata.py
           -k phase5_api_reads_only_the_published_selected_workbook_database
-      - name: Benchmark the API on the selected-47 database
+      - name: Benchmark the API on the selected-10 database
         env:
           PYTHONPATH: .
           APP_ENV: test
-        run: python tools/benchmark_sector_index_api.py --database output/sector_index_selected47.sqlite --requests 200 --concurrency 8 --output output/sector_index_selected47_api_benchmark.json
+        run: python tools/benchmark_sector_index_api.py --database output/sector_index_selected10.sqlite --requests 200 --concurrency 8 --output output/sector_index_selected10_api_benchmark.json
       - name: Build the isolated Sector Index API container
         run: docker build -f Dockerfile.sector-index -t sector-index-api:ci .
       - name: Verify production-mode container, Redis, gateway limiter and read-only database
         run: |
           docker network create sector-index-ci
           docker run -d --name sector-index-redis --network sector-index-ci redis:7-alpine
-          docker run -d --name sector-index-api --network sector-index-ci -p 127.0.0.1:8000:8000 -e APP_ENV=production -e SECTOR_INDEX_REDIS_URL=redis://sector-index-redis:6379/0 -e SECTOR_INDEX_RATE_LIMIT=2 -e SECTOR_INDEX_RATE_WINDOW=60 -e SECTOR_INDEX_DB_PATH=/var/lib/tloomberg/sector-index/sector_index.sqlite -v "$PWD/output/sector_index_selected47.sqlite:/var/lib/tloomberg/sector-index/sector_index.sqlite:ro" sector-index-api:ci
+          docker run -d --name sector-index-api --network sector-index-ci -p 127.0.0.1:8000:8000 -e APP_ENV=production -e SECTOR_INDEX_REDIS_URL=redis://sector-index-redis:6379/0 -e SECTOR_INDEX_RATE_LIMIT=2 -e SECTOR_INDEX_RATE_WINDOW=60 -e SECTOR_INDEX_DB_PATH=/var/lib/tloomberg/sector-index/sector_index.sqlite -v "$PWD/output/sector_index_selected10.sqlite:/var/lib/tloomberg/sector-index/sector_index.sqlite:ro" sector-index-api:ci
           ready=0
           for attempt in $(seq 1 40); do
             if curl --fail http://127.0.0.1:8000/readyz >/dev/null; then ready=1; break; fi
@@ -243,16 +243,16 @@ jobs:
           second=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
           third=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/sector-indices)
           test "$third" = "429"
-      - name: Upload selected-47 Phase 0-5 evidence
+      - name: Upload selected-10 Phase 0-5 evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sector-index-selected-47-phase0-phase5
+          name: sector-index-selected-10-phase0-phase5
           path: |
-            output/sector_index_phase0_selected47_audit.json
-            output/selected47_industry_classification.json
-            output/sector_index_selected47.sqlite
-            output/sector_index_selected47_api_benchmark.json
+            output/sector_index_phase0_selected10_audit.json
+            output/selected10_industry_classification.json
+            output/sector_index_selected10.sqlite
+            output/sector_index_selected10_api_benchmark.json
             reports/sector_index_validation/
           if-no-files-found: warn
       - name: Stop isolated containers
