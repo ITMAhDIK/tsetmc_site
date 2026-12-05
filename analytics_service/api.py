@@ -299,6 +299,176 @@ def admin_user_timeline(user_id:_TimelineUUID,limit:int=Query(default=50,ge=1,le
     return {"user_id":str(user_id),"sessions":sessions,
             "reconstruction_version":_TIMELINE_VERSION}
 
+# Phase 4: self-scoped, bounded loop projection inspection. No GET path
+# triggers detection; the asynchronous worker owns all expensive computation.
+@app.get("/analytics/loops")
+def own_loops(
+    limit: int = Query(default=50, ge=1, le=100),
+    after_created_at: datetime | None = None,
+    after_loop_id: UUID | None = None,
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    if (after_created_at is None) != (after_loop_id is None):
+        raise HTTPException(status_code=422, detail="both loop pagination cursor fields are required")
+    cursor_sql = ""
+    params = [user["id"]]
+    if after_created_at is not None:
+        cursor_sql = " AND (l.created_at,l.loop_id)<(%s,%s)"
+        params.extend([after_created_at, after_loop_id])
+    params.append(limit + 1)
+    rows = conn.execute(
+        """SELECT l.loop_id,l.analytics_session_id,l.pattern_hash,l.canonical_pattern,
+                  l.pattern_length,l.occurrence_count,l.first_observed_at,l.last_observed_at,
+                  l.total_elapsed_seconds,l.average_cycle_duration_seconds,
+                  l.minimum_cycle_duration_seconds,l.maximum_cycle_duration_seconds,
+                  l.duration_unavailable_reason,l.chronology_status,l.classification,
+                  l.detection_algorithm_version,l.normalization_version,l.policy_version,
+                  l.source_timeline_version,l.created_at
+           FROM analytics_loop_detections l
+           JOIN analytics_sessions s ON s.id=l.analytics_session_id
+           WHERE s.user_id=%s""" + cursor_sql +
+        " ORDER BY l.created_at DESC,l.loop_id DESC LIMIT %s",
+        tuple(params),
+    ).fetchall()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    items = [{
+        "loop_id": str(row["loop_id"]),
+        "analytics_session_id": str(row["analytics_session_id"]),
+        "pattern_hash": row["pattern_hash"].strip(),
+        "pattern": row["canonical_pattern"],
+        "pattern_length": row["pattern_length"],
+        "occurrence_count": row["occurrence_count"],
+        "first_observed_at": row["first_observed_at"].isoformat() if row["first_observed_at"] else None,
+        "last_observed_at": row["last_observed_at"].isoformat() if row["last_observed_at"] else None,
+        "total_elapsed_seconds": row["total_elapsed_seconds"],
+        "average_cycle_duration_seconds": row["average_cycle_duration_seconds"],
+        "minimum_cycle_duration_seconds": row["minimum_cycle_duration_seconds"],
+        "maximum_cycle_duration_seconds": row["maximum_cycle_duration_seconds"],
+        "duration_unavailable_reason": row["duration_unavailable_reason"],
+        "chronology_status": row["chronology_status"],
+        "classification": row["classification"],
+        "detection_algorithm_version": row["detection_algorithm_version"],
+        "normalization_version": row["normalization_version"],
+        "policy_version": row["policy_version"],
+        "source_timeline_version": row["source_timeline_version"],
+        "created_at": row["created_at"].isoformat(),
+    } for row in rows]
+    last = rows[-1] if rows else None
+    return {
+        "loops": items,
+        "has_more": has_more,
+        "next_cursor": ({
+            "after_created_at": last["created_at"].isoformat(),
+            "after_loop_id": str(last["loop_id"]),
+        } if has_more and last else None),
+    }
+
+
+@app.get("/analytics/loops/sessions/{analytics_session_id}")
+def own_session_loops(
+    analytics_session_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    session = conn.execute(
+        """SELECT id,reconstruction_status,reconstruction_version
+           FROM analytics_sessions WHERE id=%s AND user_id=%s""",
+        (analytics_session_id,user["id"]),
+    ).fetchone()
+    if not session:
+        raise HTTPException(status_code=404, detail="Analytics session not found")
+    job = conn.execute(
+        "SELECT status,last_error_code,attempts FROM analytics_loop_detection_jobs WHERE analytics_session_id=%s",
+        (analytics_session_id,),
+    ).fetchone()
+    rows = conn.execute(
+        """SELECT loop_id,pattern_hash,canonical_pattern,pattern_length,occurrence_count,
+                  first_observed_at,last_observed_at,total_elapsed_seconds,
+                  average_cycle_duration_seconds,minimum_cycle_duration_seconds,
+                  maximum_cycle_duration_seconds,duration_unavailable_reason,
+                  chronology_status,classification,detection_algorithm_version,
+                  normalization_version,policy_version,source_timeline_version,created_at
+           FROM analytics_loop_detections
+           WHERE analytics_session_id=%s
+           ORDER BY created_at DESC,loop_id DESC LIMIT %s""",
+        (analytics_session_id,limit),
+    ).fetchall()
+    return {
+        "analytics_session_id": str(analytics_session_id),
+        "reconstruction_status": session["reconstruction_status"],
+        "source_timeline_version": session["reconstruction_version"],
+        "processing": ({
+            "status": job["status"], "last_error_code": job["last_error_code"],
+            "attempts": job["attempts"],
+        } if job else {"status": "not_scheduled", "last_error_code": None, "attempts": 0}),
+        "loops": [{
+            "loop_id": str(row["loop_id"]), "pattern_hash": row["pattern_hash"].strip(),
+            "pattern": row["canonical_pattern"], "pattern_length": row["pattern_length"],
+            "occurrence_count": row["occurrence_count"],
+            "first_observed_at": row["first_observed_at"].isoformat() if row["first_observed_at"] else None,
+            "last_observed_at": row["last_observed_at"].isoformat() if row["last_observed_at"] else None,
+            "total_elapsed_seconds": row["total_elapsed_seconds"],
+            "average_cycle_duration_seconds": row["average_cycle_duration_seconds"],
+            "minimum_cycle_duration_seconds": row["minimum_cycle_duration_seconds"],
+            "maximum_cycle_duration_seconds": row["maximum_cycle_duration_seconds"],
+            "duration_unavailable_reason": row["duration_unavailable_reason"],
+            "chronology_status": row["chronology_status"], "classification": row["classification"],
+            "detection_algorithm_version": row["detection_algorithm_version"],
+            "normalization_version": row["normalization_version"], "policy_version": row["policy_version"],
+            "source_timeline_version": row["source_timeline_version"],
+            "created_at": row["created_at"].isoformat(),
+        } for row in rows],
+    }
+
+
+@app.get("/analytics/loops/{loop_id}")
+def own_loop_detail(
+    loop_id: UUID,
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    row = conn.execute(
+        """SELECT l.*,s.user_id FROM analytics_loop_detections l
+           JOIN analytics_sessions s ON s.id=l.analytics_session_id
+           WHERE l.loop_id=%s AND s.user_id=%s""",
+        (loop_id,user["id"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Loop not found")
+    occurrences = conn.execute(
+        """SELECT occurrence_index,started_at,ended_at
+           FROM analytics_loop_occurrences WHERE loop_id=%s
+           ORDER BY occurrence_index LIMIT 100""",
+        (loop_id,),
+    ).fetchall()
+    return {
+        "loop_id": str(row["loop_id"]),
+        "analytics_session_id": str(row["analytics_session_id"]),
+        "pattern_hash": row["pattern_hash"].strip(),
+        "pattern": row["canonical_pattern"],
+        "pattern_length": row["pattern_length"], "occurrence_count": row["occurrence_count"],
+        "classification": row["classification"], "chronology_status": row["chronology_status"],
+        "first_observed_at": row["first_observed_at"].isoformat() if row["first_observed_at"] else None,
+        "last_observed_at": row["last_observed_at"].isoformat() if row["last_observed_at"] else None,
+        "total_elapsed_seconds": row["total_elapsed_seconds"],
+        "average_cycle_duration_seconds": row["average_cycle_duration_seconds"],
+        "minimum_cycle_duration_seconds": row["minimum_cycle_duration_seconds"],
+        "maximum_cycle_duration_seconds": row["maximum_cycle_duration_seconds"],
+        "duration_unavailable_reason": row["duration_unavailable_reason"],
+        "detection_algorithm_version": row["detection_algorithm_version"],
+        "normalization_version": row["normalization_version"], "policy_version": row["policy_version"],
+        "source_timeline_version": row["source_timeline_version"],
+        "occurrences": [{
+            "occurrence_index": item["occurrence_index"],
+            "started_at": item["started_at"].isoformat() if item["started_at"] else None,
+            "ended_at": item["ended_at"].isoformat() if item["ended_at"] else None,
+        } for item in occurrences],
+    }
+
+
 @asynccontextmanager
 async def app_lifespan(app: FastAPI):
     async with lifespan_pool(app):
@@ -330,7 +500,9 @@ def ready(conn=Depends(get_conn)):
         required = ("analytics_consents", "analytics_consent_history", "analytics_events",
                     "analytics_ingestion_limits", "analytics_audit_logs", "analytics_schema_migrations",
                     "analytics_reconstruction_jobs", "analytics_sessions",
-                    "analytics_timeline_entries", "analytics_reconstruction_checkpoints")
+                    "analytics_timeline_entries", "analytics_reconstruction_checkpoints",
+                    "analytics_loop_detection_jobs", "analytics_loop_detections",
+                    "analytics_loop_occurrences", "analytics_loop_occurrence_entries")
         row = conn.execute("SELECT " + ", ".join(
             f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in required)).fetchone()
         if not all(row.values()):
