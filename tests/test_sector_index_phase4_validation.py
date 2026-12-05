@@ -94,6 +94,10 @@ class SectorIndexPhase4BehaviorTests(unittest.TestCase):
         self.assertAlmostEqual(cap[1].daily_return, .10)
         self.assertEqual(cap[1].metadata["entrants"], ["B"])
         self.assertEqual(set(cap[1].metadata["active_constituents"]), {"A", "B"})
+        self.assertAlmostEqual(cap[1].metadata["weights"]["A"], 0.5)
+        self.assertAlmostEqual(cap[1].metadata["weights"]["B"], 0.5)
+        self.assertAlmostEqual(equal[1].metadata["weights"]["A"], 0.5)
+        self.assertAlmostEqual(equal[1].metadata["weights"]["B"], 0.5)
         self.assertAlmostEqual(cap[2].daily_return, 10000 / 21000 * .10)
         self.assertAlmostEqual(equal[2].daily_return, .05)
 
@@ -150,6 +154,42 @@ class OfficialBenchmarkComparisonTests(unittest.TestCase):
         report = compare_official_index([IndexPoint("2026-01-01", 1000, None)],
             [OfficialIndexObservation("2026-01-01", 1000)], self.methodology(), self.methodology())
         self.assertEqual(report.status, "insufficient_overlap")
+
+    def test_tsetmc_catalogue_and_history_import_preserves_provenance(self):
+        from sector_index_service.validation.official_reference_loader import (
+            load_tsetmc_sourced_fundai_reference,
+        )
+        catalogue = {"data": [{"key": "32097828799138957", "name": "شاخص کل",
+                               "market": "bourse", "source": "tsetmc"}]}
+        history = {"data": [{"date": "2026-01-02", "value": 1010, "change_pct": 1.0},
+                            {"date": "2026-01-01", "value": 1000, "change_pct": None}]}
+        result = load_tsetmc_sourced_fundai_reference(catalogue, history, "32097828799138957")
+        self.assertEqual(result.source, "tsetmc")
+        self.assertEqual([x.date for x in result.observations],
+                         ["2026-01-01", "2026-01-02"])
+        self.assertEqual(len(result.catalogue_payload_sha256), 64)
+        self.assertEqual(len(result.history_payload_sha256), 64)
+
+    def test_fundai_calculated_industry_series_cannot_be_mislabeled_as_official(self):
+        from sector_index_service.validation.official_reference_loader import (
+            load_tsetmc_sourced_fundai_reference,
+        )
+        catalogue = {"data": [{"key": "industry-metal", "name": "فلزات اساسی",
+                               "market": None, "source": "fundai"}]}
+        history = {"data": [{"date": "2026-01-01", "value": 1000}]}
+        with self.assertRaisesRegex(ValueError, "not TSETMC-sourced"):
+            load_tsetmc_sourced_fundai_reference(catalogue, history, "industry-metal")
+
+    def test_duplicate_official_history_dates_are_rejected(self):
+        from sector_index_service.validation.official_reference_loader import (
+            load_tsetmc_sourced_fundai_reference,
+        )
+        catalogue = {"data": [{"key": "IDX", "name": "Industry", "market": "bourse",
+                               "source": "tsetmc"}]}
+        history = {"data": [{"date": "2026-01-01", "value": 1000},
+                            {"date": "2026-01-01", "value": 1001}]}
+        with self.assertRaisesRegex(ValueError, "duplicate official history date"):
+            load_tsetmc_sourced_fundai_reference(catalogue, history, "IDX")
 
 
 if __name__ == "__main__":
