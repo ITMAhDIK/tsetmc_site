@@ -162,10 +162,10 @@ class CheckpointedBackfillTests(unittest.TestCase):
         ])
         self.run_job(rows)
         with self.assertRaisesRegex(BackfillStateError, "algorithm version changed"):
-            self.run_job(rows, algorithm_version="sector-index-phase3-v2")
+            self.run_job(rows, algorithm_version="sector-index-phase3-v3")
         rebuilt = self.run_job(
             rows, rebuild_from_date="2026-01-01",
-            algorithm_version="sector-index-phase3-v2",
+            algorithm_version="sector-index-phase3-v3",
         )
         self.assertEqual(len(rebuilt["sector_cap_price"].points), 2)
 
