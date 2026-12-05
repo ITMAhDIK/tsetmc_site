@@ -744,10 +744,13 @@ def test_phase3_consent_withdrawal_removes_derived_projection_and_jobs(client,db
     assert response.status_code==200
     with psycopg.connect(_DSN,row_factory=dict_row) as conn:
         for table in ("analytics_events","analytics_reconstruction_jobs","analytics_sessions",
-                      "analytics_timeline_entries","analytics_reconstruction_checkpoints",
-                      "analytics_friction_jobs","analytics_friction_findings","analytics_friction_evidence"):
+                      "analytics_timeline_entries","analytics_reconstruction_checkpoints"):
             assert conn.execute(f"SELECT count(*) AS n FROM {table} WHERE user_id=%s",
                                 (principal["id"],)).fetchone()["n"]==0
+        # Phase 5 tables are session-scoped, not user-scoped; the deleted
+        # Analytics session must cascade to every friction row.
+        for table in ("analytics_friction_jobs","analytics_friction_findings","analytics_friction_evidence"):
+            assert conn.execute(f"SELECT count(*) AS n FROM {table}").fetchone()["n"]==0
 
 
 def test_phase3_late_event_requeues_and_rebuilds_same_projection_idempotently(client,db):
