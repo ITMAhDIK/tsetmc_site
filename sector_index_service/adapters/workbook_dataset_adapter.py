@@ -278,13 +278,22 @@ def load_workbook_dataset(
         if not match:
             continue
         instrument_id = match.group(1)
-        group_code = sector_by_id.get(instrument_id)
-        if not group_code or (group_codes is not None and group_code not in group_codes):
-            continue
-
         warnings: list[str] = []
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
+            metadata = _metadata(workbook)
+            reference_group = sector_by_id.get(instrument_id)
+            metadata_group = str(
+                metadata.get("cSecVal") or metadata.get("group_code") or metadata.get("sector_code") or ""
+            ).strip()
+            group_code = reference_group or metadata_group
+            if not group_code or (group_codes is not None and group_code not in group_codes):
+                continue
+            membership_source = "sector_reference" if reference_group else "workbook_metadata"
+            if not reference_group:
+                warnings.append(
+                    f"{instrument_id}: group code sourced from explicit workbook metadata field, not the sector reference"
+                )
             if "holdings_history" not in workbook.sheetnames or "company_history" not in workbook.sheetnames:
                 raise WorkbookDatasetError(f"{instrument_id}: required history worksheet is missing")
             prices = _read_price_history(workbook["holdings_history"], warnings, instrument_id)
@@ -370,7 +379,11 @@ def load_workbook_dataset(
             constituents=tuple(constituents),
             actions=tuple(sorted(actions, key=lambda row: (row.effective_date, row.instrument_id))),
             warnings=tuple(warnings),
-            membership_basis="current_sector_reference_snapshot_with_staggered_history_starts",
+            membership_basis=(
+                "current_sector_metadata_or_reference_snapshot_with_staggered_history_starts"
+                if any(record.get("membership_source") == "workbook_metadata" for record in usable.values())
+                else "current_sector_reference_snapshot_with_staggered_history_starts"
+            ),
             historical_membership_ready=False,
             total_return_ready=False,
         )
