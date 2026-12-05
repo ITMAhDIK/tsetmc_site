@@ -7,6 +7,7 @@ import socket
 import time
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -155,13 +156,13 @@ def _persist(conn, job, session, rows, candidates):
 
 
 def run_once(conn, worker_id="analytics-loop-worker", *, max_entries=None):
+    limit = max_entries or int(os.getenv("ANALYTICS_LOOP_MAX_TIMELINE_ENTRIES", str(DEFAULT_MAX_ENTRIES)))
+    if not 1 <= limit <= DEFAULT_MAX_ENTRIES:
+        raise ValueError("ANALYTICS_LOOP_MAX_TIMELINE_ENTRIES must be between 1 and 100000")
     job = claim_job(conn, worker_id)
     if not job:
         return False
     job["lease_owner"] = worker_id
-    limit = max_entries or int(os.getenv("ANALYTICS_LOOP_MAX_TIMELINE_ENTRIES", str(DEFAULT_MAX_ENTRIES)))
-    if not 1 <= limit <= DEFAULT_MAX_ENTRIES:
-        raise ValueError("ANALYTICS_LOOP_MAX_TIMELINE_ENTRIES must be between 1 and 100000")
     try:
         with conn.transaction():
             session, rows = _load_eligible_session(conn, job["analytics_session_id"], limit)
@@ -213,6 +214,20 @@ def main():
     expected=os.getenv("ANALYTICS_EXPECTED_DATABASE_NAME","").strip()
     if not dsn or not expected:
         raise RuntimeError("Analytics database URL and expected database name are required")
+    params = conninfo_to_dict(dsn)
+    hosts = [part.strip().lower() for part in params.get("host", "localhost").split(",") if part.strip()]
+    remote = any(host not in {"localhost", "127.0.0.1", "::1"} for host in hosts)
+    if remote and params.get("sslmode", "prefer").lower() != "verify-full":
+        raise RuntimeError("Remote Analytics loop worker connections require sslmode=verify-full")
+    if os.getenv("APP_ENV", "development").strip().lower() in {"prod", "production"}:
+        if params.get("sslmode", "prefer").lower() != "verify-full":
+            raise RuntimeError("Production Analytics loop worker connections require sslmode=verify-full")
+    if expected in {
+        os.getenv("SAAS_EXPECTED_DATABASE_NAME", "").strip(),
+        os.getenv("IDENTITY_EXPECTED_DATABASE_NAME", "").strip(),
+        os.getenv("COMMERCE_EXPECTED_DATABASE_NAME", "").strip(),
+    }:
+        raise RuntimeError("Analytics loop worker requires a dedicated Analytics database")
     interval=int(os.getenv("ANALYTICS_LOOP_POLL_SECONDS","3"))
     if not 1 <= interval <= 60:
         raise RuntimeError("ANALYTICS_LOOP_POLL_SECONDS must be between 1 and 60")
