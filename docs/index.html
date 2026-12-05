@@ -2933,7 +2933,7 @@
 
     // --- Sector Indices Phase 6: API-backed dashboard (no demo values) ---
     function SectorRotationPlot({ points = [], onSelect }) {
-      const valid = points.filter(p => Number.isFinite(p.rs) && Number.isFinite(p.momentum));
+      const valid = points.filter(p => p.quadrant && Number.isFinite(p.rs) && Number.isFinite(p.momentum));
       if (!valid.length) return <div className="si-empty compact">برای رسم نمودار چرخش، حداقل دو پنجرهٔ تاریخی معتبر لازم است.</div>;
       const extent = Math.max(0.25, ...valid.flatMap(p => [Math.abs(p.rs), Math.abs(p.momentum)])) * 1.18;
       const x = v => 400 + (v / extent) * 350;
