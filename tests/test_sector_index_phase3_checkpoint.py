@@ -1,7 +1,11 @@
 import sqlite3
 import unittest
 
-from sector_index_service.engine.index_calculator import DailyObservation
+from sector_index_service.engine.index_calculator import DailyObservation, IndexCalculationError
+from sector_index_service.engine.incremental_calculator import (
+    initialize_index_state, calculate_next_index_point,
+)
+from sector_index_service.models.index import IndexDefinition, WeightingMethod, ReturnMethod
 from sector_index_service.jobs.checkpointed_backfill import (
     BackfillStateError, run_historical_backfill,
 )
@@ -171,6 +175,68 @@ class CheckpointedBackfillTests(unittest.TestCase):
         self.assertEqual(errors[-1]["error_date"], "2026-01-07")
         self.assertIn("B", errors[-1]["message"])
         self.assertEqual(errors[-1]["instrument_id"], "B")
+
+    def test_incremental_checkpoint_preserves_verified_price_gap_provenance(self):
+        definition = IndexDefinition(
+            "sector_equal_price", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE
+        )
+        initial_rows = {
+            "A": DailyObservation("A", "2026-01-01", 100, 100),
+            "B": DailyObservation("B", "2026-01-01", 100, 50),
+        }
+        _, state = initialize_index_state(
+            definition, "2026-01-01", initial_rows, self.members
+        )
+        gap_rows = {
+            "A": DailyObservation("A", "2026-01-02", 110, 100),
+            "B": DailyObservation(
+                "B", "2026-01-02", 100, 50,
+                stale=True, carried_forward=True, source_gap_verified=True,
+            ),
+        }
+        point, state = calculate_next_index_point(
+            definition, state, "2026-01-02", gap_rows, self.members, ()
+        )
+        self.assertEqual(point.metadata["source_gap_verified_constituents"], ["B"])
+        self.assertTrue(state["previous_rows"]["B"]["source_gap_verified"])
+
+        next_rows = {
+            "A": DailyObservation("A", "2026-01-05", 115, 100),
+            "B": DailyObservation(
+                "B", "2026-01-05", 100, 50,
+                stale=True, carried_forward=True, source_gap_verified=True,
+            ),
+        }
+        next_point, resumed_state = calculate_next_index_point(
+            definition, state, "2026-01-05", next_rows, self.members, ()
+        )
+        self.assertEqual(next_point.metadata["source_gap_verified_constituents"], ["B"])
+        self.assertEqual(resumed_state["stale_sessions"]["B"], 2)
+
+    def test_incremental_engine_rejects_unprovenanced_verified_gap_flag(self):
+        definition = IndexDefinition(
+            "sector_equal_price", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE
+        )
+        _, state = initialize_index_state(
+            definition,
+            "2026-01-01",
+            {
+                "A": DailyObservation("A", "2026-01-01", 100, 100),
+                "B": DailyObservation("B", "2026-01-01", 100, 50),
+            },
+            self.members,
+        )
+        invalid_rows = {
+            "A": DailyObservation("A", "2026-01-02", 110, 100),
+            "B": DailyObservation(
+                "B", "2026-01-02", 105, 50,
+                stale=False, carried_forward=False, source_gap_verified=True,
+            ),
+        }
+        with self.assertRaisesRegex(IndexCalculationError, "must be stale and carried forward"):
+            calculate_next_index_point(
+                definition, state, "2026-01-02", invalid_rows, self.members, ()
+            )
 
     def test_algorithm_version_change_requires_rebuild_from_origin(self):
         rows = self.observations([
