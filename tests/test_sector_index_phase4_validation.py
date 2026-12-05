@@ -94,7 +94,7 @@ class SectorIndexPhase4BehaviorTests(unittest.TestCase):
         self.assertAlmostEqual(cap[1].daily_return, .10)
         self.assertEqual(cap[1].metadata["entrants"], ["B"])
         self.assertEqual(set(cap[1].metadata["active_constituents"]), {"A", "B"})
-        self.assertAlmostEqual(cap[2].daily_return, .05)
+        self.assertAlmostEqual(cap[2].daily_return, 10000 / 21000 * .10)
         self.assertAlmostEqual(equal[2].daily_return, .05)
 
     def test_rerunning_persistence_is_idempotent_without_duplicate_daily_rows(self):
