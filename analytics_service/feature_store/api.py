@@ -113,6 +113,14 @@ def my_session_features(
     # A caller-supplied (as_of, known_at) pair requests an arbitrary point-in-time
     # view, not the nearest completed-session snapshot. Recompute from the bounded
     # Phase 3 projection so delayed events are included only after received_at <= known_at.
+    reconstruction_pending=conn.execute(
+        """SELECT EXISTS(
+             SELECT 1 FROM analytics_reconstruction_jobs
+             WHERE user_id=%s AND identity_session_id=(
+               SELECT identity_session_id FROM analytics_sessions WHERE id=%s)
+               AND status IN ('pending','running','failed')
+           ) AS pending""",(user["id"],session_id),
+    ).fetchone()["pending"]
     if as_of is not None:
         rows=conn.execute(
             """SELECT id,event_order,client_instance_id,client_sequence,event_name,page_key,
@@ -164,14 +172,17 @@ def my_session_features(
                                 or session["session_status"]!="ended_observed" else "valid",
                                 "reconstruction_status":session["reconstruction_status"]},
                 "computed_at":computed_at.isoformat(),"published_at":None,
-                "publication_status":"ephemeral","freshness_status":"fresh",
+                "publication_status":"ephemeral",
+                "freshness_status":"stale" if reconstruction_pending else "fresh",
             },
             "features":[{
                 "feature_key":key,"definition_version":item["definition_version"],
-                "algorithm_version":item["algorithm_version"],"value":item["value"],
-                "value_type":item["value_type"],"availability_status":item["availability_status"],
-                "reason_code":item["reason_code"],"quality":item["quality"],
-                "source_generations":item["source_generations"],
+                "algorithm_version":item["algorithm_version"],
+                "value":None if reconstruction_pending else item["value"],
+                "value_type":"null" if reconstruction_pending else item["value_type"],
+                "availability_status":"stale" if reconstruction_pending else item["availability_status"],
+                "reason_code":"timeline_reconstruction_pending" if reconstruction_pending else item["reason_code"],
+                "quality":item["quality"],"source_generations":item["source_generations"],
                 "definition":definitions_by_key[key],
             } for key,item in sorted(values.items())],
         }
@@ -206,7 +217,7 @@ def my_session_features(
            WHERE analytics_session_id=%s""", (session_id,),
     ).fetchone()
     source_generations = materialization["source_generations"]
-    stale = int(source_generations.get("phase3_timeline",0)) != int(session["processed_generation"])
+    stale = reconstruction_pending or int(source_generations.get("phase3_timeline",0)) != int(session["processed_generation"])
     stored_friction_generation = source_generations.get("phase5_friction")
     if stored_friction_generation is None:
         stale = stale or bool(

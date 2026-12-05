@@ -175,11 +175,21 @@ def process_user_job(conn,job,owner):
                JOIN analytics_reconstruction_checkpoints c
                  ON c.user_id=s.user_id AND c.identity_session_id=s.identity_session_id
                JOIN analytics_consents co ON co.user_id=s.user_id AND co.product_analytics=TRUE
+               LEFT JOIN analytics_friction_jobs fj
+                 ON fj.analytics_session_id=s.id
                LEFT JOIN analytics_user_feature_contributions uc
                  ON uc.analytics_session_id=s.id
                 AND uc.source_timeline_generation=c.processed_generation
+                AND uc.source_friction_generation=CASE
+                    WHEN fj.status='completed'
+                     AND fj.source_timeline_generation=c.processed_generation
+                    THEN fj.source_timeline_generation ELSE 0 END
                WHERE s.user_id=%s AND c.processed_generation>0
-                 AND uc.analytics_session_id IS NULL""",(user_id,)
+                 AND (uc.analytics_session_id IS NULL OR EXISTS (
+                   SELECT 1 FROM analytics_reconstruction_jobs r
+                   WHERE r.user_id=s.user_id AND r.identity_session_id=s.identity_session_id
+                     AND r.status IN ('pending','running','failed')
+                 ))""",(user_id,)
         ).fetchone()["n"]
         if int(missing)>0:
             conn.execute(
