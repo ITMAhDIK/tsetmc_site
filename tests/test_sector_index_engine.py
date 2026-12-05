@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date, timedelta
 import unittest
 from sector_index_service.api import calculate_sector_indices
 from sector_index_service.engine.index_calculator import DailyObservation, calculate_index, IndexCalculationError
@@ -90,6 +91,48 @@ class SectorIndexEngineTests(unittest.TestCase):
         self.assertEqual(series.points[1].metadata["stale_count"], 1)
         self.assertAlmostEqual(series.points[1].metadata["constituent_returns"]["B"], 0.0)
         self.assertEqual(series.points[2].metadata["stale_constituents"], [])
+
+    def test_verified_no_price_record_gap_allows_thirty_flagged_sessions(self):
+        rows = [
+            DailyObservation("A", "2026-01-01", 100, 10),
+            DailyObservation("B", "2026-01-01", 100, 10),
+        ]
+        for offset in range(1, 25):
+            day = (date(2026, 1, 1) + timedelta(days=offset)).isoformat()
+            rows.append(DailyObservation("A", day, 100 + offset, 10))
+            rows.append(DailyObservation(
+                "B", day, 100, 10, stale=True, carried_forward=True, source_gap_verified=True
+            ))
+        final_day = (date(2026, 1, 1) + timedelta(days=25)).isoformat()
+        rows.extend([
+            DailyObservation("A", final_day, 126, 10),
+            DailyObservation("B", final_day, 105, 10),
+        ])
+        series = calculate_index(
+            IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+            rows, self.members(),
+            max_stale_sessions=0,
+        )
+        self.assertEqual(series.points[1].metadata["stale_constituents"], ["B"])
+        self.assertEqual(series.points[1].metadata["source_gap_verified_constituents"], ["B"])
+        self.assertEqual(series.points[24].metadata["stale_count"], 1)
+
+    def test_verified_no_price_record_gap_blocks_after_thirty_sessions(self):
+        rows = [
+            DailyObservation("A", "2026-01-01", 100, 10),
+            DailyObservation("B", "2026-01-01", 100, 10),
+        ]
+        for offset in range(1, 32):
+            day = (date(2026, 1, 1) + timedelta(days=offset)).isoformat()
+            rows.append(DailyObservation("A", day, 100 + offset, 10))
+            rows.append(DailyObservation(
+                "B", day, 100, 10, stale=True, carried_forward=True, source_gap_verified=True
+            ))
+        with self.assertRaisesRegex(IndexCalculationError, "stale-price limit \(30 sessions\)"):
+            calculate_index(
+                IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+                rows, self.members(),
+            )
 
     def test_stale_price_limit_blocks_after_configured_consecutive_sessions(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("B", "2026-01-01", 100, 10),
