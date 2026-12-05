@@ -261,7 +261,10 @@ def update_consent(conn, *, user_id: UUID, product_analytics: bool, consent_vers
                 (user_id,product_analytics,consent_version),
             )
             if not product_analytics:
-                # Withdrawal of consent also removes identifiable event and rate-limit rows.
+                # Derived projections and queued jobs must be removed before raw-event erasure.
+                cur.execute("DELETE FROM analytics_sessions WHERE user_id=%s",(user_id,))
+                cur.execute("DELETE FROM analytics_reconstruction_jobs WHERE user_id=%s",(user_id,))
+                cur.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s",(user_id,))
                 cur.execute("DELETE FROM analytics_events WHERE user_id=%s",(user_id,))
                 cur.execute("DELETE FROM analytics_ingestion_limits WHERE user_id=%s",(user_id,))
             return consent
@@ -631,12 +634,36 @@ def purge_expired_events(
         raise ValueError("actor_user_id must be a UUID")
     with conn.transaction():
         with conn.cursor() as cur:
-            cur.execute(
+            expired = cur.execute(
                 """DELETE FROM analytics_events
-                   WHERE occurred_at < now()-(%s * interval '1 day')""",
+                   WHERE occurred_at < now()-(%s * interval '1 day')
+                   RETURNING user_id,session_id""",
                 (retention_days,),
-            )
-            deleted = cur.rowcount
+            ).fetchall()
+            deleted = len(expired)
+            affected = {(row["user_id"],row["session_id"]) for row in expired}
+            for affected_user, identity_session in affected:
+                remaining = cur.execute(
+                    "SELECT 1 FROM analytics_events WHERE user_id=%s AND session_id=%s LIMIT 1",
+                    (affected_user,identity_session),
+                ).fetchone()
+                if remaining:
+                    cur.execute(
+                        """INSERT INTO analytics_reconstruction_jobs
+                           (user_id,identity_session_id,generation,status,available_at,updated_at)
+                           VALUES (%s,%s,1,'pending',now(),now())
+                           ON CONFLICT(user_id,identity_session_id) DO UPDATE SET
+                             generation=analytics_reconstruction_jobs.generation+1,status='pending',
+                             available_at=now(),lease_owner=NULL,lease_expires_at=NULL,updated_at=now()""",
+                        (affected_user,identity_session),
+                    )
+                else:
+                    cur.execute("DELETE FROM analytics_sessions WHERE user_id=%s AND identity_session_id=%s",
+                                (affected_user,identity_session))
+                    cur.execute("DELETE FROM analytics_reconstruction_jobs WHERE user_id=%s AND identity_session_id=%s",
+                                (affected_user,identity_session))
+                    cur.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s AND identity_session_id=%s",
+                                (affected_user,identity_session))
             cur.execute(
                 """DELETE FROM analytics_ingestion_limits
                    WHERE window_started_at < now()-interval '1 day'"""
