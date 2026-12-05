@@ -1,0 +1,1 @@
+(function(root){root.SectorIndicesPreview={list:{items:[],total:0},rankings:{rankings:{}},analytics:{items:[],momentum_rankings:{},volatility_rankings:[]},analytics_total:{items:[],rotation:[]},histories:{},names:{},provisional:true};})(typeof window!=="undefined"?window:globalThis);
