@@ -183,7 +183,7 @@ def _primitive_pattern(pattern: tuple[SemanticState, ...]) -> tuple[SemanticStat
 def _canonical_rotation(pattern: tuple[SemanticState, ...]) -> tuple[SemanticState, ...]:
     """Give cyclic rotations one stable identity without inventing extra occurrences."""
     rotations = [pattern[index:] + pattern[:index] for index in range(len(pattern))]
-    return min(rotations)
+    return min(rotations, key=canonical_pattern)
 
 
 def _duration_metrics(occurrences: tuple[tuple[StateObservation, ...], ...]):
