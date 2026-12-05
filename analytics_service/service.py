@@ -261,6 +261,8 @@ def update_consent(conn, *, user_id: UUID, product_analytics: bool, consent_vers
                 (user_id,product_analytics,consent_version),
             )
             if not product_analytics:
+                # Remove user-scope derived materializations as well as session cascades.
+                cur.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s",(user_id,))
                 # Derived projections and queued jobs must be removed before raw-event erasure.
                 cur.execute("DELETE FROM analytics_sessions WHERE user_id=%s",(user_id,))
                 cur.execute("DELETE FROM analytics_reconstruction_jobs WHERE user_id=%s",(user_id,))
@@ -658,6 +660,23 @@ def purge_expired_events(
                         (affected_user,identity_session),
                     ).fetchone()
                     if projection:
+                        # Feature snapshots depend on every retained timeline row. Invalidate
+                        # them before the asynchronous Phase 3 rebuild is scheduled.
+                        cur.execute(
+                            """UPDATE analytics_feature_materializations
+                               SET publication_status='invalidated',freshness_status='invalidated',
+                                   valid_to=GREATEST(now(),valid_from)
+                               WHERE analytics_session_id=%s
+                                 AND publication_status IN ('published','superseded')""",
+                            (projection["id"],),
+                        )
+                        cur.execute(
+                            """UPDATE analytics_feature_jobs
+                               SET status='cancelled',last_error_code='source_timeline_invalidated',
+                                   lease_owner=NULL,lease_expires_at=NULL,updated_at=now()
+                               WHERE analytics_session_id=%s""",
+                            (projection["id"],),
+                        )
                         cur.execute(
                             "DELETE FROM analytics_loop_detections WHERE analytics_session_id=%s",
                             (projection["id"],),

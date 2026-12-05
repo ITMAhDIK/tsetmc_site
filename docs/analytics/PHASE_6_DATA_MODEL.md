@@ -11,10 +11,10 @@ Additive migration: analytics_service/schema/007_behavioral_feature_store.sql. E
 - analytics_feature_backfills and analytics_feature_backfill_checkpoints: bounded backfill request and resumable cursor storage; execution API/worker is not yet implemented.
 
 ## Ownership
-Session and session-scoped page/tab/panel/target materializations retain analytics_session_id and cascade with analytics_sessions. User-scope storage is schema-capable but no user-scope materializer is enabled. No Identity database foreign key is introduced.
+Session and session-scoped page/tab/panel/target materializations retain analytics_session_id and cascade with analytics_sessions. User-scope storage is schema-capable but no user-scope materializer is enabled. Consent withdrawal explicitly deletes all owner_user_id materializations; no Identity database foreign key is introduced.
 
 ## Atomicity and indexes
 A worker transaction supersedes the previous published snapshot, inserts the new snapshot and all values, and completes the job only after writes and generation checks succeed. Readers query only published/superseded complete snapshots. Indexes cover ready jobs, entity history, point-in-time lookup, session snapshots and feature keys.
 
 ## Important limitation
-User-scope rows are not yet produced. Consent deletion for session rows is inherited from Phase 3 session cascades; explicit user-scope deletion and retention handlers must be implemented before user-level features are enabled.
+User-scope rows are not yet produced. Consent deletion for session rows is inherited from Phase 3 session cascades; session-level retention invalidates affected materializations before reconstruction; user-level retention remains a blocker before user-level features can be enabled.

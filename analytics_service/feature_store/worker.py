@@ -1,12 +1,10 @@
 """Durable Phase 6 worker; consumes only Phase 3 and validated Phase 5 projections."""
 from __future__ import annotations
 
-import json
 import logging
 import os
 import socket
 import threading
-import time
 from uuid import uuid4
 
 import psycopg
@@ -20,7 +18,6 @@ from analytics_service.feature_store.registry import FEATURE_DEFINITIONS, list_d
 
 LOG = logging.getLogger("tloomberg.analytics.features")
 COMPUTATION_VERSION = "behavioral-feature-store-v1"
-LEASE_SECONDS = 180
 HEARTBEAT_SECONDS = 60
 MAX_TIMELINE_ROWS = 100_000
 MAX_RETRIES = 5
@@ -80,7 +77,7 @@ def enqueue_pending_jobs(conn, *, limit=100):
             AND j.source_timeline_generation=c.processed_generation
             AND j.source_friction_generation=COALESCE(f.source_timeline_generation,0)
             AND j.computation_version=%s
-           WHERE j.id IS NULL
+           WHERE c.processed_generation > 0 AND j.id IS NULL
            ORDER BY s.started_at,s.id LIMIT %s""",
         (COMPUTATION_VERSION, limit),
     ).fetchall()
@@ -196,11 +193,11 @@ def _make_materializations(session, rows, job, friction_rows):
         )
         values["session_friction_occurrence_count"] = _feature_value(
             sum(int(r["occurrence_count"]) for r in friction_rows["findings"]),
-            "session_friction_occurrence_count", generations
+            "session_friction_occurrence_count", generations, eligible_count=len(friction_rows["findings"])
         )
         values["session_unique_friction_target_count"] = _feature_value(
             len({r["target_id"] for r in friction_rows["findings"]}),
-            "session_unique_friction_target_count", generations
+            "session_unique_friction_target_count", generations, eligible_count=len(friction_rows["findings"])
         )
     else:
         for key in ("session_repeated_click_burst_count","session_friction_occurrence_count","session_unique_friction_target_count"):
@@ -222,17 +219,17 @@ def _make_materializations(session, rows, job, friction_rows):
             result.append({
                 "scope": "target", "entity_id": str(session["id"]) + ":" + target,
                 "values": {"target_repeated_click_burst_count":
-                    _feature_value(count, "target_repeated_click_burst_count", generations)},
+                    _feature_value(count, "target_repeated_click_burst_count", generations, eligible_count=count)},
             })
     return result, generations
 
 
-def _feature_value(value, key, generations):
+def _feature_value(value, key, generations, *, eligible_count=None):
     definition = FEATURE_DEFINITIONS[key]
     return {
         "value": value, "value_type": definition.data_type,
         "availability_status": "available", "reason_code": None,
-        "quality": {"status": "partial", "eligible_observation_count": value,
+        "quality": {"status": "partial", "eligible_observation_count": value if eligible_count is None else eligible_count,
                     "excluded_observation_count": 0, "missing_source_count": 0,
                     "coverage_ratio": None, "coverage_denominator": None,
                     "notes": ["phase5_candidate_only"]},
@@ -264,10 +261,10 @@ def _load_friction(conn, session_id, generation, expected_friction_generation):
         or int(job["source_timeline_generation"]) != int(expected_friction_generation)):
         return {"ready": False, "findings": []}
     findings = conn.execute(
-        """SELECT friction_id,target_id,classification,signal_code
+        """SELECT friction_id,target_id,classification,signal_code,severity,occurrence_count
            FROM analytics_friction_findings
            WHERE analytics_session_id=%s AND source_timeline_generation=%s
-             AND signal_code='repeated_click_burst' AND classification='candidate'
+             AND signal_code='repeated_click_burst' AND classification='candidate' AND severity='low'
            ORDER BY first_observed_at,friction_id""",
         (session_id, generation),
     ).fetchall()
@@ -280,17 +277,6 @@ def _publish(conn, job, owner, session, materializations, generations):
             "SELECT product_analytics FROM analytics_consents WHERE user_id=%s FOR SHARE",
             (session["user_id"],),
         ).fetchone()
-        checkpoint = conn.execute(
-            """SELECT processed_generation FROM analytics_reconstruction_checkpoints
-               WHERE user_id=%s AND identity_session_id=%s FOR SHARE""",
-            (session["user_id"],session["identity_session_id"]),
-        ).fetchone()
-        locked = conn.execute(
-            """SELECT id FROM analytics_feature_jobs
-               WHERE id=%s AND status='running' AND lease_owner=%s
-                 AND lease_expires_at>now() FOR UPDATE""",
-            (job["id"],owner),
-        ).fetchone()
         if not consent or not consent["product_analytics"]:
             conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(session["id"],))
             return "consent_inactive"
@@ -300,8 +286,19 @@ def _publish(conn, job, owner, session, materializations, generations):
         ).fetchone()
         if not locked_session:
             raise FeatureSourceStale("session_deleted_before_publish")
+        checkpoint = conn.execute(
+            """SELECT processed_generation FROM analytics_reconstruction_checkpoints
+               WHERE user_id=%s AND identity_session_id=%s FOR SHARE""",
+            (session["user_id"],session["identity_session_id"]),
+        ).fetchone()
         if not checkpoint or int(checkpoint["processed_generation"]) != int(job["source_timeline_generation"]):
             raise FeatureSourceStale("timeline_generation_changed_before_publish")
+        locked = conn.execute(
+            """SELECT id FROM analytics_feature_jobs
+               WHERE id=%s AND status='running' AND lease_owner=%s
+                 AND lease_expires_at>now() FOR UPDATE""",
+            (job["id"],owner),
+        ).fetchone()
         if not locked:
             raise FeatureSourceStale("feature_job_lease_lost")
         friction_generation = generations.get("phase5_friction")
@@ -373,7 +370,7 @@ def _publish(conn, job, owner, session, materializations, generations):
 
 def run_once(dsn, owner=None):
     owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
-    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5, autocommit=True) as conn:
         enqueue_pending_jobs(conn)
         job = claim_job(conn, owner)
         if not job:
@@ -388,9 +385,16 @@ def run_once(dsn, owner=None):
                 return True
             if not session["product_analytics"]:
                 with conn.transaction():
-                    conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(session["id"],))
-                    conn.execute("UPDATE analytics_feature_jobs SET status='cancelled',last_error_code='consent_inactive',lease_owner=NULL,lease_expires_at=NULL WHERE id=%s",(job["id"],))
-                return True
+                    consent = conn.execute(
+                        "SELECT product_analytics FROM analytics_consents WHERE user_id=%s FOR UPDATE",
+                        (session["user_id"],),
+                    ).fetchone()
+                    if consent and consent["product_analytics"]:
+                        session["product_analytics"] = True
+                    else:
+                        conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(session["id"],))
+                        conn.execute("UPDATE analytics_feature_jobs SET status='cancelled',last_error_code='consent_inactive',lease_owner=NULL,lease_expires_at=NULL WHERE id=%s",(job["id"],))
+                        return True
             friction = _load_friction(conn, session["id"], job["source_timeline_generation"],
                                        job["source_friction_generation"])
             materializations, generations = _make_materializations(session, rows, job, friction)
@@ -426,16 +430,31 @@ def run_once(dsn, owner=None):
 
 
 def main():
+    import signal
+
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"))
     dsn=os.getenv("ANALYTICS_DATABASE_URL","").strip()
     if not dsn:
         raise SystemExit("ANALYTICS_DATABASE_URL is required")
+    expected=os.getenv("ANALYTICS_EXPECTED_DATABASE_NAME","").strip()
+    if os.getenv("APP_ENV","development").lower() == "production" and not expected:
+        raise SystemExit("ANALYTICS_EXPECTED_DATABASE_NAME is required in production")
+    with psycopg.connect(dsn, connect_timeout=5, row_factory=dict_row) as conn:
+        actual=conn.execute("SELECT current_database() AS name").fetchone()["name"]
+        if expected and actual != expected:
+            raise SystemExit("refusing to run against an unexpected Analytics database")
     idle=float(os.getenv("ANALYTICS_FEATURE_WORKER_IDLE_SECONDS","2"))
     if not 0.1 <= idle <= 60:
         raise SystemExit("invalid ANALYTICS_FEATURE_WORKER_IDLE_SECONDS")
-    while True:
+    shutdown=threading.Event()
+    def request_shutdown(signum, frame):
+        LOG.info("feature_worker_shutdown_requested signal=%s",signum)
+        shutdown.set()
+    signal.signal(signal.SIGTERM,request_shutdown)
+    signal.signal(signal.SIGINT,request_shutdown)
+    while not shutdown.is_set():
         if not run_once(dsn):
-            time.sleep(idle)
+            shutdown.wait(idle)
 
 
 if __name__ == "__main__":

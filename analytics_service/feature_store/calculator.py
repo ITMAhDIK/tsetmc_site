@@ -61,7 +61,7 @@ def _state(row):
 
 
 def _value(value, key, *, status="available", reason=None, quality_status="valid",
-           eligible=0, excluded=0, generations=None, notes=()):
+           eligible=0, excluded=0, missing_sources=0, generations=None, notes=()):
     definition = FEATURE_DEFINITIONS[key]
     return {
         "value": value, "value_type": definition.data_type if status == "available" else "null",
@@ -70,7 +70,7 @@ def _value(value, key, *, status="available", reason=None, quality_status="valid
             "status": quality_status,
             "eligible_observation_count": eligible,
             "excluded_observation_count": excluded,
-            "missing_source_count": 0,
+            "missing_source_count": missing_sources,
             "coverage_ratio": None, "coverage_denominator": None,
             "notes": list(notes),
         },
@@ -171,12 +171,12 @@ def calculate_session_features(rows, *, session_id: str, as_of: datetime | None 
     ):
         result[unavailable_key] = _value(
             None, unavailable_key, status="unavailable", reason=reason,
-            quality_status="unknown", eligible=0, excluded=0, generations=generations,
+            quality_status="unknown", eligible=0, excluded=0, missing_sources=1, generations=generations,
         )
     result["session_active_duration_seconds"] = _value(
         None, "session_active_duration_seconds", status="unavailable",
         reason="timeline_projection_does_not_retain_active_duration",
-        quality_status=quality_status, eligible=len(eligible), excluded=excluded,
+        quality_status=quality_status, eligible=len(eligible), excluded=excluded, missing_sources=1,
         generations=generations, notes=notes,
     )
     return result

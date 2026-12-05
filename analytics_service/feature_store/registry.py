@@ -45,7 +45,7 @@ _DEFINITIONS = (
     _d("session_feature_interaction_count", "engagement", "session", "integer",
        "Count of explicit action events retained in the timeline.",
        "COUNT(click/tab_change/filter_apply/sort_change/search_submit/export_start)", ("phase3.timeline.v1", "phase2.action_producers"), "count"),
-    _d("session_active_duration_seconds", "engagement", "session", "integer",
+    _d("session_active_duration_seconds", "engagement", "session", "number",
        "Active foreground duration derived from trusted active_time source evidence.",
        "SUM(trusted active_time duration_ms) / 1000", ("phase3.timeline.v1", "active_time_duration_projection"),
        "sum", nullable=True, policy="unavailable_without_active_duration_in_phase3_projection"),

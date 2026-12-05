@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import psycopg
@@ -13,6 +14,7 @@ from psycopg.rows import dict_row
 from analytics_service.api import app
 from analytics_service.db import get_conn
 from analytics_service.identity import current_user
+from analytics_service.feature_store.worker import run_once
 
 _DSN = os.getenv("ANALYTICS_TEST_DATABASE_URL", "").strip()
 _EXPECTED = os.getenv("ANALYTICS_TEST_DATABASE_NAME", "").strip()
@@ -199,6 +201,17 @@ def test_consent_ingestion_idempotency_auditing_and_erasure(client, db):
         assert audit["action"] == "analytics.user_events.read"
         assert audit["target_id"] == str(user["id"])
 
+    with psycopg.connect(_DSN) as conn:
+        conn.execute(
+            """INSERT INTO analytics_feature_materializations
+               (owner_user_id,entity_scope,entity_id,observation_window_start,
+                observation_window_end,knowledge_cutoff,source_generations,
+                source_schema_versions,computation_version,materialization_version,
+                data_quality,publication_status,computed_at,published_at,valid_from)
+               VALUES (%s,'user',%s,now(),now(),now(),'{}'::jsonb,'{}'::jsonb,
+                       'test-consent-delete',1,'{}'::jsonb,'published',now(),now(),now())""",
+            (user["id"],str(user["id"])),
+        )
     revoked = client.put(
         "/analytics/consent", headers=headers, json={"product_analytics": False}
     )
@@ -206,6 +219,10 @@ def test_consent_ingestion_idempotency_auditing_and_erasure(client, db):
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         assert conn.execute(
             "SELECT count(*) AS n FROM analytics_events WHERE user_id=%s",
+            (user["id"],),
+        ).fetchone()["n"] == 0
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_feature_materializations WHERE owner_user_id=%s",
             (user["id"],),
         ).fetchone()["n"] == 0
         consent_rows = conn.execute(
@@ -841,6 +858,27 @@ def test_phase5_detects_click_burst_and_associates_only_valid_phase4_context(cli
         session_id = conn.execute(
             "SELECT id FROM analytics_sessions WHERE user_id=%s", (principal["id"],)
         ).fetchone()["id"]
+        feature_job = conn.execute(
+            """INSERT INTO analytics_feature_jobs
+               (analytics_session_id,source_timeline_generation,source_friction_generation,
+                computation_version)
+               VALUES (%s,%s,%s,'retention-invalidation-test') RETURNING id""",
+            (session_id,finding["source_timeline_generation"],finding["source_timeline_generation"]),
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO analytics_feature_materializations
+               (owner_user_id,analytics_session_id,entity_scope,entity_id,
+                observation_window_start,observation_window_end,knowledge_cutoff,
+                source_generations,source_schema_versions,computation_version,
+                materialization_version,data_quality,publication_status,computed_at,
+                published_at,valid_from)
+               VALUES (%s,%s,'session',%s,now(),now(),now(),
+                       jsonb_build_object('phase3_timeline',%s,'phase5_friction',%s),
+                       '{}'::jsonb,'retention-invalidation-test',1,'{}'::jsonb,
+                       'published',now(),now(),now()) RETURNING id""",
+            (principal["id"],session_id,str(session_id),
+             finding["source_timeline_generation"],finding["source_timeline_generation"]),
+        ).fetchone()["id"]
 
     signals = client.get("/analytics/friction/me/signals",
                          headers={"Authorization": f"Bearer {token}"})
@@ -911,6 +949,16 @@ def test_phase5_detects_click_burst_and_associates_only_valid_phase4_context(cli
         ).fetchone()
         assert invalid["status"] == "failed"
         assert invalid["last_error_code"] == "source_timeline_invalidated"
+        feature_state = conn.execute(
+            "SELECT publication_status,freshness_status FROM analytics_feature_materializations WHERE id=%s",
+            (feature_materialization_id,),
+        ).fetchone()
+        assert feature_state == {"publication_status":"invalidated","freshness_status":"invalidated"}
+        feature_job_state = conn.execute(
+            "SELECT status,last_error_code FROM analytics_feature_jobs WHERE id=%s",
+            (feature_job["id"],),
+        ).fetchone()
+        assert feature_job_state == {"status":"cancelled","last_error_code":"source_timeline_invalidated"}
 
 
 def test_phase5_worker_claims_distinct_jobs_and_reclaims_expired_lease(client, db):
@@ -1383,3 +1431,116 @@ def test_feature_definition_discovery_and_self_scoped_session_lookup(client, db)
         headers={"Authorization": f"Bearer {token}"},
     )
     assert idor.status_code == 404
+
+
+def test_feature_worker_publishes_atomically_and_refreshes_for_phase5_generation(client, db):
+    user_id, identity_session_id, session_id = uuid4(), uuid4(), uuid4()
+    token = str(uuid4())
+    _PRINCIPALS[token] = {
+        "id": user_id, "session_id": uuid4(), "permissions": [], "roles": [],
+        "user": {"id": user_id, "status": "active"},
+        "mfa_enabled": False, "mfa_verified_at": None,
+    }
+    now = datetime.now(timezone.utc)
+    client_instance_id, event_id, client_event_id = uuid4(), uuid4(), uuid4()
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            "INSERT INTO analytics_consents(user_id,product_analytics,consent_version) VALUES (%s,TRUE,'v1')",
+            (user_id,),
+        )
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,ended_at,
+                session_status,session_policy_version,reconstruction_status,
+                reconstruction_version,event_count)
+               VALUES (%s,%s,%s,%s,%s,%s,'ended_observed',
+                       'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',1)""",
+            (session_id,user_id,identity_session_id,now,now,now),
+        )
+        conn.execute(
+            """INSERT INTO analytics_reconstruction_checkpoints
+               (user_id,identity_session_id,processed_generation,last_event_order,
+                reconstruction_version,processed_at)
+               VALUES (%s,%s,1,1,'journey-v1',%s)""",
+            (user_id,identity_session_id,now),
+        )
+        event = conn.execute(
+            """INSERT INTO analytics_events
+               (id,user_id,session_id,event_name,page_path,occurred_at,received_at,
+                client_event_id,client_instance_id,client_sequence,client_occurred_at,
+                event_schema_version,timestamp_validation_status,page_key)
+               VALUES (%s,%s,%s,'page_view','/market',%s,%s,%s,%s,1,%s,1,'trusted','market')
+               RETURNING event_order""",
+            (event_id,user_id,identity_session_id,now,now,client_event_id,client_instance_id,now),
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO analytics_timeline_entries
+               (analytics_session_id,source_event_id,user_id,identity_session_id,
+                client_instance_id,event_name,page_key,effective_event_time,received_at,
+                event_order,client_sequence,timeline_position,chronology_status,
+                description_code,reconstruction_version,entry_status)
+               VALUES (%s,%s,%s,%s,%s,'page_view','market',%s,%s,%s,1,1,
+                       'trusted','page_view','journey-v1','observed')""",
+            (session_id,event_id,user_id,identity_session_id,client_instance_id,
+             now,now,event["event_order"]),
+        )
+
+    assert run_once(_DSN, owner="phase6-test-worker") is True
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        jobs = conn.execute(
+            "SELECT status,source_friction_generation FROM analytics_feature_jobs WHERE analytics_session_id=%s",
+            (session_id,),
+        ).fetchall()
+        assert jobs == [{"status":"completed","source_friction_generation":0}]
+        materialization = conn.execute(
+            """SELECT id,source_generations FROM analytics_feature_materializations
+               WHERE analytics_session_id=%s AND entity_scope='session'
+                 AND publication_status='published'""", (session_id,),
+        ).fetchone()
+        assert materialization["source_generations"] == {"phase3_timeline":1}
+        values = {
+            row["feature_key"]: row for row in conn.execute(
+                "SELECT feature_key,value,availability_status FROM analytics_feature_values WHERE materialization_id=%s",
+                (materialization["id"],),
+            ).fetchall()
+        }
+        assert values["session_unique_page_count"]["value"] == 1
+        assert values["session_active_duration_seconds"]["availability_status"] == "unavailable"
+        assert values["session_confirmed_loop_count"]["availability_status"] == "unavailable"
+
+    response = client.get(
+        f"/analytics/features/me/sessions/{session_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["materialization"]["freshness_status"] == "fresh"
+
+    with psycopg.connect(_DSN) as conn:
+        conn.execute(
+            """INSERT INTO analytics_friction_jobs
+               (analytics_session_id,source_timeline_generation,status)
+               VALUES (%s,1,'completed')""",
+            (session_id,),
+        )
+    assert run_once(_DSN, owner="phase6-test-worker") is True
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        jobs = conn.execute(
+            "SELECT status,source_friction_generation FROM analytics_feature_jobs WHERE analytics_session_id=%s ORDER BY id",
+            (session_id,),
+        ).fetchall()
+        assert jobs == [
+            {"status":"completed","source_friction_generation":0},
+            {"status":"completed","source_friction_generation":1},
+        ]
+        current = conn.execute(
+            """SELECT id,source_generations FROM analytics_feature_materializations
+               WHERE analytics_session_id=%s AND entity_scope='session'
+                 AND publication_status='published'""", (session_id,),
+        ).fetchone()
+        assert current["source_generations"] == {"phase3_timeline":1,"phase5_friction":1}
+        friction_value = conn.execute(
+            """SELECT v.value,v.availability_status FROM analytics_feature_values v
+               WHERE v.materialization_id=%s AND v.feature_key='session_repeated_click_burst_count'""",
+            (current["id"],),
+        ).fetchone()
+        assert friction_value == {"value":0,"availability_status":"available"}
