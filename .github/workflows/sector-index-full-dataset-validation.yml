@@ -91,8 +91,19 @@ jobs:
           python-version: "3.12"
       - name: Install test dependencies
         run: python -m pip install pytest openpyxl pandas
-      - name: Run focused sector-index security tests
-        run: python -m pytest -q tests/test_sector_index_security.py tests/test_sector_index_phase5_api.py tests/test_sector_index_performance.py
+      - name: Run complete sector-index engine, adapter, integration, API, security and performance suites
+        run: >-
+          python -m pytest -q
+          tests/test_sector_index_engine.py
+          tests/test_sector_index_workbook_dataset_adapter.py
+          tests/test_sector_index_integration.py
+          tests/test_sector_index_phase2.py
+          tests/test_sector_index_phase3_checkpoint.py
+          tests/test_sector_index_phase4_validation.py
+          tests/test_sector_index_phase5_api.py
+          tests/test_sector_index_phase7_analytics.py
+          tests/test_sector_index_security.py
+          tests/test_sector_index_performance.py
 
   frontend-browser:
     name: Browser-level sector indices UI contract using full-dataset API output
