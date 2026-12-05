@@ -25,6 +25,7 @@ def _rows_from_state(state: Mapping[str, Any]) -> dict[str, DailyObservation]:
             shares=float(row["shares"]),
             eligible=bool(row.get("eligible", True)),
             stale=bool(row.get("stale", False)),
+            carried_forward=bool(row.get("carried_forward", False)),
         )
         for instrument_id, row in state["previous_rows"].items()
     }
@@ -35,6 +36,7 @@ def _serialize_rows(rows: Mapping[str, DailyObservation]) -> dict[str, dict[str,
         key: {
             "date": row.date, "close": row.close, "shares": row.shares,
             "eligible": row.eligible, "stale": row.stale,
+            "carried_forward": row.carried_forward,
         }
         for key, row in sorted(rows.items())
     }
@@ -62,7 +64,7 @@ def initialize_index_state(
 
     if definition.weighting == WeightingMethod.CAPITALIZATION:
         weights = capitalization_weights({
-            key: market_cap(key, rows[key].close, rows[key].shares).value
+            key: market_cap(key, current_rows[key].close, current_rows[key].shares).value
             for key in sorted(active)
         })
     else:
@@ -80,7 +82,7 @@ def initialize_index_state(
     state = {
         "last_date": day,
         "value": definition.base_value,
-        "previous_rows": _serialize_rows(rows),
+        "previous_rows": _serialize_rows(current_rows),
         "previous_active": sorted(active),
         "weights": dict(weights),
         "last_rebalance_key": (
@@ -88,6 +90,7 @@ def initialize_index_state(
             if definition.weighting == WeightingMethod.EQUAL else None
         ),
         "divisor": None,
+        "stale_sessions": {},
     }
     return point, state
 
@@ -112,18 +115,48 @@ def calculate_next_index_point(
     entrants = active - previous_active
     removed = previous_active - active
 
-    missing = sorted(active - set(rows))
-    if missing:
-        raise IndexCalculationError(f"missing active constituent observations on {day}: {missing}")
-    ineligible = sorted(key for key in active if not rows[key].eligible)
+    current_rows = dict(rows)
+    missing = sorted(active - set(current_rows))
+    for key in missing:
+        if key not in continuing or key not in previous_rows:
+            raise IndexCalculationError(f"missing first active constituent observation on {day}: {key}")
+        previous = previous_rows[key]
+        current_rows[key] = DailyObservation(
+            key, day, previous.close, previous.shares,
+            eligible=True, stale=True, carried_forward=True,
+        )
+
+    ineligible = sorted(key for key in active if not current_rows[key].eligible)
     if ineligible:
         raise IndexCalculationError(f"active constituents marked ineligible on {day}: {ineligible}")
-    stale = sorted(
-        key for key in continuing
-        if previous_rows[key].stale or rows[key].stale
-    )
-    if stale:
-        raise IndexCalculationError(f"stale prices require an explicit policy: {stale}")
+
+    stale_sessions = {
+        str(key): int(value)
+        for key, value in dict(state.get("stale_sessions") or {}).items()
+    }
+    stale = []
+    for key in sorted(active):
+        row = current_rows[key]
+        if row.stale:
+            if key not in continuing:
+                raise IndexCalculationError(f"new constituent has stale entry price on {day}: {key}")
+            if not row.carried_forward:
+                raise IndexCalculationError(
+                    f"stale prices require an explicit policy for suspended/stale source rows: {key}"
+                )
+            if row.close != previous_rows[key].close:
+                raise IndexCalculationError(
+                    f"stale observation must carry forward the previous close on {day}: {key}"
+                )
+            stale_sessions[key] = stale_sessions.get(key, 0) + 1
+            if stale_sessions[key] > 3:
+                raise IndexCalculationError(
+                    f"stale-price limit (3 sessions) exceeded for {key} on {day}"
+                )
+            stale.append(key)
+        else:
+            stale_sessions[key] = 0
+
     if not continuing:
         raise IndexCalculationError(
             f"no continuing constituents on {day}; divisor transition required"
@@ -136,9 +169,15 @@ def calculate_next_index_point(
     returns: dict[str, float] = {}
     previous_caps: dict[str, float] = {}
     for key in sorted(continuing):
-        previous, current = previous_rows[key], rows[key]
+        previous, current = previous_rows[key], current_rows[key]
         multiplier, cash = adjustments.get(key, (1.0, 0.0))
-        if definition.return_method == ReturnMethod.TOTAL_RETURN:
+        if current.stale:
+            if multiplier != 1.0 or cash != 0.0:
+                raise IndexCalculationError(
+                    f"corporate action cannot be valued from a stale close for {key} on {day}"
+                )
+            daily_return = 0.0
+        elif definition.return_method == ReturnMethod.TOTAL_RETURN:
             daily_return = total_return(previous.close, current.close, cash, multiplier)
         else:
             daily_return = price_return(previous.close / multiplier, current.close)
@@ -198,6 +237,9 @@ def calculate_next_index_point(
             "entrants": sorted(entrants),
             "removed": sorted(removed),
             "excluded_stale": 0,
+            "stale_constituents": stale,
+            "stale_count": len(stale),
+            "stale_price_policy": {"mode": "carry_forward", "max_consecutive_sessions": 3},
             "weights": closing_weights,
             "applied_weights": applied_weights,
             "active_constituents": sorted(active),
@@ -211,5 +253,6 @@ def calculate_next_index_point(
         "weights": dict(next_weights),
         "last_rebalance_key": next_rebalance_key,
         "divisor": divisor,
+        "stale_sessions": {key: count for key, count in stale_sessions.items() if key in active},
     }
     return point, next_state
