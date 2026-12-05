@@ -10,7 +10,7 @@ TARGET_IDS = frozenset({
  "market_filter_market","market_table_sort","market_search","market_page_previous","market_page_next",
  "market_empty_state","market_error","screener_apply","screener_export",
 })
-SCROLL_CONTAINER_IDS = frozenset({"page_main","stock_chart_container"})
+SCROLL_CONTAINER_IDS = frozenset({"page_main","stock_chart_container","stock_ownership_chart_container"})
 FILTER_CODES = frozenset({"market","advanced_screener"})
 SORT_CODES = frozenset({"symbol","market_value","disclosed_shareholder_count","disclosed_ownership_percent_sum"})
 EXPORT_TYPES = frozenset({"xlsx"})

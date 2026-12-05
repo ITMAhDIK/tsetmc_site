@@ -25,6 +25,7 @@ Only source, result, reason_code, count, filter_code, sort_code, direction and e
 ## Residual limitations
 - Generic legacy click collector remains and records component/role, event type and bounded viewport-relative coordinates only; it does not read labels or href.
 - Historical page paths are not rewritten; new SDK stock paths no longer include ticker.
+- Both Stock Detail event popovers use explicit semantic scroll-container IDs; scroll milestone state resets when the corresponding day key changes or the popover is reopened.
 - Real-browser privacy inspection was not run because no browser runner exists in inspected CI.
 - Portfolio, Watchlist, Account and Admin have page lifecycle coverage only.
 - Actual semantic metadata is small fixed-code content; 4 KiB is a hard server cap.

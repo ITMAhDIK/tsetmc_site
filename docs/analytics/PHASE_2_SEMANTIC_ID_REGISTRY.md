@@ -25,7 +25,7 @@ No investor_network key is registered because the root frontend does not mount t
 - Advanced screener: screener_apply, screener_export.
 
 ## Scroll containers
-page_main; stock_chart_container.
+page_main; stock_chart_container; stock_ownership_chart_container.
 
 ## Metadata codes
 - filter_code: market, advanced_screener

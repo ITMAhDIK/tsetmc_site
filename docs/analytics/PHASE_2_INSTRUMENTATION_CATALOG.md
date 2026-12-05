@@ -16,7 +16,8 @@ Authoritative inventory of implemented producers; component existence alone does
 | stock_detail | route | navigation/page_view/feature_view | logical stock route | ticker removed from new SDK path |
 | stock_detail | five tabs | tab_view/tab_change | visible tab vs explicit user selection | stable tab keys |
 | stock_detail | tab content | panel_view | selected panel becomes visible | panel key only |
-| stock_detail | event-details popover | scroll | nested vertical milestones | stock_chart_container |
+| stock_detail | price-chart event-details popover | scroll | nested vertical milestones; reset on day-key lifecycle | stock_chart_container |
+| stock_detail | ownership-chart event-details popover | scroll | nested vertical milestones; reset on day-key lifecycle | stock_ownership_chart_container |
 | shareholders | advanced screener | filter_apply | explicit run-filter action | filter code only; conditions excluded |
 | shareholders | XLSX export | export_start/export_complete | operation starts and succeeds/fails | same interaction ID; no filename/content |
 | all registered routes | SPA lifecycle | navigation/page_view/feature_view | route becomes active | page key only |
@@ -43,7 +44,7 @@ Stock Detail tabs: overview, holders, events, actions, quality. Panels: stock_ov
 nav_market, nav_stock, nav_shareholders, nav_portfolio, nav_investor_history, nav_account, account_menu, stock_tab_overview, stock_tab_holders, stock_tab_events, stock_tab_actions, stock_tab_quality, market_filter_market, market_table_sort, market_search, market_page_previous, market_page_next, market_empty_state, market_error, screener_apply, screener_export.
 
 ## Registered scroll containers
-page_main; stock_chart_container. Horizontal scroll is not vertical depth.
+page_main; stock_chart_container; stock_ownership_chart_container. Horizontal scroll is not vertical depth.
 
 ## Evidence limitation
 Node SDK tests and backend/PostgreSQL integration tests run in CI. No real-browser runner was found; real browser interactions are NOT RUN. See PHASE_2_TEST_REPORT.md.

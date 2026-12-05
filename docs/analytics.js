@@ -32,7 +32,7 @@
     "market_filter_market","market_table_sort","market_search","market_page_previous","market_page_next",
     "market_empty_state","market_error","screener_apply","screener_export"
   ]);
-  const SCROLL_CONTAINER_IDS = new Set(["page_main","stock_chart_container"]);
+  const SCROLL_CONTAINER_IDS = new Set(["page_main","stock_chart_container","stock_ownership_chart_container"]);
   const SEMANTIC_EVENTS = new Set([
     "tab_view","tab_change","panel_view","filter_apply","sort_change","search_submit",
     "export_start","export_complete","error_view","empty_state_view","loading_timeout","form_validation_error"
@@ -157,6 +157,7 @@
     let settingsButton = null;
     const scrollReported = new Set();
     const stateReported = new Set();
+    const pendingScrollTargets = new Set();
     let scrollFrame = null;
     const dismissedKey = "tloomberg-analytics-dismissed-v1";
 
@@ -339,6 +340,14 @@
       const feature = safeIdentifier(featureId, "");
       return feature ? enqueue("feature_view", { component_id: feature, element_role: "feature" }) : false;
     }
+    function resetScrollContainer(containerId) {
+      if (!SCROLL_CONTAINER_IDS.has(containerId)) return false;
+      for (const key of Array.from(scrollReported)) {
+        if (key.startsWith(containerId + ":")) scrollReported.delete(key);
+      }
+      return true;
+    }
+
     function trackScroll(depthPercent, containerId = "page_main") {
       if (!enabled || !Number.isFinite(depthPercent) || !SCROLL_CONTAINER_IDS.has(containerId)) return false;
       let queued=false;
@@ -437,23 +446,27 @@
     }
     function onScroll(event) {
       if(!doc||!doc.documentElement) return;
+      pendingScrollTargets.add(event&&event.target?event.target:doc);
+      if(scrollFrame!==null) return;
       const measure=()=>{
         scrollFrame=null;
-        const target=event&&event.target;
-        let containerId="page_main",top=Number(win.scrollY)||0;
-        let scrollable=Math.max(doc.documentElement.scrollHeight||0,doc.body?doc.body.scrollHeight||0:0)-(win.innerHeight||0);
-        if(target&&target!==doc&&target!==doc.documentElement&&target!==doc.body){
-          const container=typeof target.closest==="function"?target.closest("[data-analytics-scroll-container]"):null;
-          if(!container) return;
-          containerId=container.getAttribute("data-analytics-scroll-container");
-          if(!SCROLL_CONTAINER_IDS.has(containerId)) return;
-          top=Number(container.scrollTop)||0;
-          scrollable=(Number(container.scrollHeight)||0)-(Number(container.clientHeight)||0);
+        const targets=Array.from(pendingScrollTargets);
+        pendingScrollTargets.clear();
+        for(const target of targets){
+          let containerId="page_main",top=Number(win.scrollY)||0;
+          let scrollable=Math.max(doc.documentElement.scrollHeight||0,doc.body?doc.body.scrollHeight||0:0)-(win.innerHeight||0);
+          if(target&&target!==doc&&target!==doc.documentElement&&target!==doc.body){
+            const container=typeof target.closest==="function"?target.closest("[data-analytics-scroll-container]"):null;
+            if(!container) continue;
+            containerId=container.getAttribute("data-analytics-scroll-container");
+            if(!SCROLL_CONTAINER_IDS.has(containerId)) continue;
+            top=Number(container.scrollTop)||0;
+            scrollable=(Number(container.scrollHeight)||0)-(Number(container.clientHeight)||0);
+          }
+          if(scrollable<=0) continue;
+          trackScroll(top/scrollable*100,containerId);
         }
-        if(scrollable<=0) return;
-        trackScroll(top/scrollable*100,containerId);
       };
-      if(scrollFrame!==null) return;
       if(win&&typeof win.requestAnimationFrame==="function") scrollFrame=win.requestAnimationFrame(measure);
       else measure();
     }
@@ -492,6 +505,11 @@
         if (visibilityHandler) doc.removeEventListener("visibilitychange", visibilityHandler);
       }
       if (win && pageHideHandler && typeof win.removeEventListener === "function") win.removeEventListener("pagehide", pageHideHandler);
+      if (scrollFrame !== null && win && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(scrollFrame);
+      scrollFrame = null;
+      pendingScrollTargets.clear();
+      scrollReported.clear();
+      stateReported.clear();
       clickHandler = scrollHandler = visibilityHandler = pageHideHandler = null;
     }
 
@@ -663,7 +681,7 @@
       init, setConsent, trackPage, trackClick, trackFeature, trackScroll, trackActiveTime,
       trackSemanticEvent, trackTabView, trackTabChange, trackPanelView, trackFilterApply,
       trackSortChange, trackSearchSubmit, trackExportStart, trackExportComplete, trackStateView,
-      flush, getState, destroy
+      resetScrollContainer, flush, getState, destroy
     };
   }
   return { createAnalyticsSdk, routePath, resolveApiBase, safeIdentifier, safeSemanticIdentifier, pageKeyForRoute };

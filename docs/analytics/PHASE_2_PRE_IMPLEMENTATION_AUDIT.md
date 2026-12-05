@@ -49,7 +49,7 @@ No Investor Network/Relationship component or standalone Screener route is mount
 - Only inspected tablist is Stock Detail: `overview`, `holders`, `events`, `actions`, `quality`.
 - Its five conditional tab contents are the panels instrumented here.
 - Main document scroll is `page_main`.
-- Stock Detail event-details popover is independently scrollable and registered as `stock_chart_container`.
+- Stock Detail price-chart and ownership-chart event-details popovers are independently scrollable and registered as `stock_chart_container` and `stock_ownership_chart_container`.
 - Horizontal scrolling is not vertical scroll depth.
 
 ## Gaps and risks

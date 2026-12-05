@@ -950,6 +950,14 @@
       }, [seriesRes.events, actions]);
       const [hoveredDay, setHoveredDay] = useState(null);
       const [hoveredPriceDay, setHoveredPriceDay] = useState(null);
+      const priceEventPopoverDay = hoveredPriceDay && eventsByDate.has(hoveredPriceDay.time) ? String(hoveredPriceDay.time) : "";
+      const ownershipEventPopoverDay = hoveredDay && eventsByDate.has(hoveredDay.time) ? String(hoveredDay.time) : "";
+      useEffect(() => {
+        if (priceEventPopoverDay) window.TloombergAnalytics?.resetScrollContainer("stock_chart_container");
+      }, [priceEventPopoverDay]);
+      useEffect(() => {
+        if (ownershipEventPopoverDay) window.TloombergAnalytics?.resetScrollContainer("stock_ownership_chart_container");
+      }, [ownershipEventPopoverDay]);
       // Toggle to hide the event circles / capital-increase triangles.
       const [showMarkers, setShowMarkers] = useState(true);
       const eventMarkers = useMemo(() => {
@@ -1160,7 +1168,7 @@
                   <div className="relative">
                     <LWChart data={chartData} height={270} theme={theme} color={selectedHolder ? '#00c853' : '#2962ff'} unitLabel={chartUnit} markers={showMarkers ? eventMarkers : []} dateMode={dateMode} onHover={setHoveredDay} />
                     {hoveredDay && eventsByDate.get(hoveredDay.time) && (
-                      <div className="absolute top-2 right-2 z-10 w-80 max-w-[90%] max-h-64 overflow-y-auto p-2.5 rounded border border-blue-500/50 bg-[var(--bg-panel)] shadow-lg text-[11px] space-y-1.5">
+                      <div data-analytics-scroll-container="stock_ownership_chart_container" className="absolute top-2 right-2 z-10 w-80 max-w-[90%] max-h-64 overflow-y-auto p-2.5 rounded border border-blue-500/50 bg-[var(--bg-panel)] shadow-lg text-[11px] space-y-1.5">
                         <div className="flex justify-between items-center">
                           <span className="font-bold">رویدادهای {fmtGregorianDate(hoveredDay.time)} ({toFa(eventsByDate.get(hoveredDay.time).events.length)} رویداد)</span>
                           <button onClick={() => setHoveredDay(null)} className="px-1.5 rounded border border-[var(--border-subtle)]">✕</button>

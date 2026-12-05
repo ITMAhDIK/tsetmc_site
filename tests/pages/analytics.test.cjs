@@ -337,6 +337,10 @@ test("semantic SDK events correlate tab selection and search without collecting 
  const searchId=sdk.trackSearchSubmit("market","market_search");
  assert.match(searchId,/^[0-9a-f-]{36}$/i);
  assert.equal(sdk.trackSemanticEvent("search_submit",{page_key:"market",target_id:"market_search",metadata:{query:"private"}}),false);
+ assert.equal(sdk.trackSemanticEvent("tab_change",{page_key:"stock_detail",tab_key:"holders",target_id:"stock_tab_holders",
+   interaction_id:tabId,metadata:{source:"user_action",filter_code:"market"}}),false);
+ assert.equal(sdk.trackSemanticEvent("sort_change",{page_key:"market",target_id:"market_table_sort",
+   metadata:{sort_code:"disclosed_shareholder_count",direction:"desc",source:"user_action"}}),true);
  await sdk.flush();
  const post=calls.find(call=>call.url.endsWith("/analytics/events")&&call.options.method==="POST");
  const events=JSON.parse(post.options.body).events;
@@ -352,11 +356,17 @@ test("semantic scroll milestones are attributed and deduplicated per registered 
  assert.equal(sdk.trackScroll(60,"page_main"),true);
  assert.equal(sdk.trackScroll(60,"page_main"),false);
  assert.equal(sdk.trackScroll(30,"stock_chart_container"),true);
+ assert.equal(sdk.resetScrollContainer("stock_chart_container"),true);
+ assert.equal(sdk.trackScroll(30,"stock_chart_container"),true);
+ assert.equal(sdk.resetScrollContainer("unknown_panel"),false);
  assert.equal(sdk.trackScroll(30,"unknown_panel"),false);
+ assert.equal(sdk.trackPage({page:"stock",activeSymbol:"نماد"}),true);
+ assert.equal(sdk.trackScroll(30,"page_main"),true);
  await sdk.flush();
  const post=calls.find(call=>call.url.endsWith("/analytics/events")&&call.options.method==="POST");
  const events=JSON.parse(post.options.body).events.filter(e=>e.event_name==="scroll");
  assert.deepEqual(events.map(e=>[e.scroll_container_id,e.scroll_depth_pct]),[
-  ["page_main",25],["page_main",50],["stock_chart_container",25]
+  ["page_main",25],["page_main",50],["stock_chart_container",25],
+  ["stock_chart_container",25],["page_main",25]
  ]);
 });
