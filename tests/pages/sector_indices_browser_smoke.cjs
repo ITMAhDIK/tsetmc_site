@@ -105,6 +105,9 @@ if (previewGroup != null) {
     await page.locator(".si-alert[role=note]").waitFor({state:"visible", timeout:20000});
     if (apiFixture.list.total > 0) {
       await page.locator(".si-kpis").waitFor({state:"visible", timeout:20000});
+      await page.locator(".si-table .si-link").first().click();
+      await page.locator(".si-detail").waitFor({state:"visible", timeout:20000});
+      await page.locator(".si-charts").waitFor({state:"visible", timeout:20000});
     }
     if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
     console.log(JSON.stringify({
