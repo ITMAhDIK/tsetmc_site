@@ -311,6 +311,7 @@ def load_workbook_dataset(
             per_group[group_code][instrument_id] = {
                 "prices": prices, "shares": shares_asof, "common_dates": common,
                 "actions": actions, "warnings": warnings, "filename": path.name,
+                "membership_source": membership_source,
             }
         finally:
             workbook.close()
