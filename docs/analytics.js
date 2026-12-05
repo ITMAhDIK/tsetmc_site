@@ -40,13 +40,31 @@
   const SCROLL_STEPS = [25, 50, 75, 100];
   const SAFE_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
   const SAFE_SEMANTIC_ID = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-  const TICKER_SLUG = /^[\p{L}\p{N}_-]{1,40}$/u;
-
+  const FILTER_CODES = new Set(["market","advanced_screener"]);
+  const SORT_CODES = new Set(["symbol","market_value","disclosed_shareholder_count","disclosed_ownership_percent_sum"]);
+  const EXPORT_TYPES = new Set(["xlsx"]);
   function safeIdentifier(value, fallback) {
     return typeof value === "string" && SAFE_IDENTIFIER.test(value) ? value : fallback;
   }
   function safeSemanticIdentifier(value) {
     return typeof value === "string" && value.length <= 80 && SAFE_SEMANTIC_ID.test(value);
+  }
+  function safeSemanticMetadata(metadata) {
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
+    const entries=Object.entries(metadata);
+    if(entries.length>12||JSON.stringify(metadata).length>4096) return false;
+    for(const [key,value] of entries){
+      if(key==="source"&&!["user_action","system_action","sdk"].includes(value)) return false;
+      if(key==="result"&&!["success","failure","cancelled"].includes(value)) return false;
+      if(key==="direction"&&!["asc","desc"].includes(value)) return false;
+      if(key==="reason_code"&&(typeof value!=="string"||!/^[a-z][a-z0-9_]{0,39}$/.test(value))) return false;
+      if(key==="count"&&(!Number.isInteger(value)||value<0||value>1000000)) return false;
+      if(key==="filter_code"&&!FILTER_CODES.has(value)) return false;
+      if(key==="sort_code"&&!SORT_CODES.has(value)) return false;
+      if(key==="export_type"&&!EXPORT_TYPES.has(value)) return false;
+      if(!["source","result","direction","reason_code","count","filter_code","sort_code","export_type"].includes(key)) return false;
+    }
+    return true;
   }
   function pageKeyForRoute(route) {
     const page = route && typeof route.page === "string" ? route.page : "market";
@@ -193,13 +211,8 @@
         }
       }
       if (input.metadata !== undefined) {
-        const metadata=input.metadata;
-        const keys=metadata&&typeof metadata==="object"&&!Array.isArray(metadata)?Object.keys(metadata):[];
-        const permitted=new Set(["source","result","reason_code","count","filter_code","sort_code","direction","export_type"]);
-        if (!metadata||typeof metadata!=="object"||Array.isArray(metadata)||keys.some(k=>!permitted.has(k))||JSON.stringify(metadata).length>4096) {
-          clientSequence -= 1; return false;
-        }
-        allowed.metadata={...metadata};
+        if (!safeSemanticMetadata(input.metadata)) { clientSequence -= 1; return false; }
+        allowed.metadata={...input.metadata};
       }
       if (eventName === "scroll" && Number.isFinite(input.scroll_depth_pct)) {
         allowed.scroll_depth_pct = Math.max(0, Math.min(100, input.scroll_depth_pct));
@@ -281,7 +294,7 @@
       const nextRoute = route && typeof route === "object" ? { ...route } : { page: "market" };
       const nextPath = routePath(nextRoute);
       const changed = nextPath !== currentPath || nextRoute.page !== currentRoute.page ||
-        nextRoute.activeSymbol !== currentRoute.activeSymbol;
+        (nextRoute.page === "stock" && nextRoute.activeSymbol !== currentRoute.activeSymbol);
       currentRoute = nextRoute;
       currentPath = nextPath;
       if (changed) navigationId = makeUuid(win) || navigationId;
@@ -292,10 +305,10 @@
       if (!isInitial && !changed) return false;
       if (isInitial) initialPageTracked = true;
       const context = { page_key: pageKeyForRoute(currentRoute), navigation_id: navigationId };
-      enqueue("navigation", { ...context, component_id: "route_change", element_role: "navigation" });
+      enqueue("navigation", { ...context, component_id: "route-change", element_role: "navigation" });
       enqueue("page_view", context);
       const pageName = VALID_PAGES.has(currentRoute.page) ? currentRoute.page : "market";
-      enqueue("feature_view", { ...context, component_id: "feature_" + pageName, element_role: "feature" });
+      enqueue("feature_view", { ...context, component_id: "feature-" + pageName, element_role: "feature" });
       return true;
     }
     function trackClick(componentId, elementRole, xPercent, yPercent) {
@@ -340,9 +353,19 @@
       if (["page_view","navigation"].includes(eventName)&&!payload.navigation_id) payload.navigation_id=navigationId;
       if (["tab_change","search_submit","export_start"].includes(eventName)&&!payload.interaction_id) payload.interaction_id=makeUuid(win);
       if (eventName==="tab_change") payload.metadata={...(payload.metadata||{}),source:"user_action"};
-      if (eventName==="export_complete"&&!["success","failure","cancelled"].includes(payload.metadata?.result)) return false;
-      if (SEMANTIC_EVENTS.has(eventName)&&!payload.target_id&&!["tab_view","tab_change","panel_view"].includes(eventName)) return false;
-      if (["tab_change","search_submit","export_start"].includes(eventName)) return enqueue(eventName,payload)?payload.interaction_id:false;
+      const required={
+        tab_view:["page_key","tab_key"],tab_change:["page_key","tab_key","target_id","interaction_id"],
+        panel_view:["page_key","panel_key"],filter_apply:["page_key","target_id"],
+        sort_change:["page_key","target_id"],search_submit:["page_key","target_id","interaction_id"],
+        export_start:["page_key","target_id","interaction_id"],export_complete:["page_key","target_id","interaction_id"],
+        error_view:["page_key","target_id"],empty_state_view:["page_key","target_id"],
+        loading_timeout:["page_key","target_id"],form_validation_error:["page_key","target_id"],
+        click:["page_key","target_id"]
+      };
+      if((required[eventName]||[]).some(field=>payload[field]===undefined||payload[field]===null)) return false;
+      if(payload.metadata!==undefined&&!safeSemanticMetadata(payload.metadata)) return false;
+      if(eventName==="export_complete"&&!["success","failure","cancelled"].includes(payload.metadata?.result)) return false;
+      if(["tab_change","search_submit","export_start"].includes(eventName)) return enqueue(eventName,payload)?payload.interaction_id:false;
       return enqueue(eventName,payload);
     }
     function trackTabView(pageKey,tabKey,interactionId) {

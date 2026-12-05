@@ -33,7 +33,7 @@ Added: `tab_view`, `tab_change`, `panel_view`, `filter_apply`, `sort_change`, `s
 Legacy active_time, feature_view and legacy click retain their existing semantics.
 
 ## Metadata allowlist
-Flat scalar fields only: source `user_action|system_action|sdk`; result `success|failure|cancelled`; reason_code lowercase semantic code max 40; count integer 0..1,000,000; filter_code `market|advanced_screener`; sort_code `symbol|total_shares|market_value|disclosed_count|disclosed_pct|latest_date`; direction `asc|desc`; export_type `xlsx`. Maximum 12 properties and 4 KiB. Nested objects, unknown keys/codes and free text are rejected.
+Flat scalar fields only: source `user_action|system_action|sdk`; result `success|failure|cancelled`; reason_code lowercase semantic code max 40; count integer 0..1,000,000; filter_code `market|advanced_screener`; sort_code `symbol|market_value|disclosed_shareholder_count|disclosed_ownership_percent_sum`; direction `asc|desc`; export_type `xlsx`. Maximum 12 properties and 4 KiB. Nested objects, unknown keys/codes and free text are rejected.
 
 ## Lifecycle
 Default tab emits tab_view, never tab_change. Explicit selection emits tab_change with user_action source; subsequent tab_view and panel_view share interaction ID. Search submission creates an interaction ID without reading the query. Export start and actual result share one interaction ID. Automatic refresh/background work is not a user action. State events deduplicate per navigation. Scroll is vertical, container-relative and milestone-only.

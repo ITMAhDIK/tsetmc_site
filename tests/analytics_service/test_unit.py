@@ -446,3 +446,17 @@ def test_semantic_required_fields_outcomes_and_derived_event_rejection():
     valid=normalize_event({**common,"event_name":"export_complete","target_id":"screener_export",
                            "interaction_id":str(uuid4()),"metadata":{"result":"failure"}},now)
     assert valid["metadata"]["result"]=="failure"
+
+
+def test_semantic_sort_metadata_uses_registered_market_column_codes():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from analytics_service.ingestion import normalize_event
+    now=datetime.now(timezone.utc)
+    base={"client_event_id":str(uuid4()),"event_schema_version":1,"client_instance_id":str(uuid4()),
+          "client_sequence":1,"client_occurred_at":now.isoformat().replace("+00:00","Z"),
+          "event_name":"sort_change","page_path":"/market","page_key":"market","target_id":"market_table_sort"}
+    accepted=normalize_event({**base,"metadata":{"sort_code":"disclosed_shareholder_count","direction":"desc","source":"user_action"}},now)
+    assert accepted["metadata"]["sort_code"]=="disclosed_shareholder_count"
+    with pytest.raises(ValueError):
+        normalize_event({**base,"metadata":{"sort_code":"not_a_column"}},now)

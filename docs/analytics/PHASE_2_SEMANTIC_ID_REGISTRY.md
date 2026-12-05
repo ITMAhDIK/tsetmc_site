@@ -29,7 +29,7 @@ page_main; stock_chart_container.
 
 ## Metadata codes
 - filter_code: market, advanced_screener
-- sort_code: symbol, total_shares, market_value, disclosed_count, disclosed_pct, latest_date
+- sort_code: symbol, market_value, disclosed_shareholder_count, disclosed_ownership_percent_sum
 - export_type: xlsx
 - direction: asc, desc
 - source: user_action, system_action, sdk

@@ -12,7 +12,7 @@ TARGET_IDS = frozenset({
 })
 SCROLL_CONTAINER_IDS = frozenset({"page_main","stock_chart_container"})
 FILTER_CODES = frozenset({"market","advanced_screener"})
-SORT_CODES = frozenset({"symbol","total_shares","market_value","disclosed_count","disclosed_pct","latest_date"})
+SORT_CODES = frozenset({"symbol","market_value","disclosed_shareholder_count","disclosed_ownership_percent_sum"})
 EXPORT_TYPES = frozenset({"xlsx"})
 SEMANTIC_EVENT_NAMES = frozenset({
  "tab_view","tab_change","panel_view","filter_apply","sort_change","search_submit","export_start",

@@ -150,7 +150,7 @@ test("consent enables bounded events and sends only allow-listed fields", async 
     sent.map(event => event.event_name),
     ["navigation", "page_view", "feature_view", "click", "scroll", "active_time"],
   );
-  assert.ok(sent.every(event => event.page_path === "/stock/فولاد"));
+  assert.ok(sent.every(event => event.page_path === "/stock"));
   assert.ok(sent.every(event => !("metadata" in event)));
   assert.ok(sent.every(event => !("user_id" in event) && !("session_id" in event)));
   assert.equal(sent.find(event => event.event_name === "click").component_id, "nav-stock");
