@@ -89,5 +89,9 @@ def test_phase7_1_read_only_repository_cannot_mutate_analytics(tmp_path):
     path = tmp_path / "phase7.sqlite"
     IndexRepository(path)
     readonly = IndexRepository(path, initialize=False, readonly=True)
-    with pytest.raises(Exception):
-        readonly.member_analytics("G1:sector_cap_price")
+    assert readonly.member_analytics("G1:sector_cap_price") == []
+    with pytest.raises(PermissionError):
+        readonly.save_definition(IndexDefinition(
+            "G1:sector_cap_price", "G1", IndexVariant.SECTOR_CAP_PRICE,
+            base_date="2026-01-01",
+        ))
