@@ -194,7 +194,7 @@ class SectorIndexAnalyticsService:
         if not {"market_index_benchmarks", "market_index_benchmark_daily"}.issubset(tables):
             return {"status": "unavailable", "reason": "official benchmark storage has not been migrated"}
         benchmark = self.connection.execute(
-            "SELECT * FROM market_index_benchmarks WHERE benchmark_id='market_total_return' AND status='active'"
+            "SELECT * FROM market_index_benchmarks WHERE benchmark_id='market_total_return' AND status='active' AND methodology_alignment_status='verified'"
         ).fetchone()
         if benchmark is None:
             return {"status": "unavailable", "reason": "verified official market total-return benchmark has not been imported"}
