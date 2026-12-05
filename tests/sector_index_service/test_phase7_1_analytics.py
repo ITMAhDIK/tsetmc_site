@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from sector_index_service.analytics import build_member_daily_analytics
-from sector_index_service.engine.index_calculator import PriceObservation, calculate_price_indices
+from sector_index_service.engine.index_calculator import (\n    CorporateActionCoverage, PriceObservation, calculate_price_indices, calculate_sector_indices,\n)\nfrom sector_index_service.models.corporate_action import CorporateAction, CorporateActionType
 from sector_index_service.models.constituent import Constituent
 from sector_index_service.models.index import IndexDefinition, IndexVariant
 from sector_index_service.repositories.index_repository import IndexRepository
@@ -104,3 +104,53 @@ def test_phase7_1_read_only_repository_cannot_mutate_analytics(tmp_path):
             "G1:sector_cap_price", "G1", IndexVariant.SECTOR_CAP_PRICE,
             base_date="2026-01-01",
         ))
+
+
+
+def test_phase7_1_member_returns_match_price_and_total_return_variants():
+    observations = [
+        PriceObservation("2026-01-01", "A", 100, 900, "G1", source_reference="fixture://A/1"),
+        PriceObservation("2026-01-01", "B", 100, 100, "G1", source_reference="fixture://B/1"),
+        PriceObservation("2026-01-02", "A", 110, 900, "G1", source_reference="fixture://A/2"),
+        PriceObservation("2026-01-02", "B", 90, 100, "G1", source_reference="fixture://B/2"),
+    ]
+    members = [
+        Constituent("A", "G1", "2026-01-01"),
+        Constituent("B", "G1", "2026-01-01"),
+    ]
+    actions = [
+        CorporateAction(
+            action_id="DIV-A-20260102",
+            ins_code="A",
+            effective_date="2026-01-02",
+            action_type=CorporateActionType.CASH_DIVIDEND,
+            cash_dividend_per_share=10,
+            source_ref="fixture://dividend/A",
+        )
+    ]
+    coverage = CorporateActionCoverage(
+        "2026-01-01", "2026-01-02", True, True,
+        "fixture://corporate-action-coverage", tax_rate="0.1",
+    )
+    series = calculate_sector_indices(
+        "G1", observations, members, actions,
+        coverage=coverage, base_date="2026-01-01",
+    )
+    rows = build_member_daily_analytics(
+        "G1", observations, members, series, actions=actions,
+        tax_rate=coverage.tax_rate,
+        membership_provenance={
+            code: {"source": "fixture://membership", "confidence": "verified"}
+            for code in ("A", "B")
+        },
+    )
+    day2 = {
+        (row["index_id"], row["ins_code"]): row
+        for row in rows if row["date"] == "2026-01-02"
+    }
+    assert day2[("G1:sector_cap_price", "A")]["member_return"] == pytest.approx(0.10)
+    assert day2[("G1:sector_equal_price", "A")]["member_return"] == pytest.approx(0.10)
+    assert day2[("G1:sector_cap_total_return", "A")]["member_return"] == pytest.approx(0.19)
+    assert day2[("G1:sector_equal_total_return", "A")]["member_return"] == pytest.approx(0.19)
+    assert day2[("G1:sector_cap_total_return", "A")]["prior_weight"] == pytest.approx(0.90)
+    assert day2[("G1:sector_equal_total_return", "A")]["quality_status"] == "valid"
