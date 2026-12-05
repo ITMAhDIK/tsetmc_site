@@ -251,6 +251,17 @@ def record_event_batch(conn, *, user_id: UUID, session_id: UUID,
                      item["event_payload_hash_version"]))
                 if cur.fetchone():
                     inserted += 1
+                    # Persist reconstruction work in the same transaction; never rebuild in the request path.
+                    cur.execute(
+                        """INSERT INTO analytics_reconstruction_jobs
+                           (user_id,identity_session_id,generation,status,available_at,updated_at)
+                           VALUES (%s,%s,1,'pending',now(),now())
+                           ON CONFLICT(user_id,identity_session_id) DO UPDATE SET
+                             generation=analytics_reconstruction_jobs.generation+1,
+                             status='pending',available_at=now(),lease_owner=NULL,
+                             lease_expires_at=NULL,last_error_code=NULL,updated_at=now()""",
+                        (user_id,session_id),
+                    )
                     results[index] = {"client_event_id": str(item["client_event_id"]), "status": "accepted"}
                 else:
                     cur.execute(
