@@ -139,7 +139,7 @@ def _read_verified_price_gaps(workbook, warnings: list[str], instrument_id: str)
     if intervals:
         warnings.append(
             f"{instrument_id}: {len(intervals)} explicit no-price-record interval(s) include a separate previous-close reference; "
-            "carried values will be flagged stale and limited to 30 consecutive group sessions"
+            "carried values will be flagged stale and limited to 3 consecutive group sessions"
         )
     return tuple(sorted(intervals))
 
