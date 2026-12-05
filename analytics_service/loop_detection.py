@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Iterable
 from uuid import NAMESPACE_URL, uuid5
 
+from analytics_service.semantic_registry import PAGE_KEYS, TAB_KEYS_BY_PAGE, PANEL_KEYS_BY_PAGE
+
 ALGORITHM_VERSION = "behavioral-loop-v1"
 NORMALIZATION_VERSION = "semantic-state-v1"
 POLICY_VERSION = "three-complete-occurrences-v1"
@@ -76,13 +78,13 @@ def normalize_state(row: dict) -> SemanticState | None:
     if row.get("event_name") not in NAVIGATION_EVENTS:
         return None
     page = row.get("page_key")
-    if not isinstance(page, str) or not page:
+    if not isinstance(page, str) or page not in PAGE_KEYS:
         return None
     tab = row.get("tab_key")
     panel = row.get("panel_key")
-    if tab is not None and (not isinstance(tab, str) or not tab):
+    if tab is not None and tab not in TAB_KEYS_BY_PAGE.get(page, frozenset()):
         return None
-    if panel is not None and (not isinstance(panel, str) or not panel):
+    if panel is not None and panel not in PANEL_KEYS_BY_PAGE.get(page, frozenset()):
         return None
     return SemanticState(page, tab, panel)
 
