@@ -118,7 +118,7 @@ class SectorIndexEngineTests(unittest.TestCase):
 
     def test_missing_and_stale_observations_fail_closed(self):
         rows = [DailyObservation("A", "2026-01-01", 100, 10), DailyObservation("A", "2026-01-02", 100, 10, stale=True)]
-        with self.assertRaisesRegex(IndexCalculationError, "stale-price limit"):
+        with self.assertRaisesRegex(IndexCalculationError, "stale prices require an explicit policy"):
             calculate_index(
                 IndexDefinition("p", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
                 rows, self.members(("A",)), max_stale_sessions=0,
