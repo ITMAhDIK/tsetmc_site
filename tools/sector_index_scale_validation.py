@@ -188,7 +188,11 @@ def main() -> int:
     browser_fixture = {
         "source_dataset_commit": report["dataset_commit"],
         "test_only": True,
-        "membership_basis": "current_sector_reference_snapshot",
+        "membership_basis": (
+            "current_sector_metadata_or_reference_snapshot"
+            if any("metadata" in inputs.membership_basis for inputs in groups.values())
+            else "current_sector_reference_snapshot"
+        ),
         "historical_membership_ready": False,
         "total_return_ready": False,
         "total_return_block_reason": "complete independently verified cash-dividend-per-share history is not available in the workbook contract",
@@ -199,6 +203,15 @@ def main() -> int:
         "analytics_total": analytics_service.dashboard({"index_type": "sector_cap_total_return", "window": "20"}),
         "histories": {
             code: read_service.history(code, {"index_type": "sector_cap_price", "limit": "5000"})
+            for code in api_ready_groups
+        },
+        "equal_histories": {
+            code: read_service.history(code, {"index_type": "sector_equal_price", "limit": "5000"})
+            for code in api_ready_groups
+        },
+        "details": {code: read_service.detail(code) for code in api_ready_groups},
+        "constituents": {
+            code: read_service.constituents(code, {"index_type": "sector_cap_price"})
             for code in api_ready_groups
         },
     }
