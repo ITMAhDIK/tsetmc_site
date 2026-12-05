@@ -589,6 +589,7 @@ def main():
         and report["successful_groups"] == eligible_groups
         and report["unmapped_file_count"] == 0
         and report["blocked_groups"] == 0
+        and not report["workbook_metadata_group_conflicts"]
     ):
         report["overall_integration"] = "PASS"
     else:
@@ -599,6 +600,7 @@ def main():
         "selected_files": len(files),
         "mapped_files": len(mapped),
         "unmapped_files": len(unmapped),
+        "workbook_metadata_group_conflicts": len(report["workbook_metadata_group_conflicts"]),
         "groups_loaded": len(groups),
         "successful_groups": report["successful_groups"],
         "prefix_compared_groups": report["prefix_compared_groups"],
