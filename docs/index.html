@@ -2979,6 +2979,8 @@
       const [items, setItems] = useState([]);
       const [names, setNames] = useState({});
       const [rankings, setRankings] = useState({});
+      const [advanced, setAdvanced] = useState(null);
+      const [advancedTotal, setAdvancedTotal] = useState(null);
       const [histories, setHistories] = useState({});
       const [selected, setSelected] = useState('');
       const [detail, setDetail] = useState(null);
@@ -2993,9 +2995,11 @@
       const refresh = useCallback(async () => {
         setLoading(true); setError('');
         try {
-          const [list, rank, registry] = await Promise.all([
+          const [list, rank, analytics, analyticsTotal, registry] = await Promise.all([
             apiFetch('/api/v1/sector-indices?status=active'),
             apiFetch('/api/v1/sector-indices/rankings?index_type=sector_cap_price'),
+            apiFetch('/api/v1/sector-indices/analytics?index_type=sector_cap_price&window=20'),
+            apiFetch('/api/v1/sector-indices/analytics?index_type=sector_cap_total_return&window=20'),
             fetch('./data/instrument_sectors.json').then(r => r.ok ? r.json() : null).catch(() => null),
           ]);
           const labelMap = {};
@@ -3005,6 +3009,8 @@
           setNames(labelMap);
           setItems(Array.isArray(list.items) ? list.items : []);
           setRankings(rank.rankings || {});
+          setAdvanced(analytics);
+          setAdvancedTotal(analyticsTotal);
         } catch (e) {
           setError(e.message || 'دریافت اطلاعات شاخص‌ها ناموفق بود');
         } finally { setLoading(false); }
@@ -3043,7 +3049,11 @@
         return {...g, period_return: value};
       }), [groups, histories, period]);
 
-      const rotation = useMemo(() => dataTools ? dataTools.rotationMap(groups, histories) : [], [groups, histories]);
+      const rotation = useMemo(() => (advancedTotal?.rotation || []).map(x => ({
+        ...x, name: names[x.sector_code] || ('گروه ' + x.sector_code),
+        rs: x.relative_strength_pct == null ? null : x.relative_strength_pct / 100,
+        momentum: x.relative_momentum_pct == null ? null : x.relative_momentum_pct / 100,
+      })), [advancedTotal, names]);
 
       const openDetail = async code => {
         setSelected(code); setDetail(null); setDetailBusy(true);
@@ -3100,6 +3110,35 @@
               <div className="si-heatmap">{heatmap.map(g=><button type="button" key={g.sector_code} onClick={()=>openDetail(g.sector_code)} className={`si-heat-cell ${g.period_return==null?'is-neutral':g.period_return>=0?'is-positive':'is-negative'}`}>
                 <strong>{g.name}</strong><span>{g.period_return==null?'—':fmtPct(g.period_return*100)}</span><small>{toFa(g.sector_code)}</small>
               </button>)}</div>}
+          </section>
+
+          <section className="si-panel si-advanced">
+            <div className="si-section-head"><div><h2>شاخص‌های تحلیلی پیشرفته</h2><p>معیارها از تاریخچهٔ شاخص و بازده‌های تک‌نمادی ذخیره‌شده در موتور محاسبات استخراج می‌شوند.</p></div><span className="si-live-dot">فاز ۷ · API</span></div>
+            {!advanced ? <div className="si-loading">داده‌های تحلیلی در دسترس نیستند.</div> : <>
+              <div className="si-advanced-grid">
+                {advanced.items.map(item => {
+                  const name=names[item.sector_code]||('گروه '+item.sector_code);
+                  const b=item.breadth||{}, c=item.concentration||{}, v=item.volatility||{}, d=item.drawdown||{};
+                  const rel=(advancedTotal?.items||[]).find(x=>x.sector_code===item.sector_code)?.relative_strength;
+                  return <article className="si-advanced-card" key={item.sector_code}>
+                    <h3>{name}</h3>
+                    <div className="si-metric-line"><span>Market Breadth</span><strong>{b.status==='available'?fmtPct(b.advancing_pct):'—'}</strong></div>
+                    <small>{b.status==='available'?'مثبت '+toFa(b.advancing_count)+' · منفی '+toFa(b.declining_count)+' · بدون تغییر '+toFa(b.unchanged_count):'بازده تک‌نمادی موجود نیست'}</small>
+                    <div className="si-metric-line"><span>Advance / Decline</span><strong>{b.advance_decline_ratio==null?'—':Number(b.advance_decline_ratio).toFixed(2)}</strong></div>
+                    <div className="si-metric-line"><span>تمرکز ۵ نماد برتر</span><strong>{c.status==='available'?fmtPct(c.top_5_share_pct):'—'}</strong></div>
+                    <div className="si-metric-line"><span>نوسان سالانه</span><strong>{v.status==='available'?fmtPct(v.annualized_volatility*100):'—'}</strong></div>
+                    <div className="si-metric-line"><span>افت از سقف فعلی / حداکثر</span><strong>{d.status==='available'?fmtPct(d.current_drawdown_pct)+' / '+fmtPct(d.maximum_drawdown_pct):'—'}</strong></div>
+                    <div className="si-metric-line"><span>قدرت نسبت به شاخص کل</span><strong>{rel?.status==='available'?fmtPct(rel.relative_strength_pct):'در انتظار شاخص مرجع رسمی'}</strong></div>
+                  </article>;
+                })}
+              </div>
+              <div className="si-advanced-columns">
+                <article><h3>رتبه‌بندی مومنتوم</h3>{[5,20,60].map(n=><div key={n}><strong>{toFa(n)} روز</strong>{(advanced.momentum_rankings?.[n+'d']||[]).slice(0,10).map(row=><p key={row.sector_code}>{names[row.sector_code]||row.sector_code}<b>{fmtPct(row.return_pct)}</b></p>)}</div>)}</article>
+                <article><h3>رتبه‌بندی نوسان</h3>{(advanced.volatility_rankings||[]).slice(0,15).map(row=><p key={row.sector_code}>{names[row.sector_code]||row.sector_code}<b>{fmtPct(row.annualized_volatility_pct)}</b></p>)}</article>
+                <article><h3>چرخش گروه‌ها بر مبنای شاخص کل</h3>{(advancedTotal?.rotation||[]).map(row=><p key={row.sector_code}>{names[row.sector_code]||row.sector_code}<b>{row.quadrant||'دادهٔ شاخص مرجع موجود نیست'}</b></p>)}</article>
+              </div>
+              <p className="si-disclaimer">قدرت نسبی و چرخش گروه‌ها فقط با تاریخچهٔ رسمی و هم‌روش شاخص کل محاسبه می‌شوند. تا زمان ورود دادهٔ مرجع تأییدشده، این دو معیار عمداً ناموجود هستند. رتبه‌بندی‌ها و سنجه‌ها توصیهٔ خریدوفروش نیستند.</p>
+            </>}
           </section>
 
           <section className="si-panel">
