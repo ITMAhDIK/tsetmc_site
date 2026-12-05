@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 from ..models.index import IndexDefinition, IndexPoint, IndexSeries, WeightingMethod, ReturnMethod
+from .api_storage import SectorIndexStorage
 
 
 class IndexRepository:
@@ -84,6 +85,7 @@ class IndexRepository:
         except BaseException:
             self.connection.rollback()
             raise
+        SectorIndexStorage(self.connection).initialize()
 
     def _write_series(self, series: IndexSeries) -> None:
         d = series.definition
@@ -105,6 +107,7 @@ class IndexRepository:
             constituent_count=excluded.constituent_count, metadata_json=excluded.metadata_json""",
             [(storage_code, p.date, p.value, p.daily_return, p.divisor, p.constituent_count,
               json.dumps(dict(p.metadata), ensure_ascii=False, sort_keys=True)) for p in series.points])
+        SectorIndexStorage(self.connection).write_series(series)
 
     def save_series(self, series: IndexSeries) -> None:
         with self.connection:
@@ -115,6 +118,7 @@ class IndexRepository:
         storage_code = self.storage_code(series.definition)
         with self.connection:
             self.connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (storage_code,))
+            self.connection.execute("DELETE FROM sector_index_daily WHERE index_id=?", (storage_code,))
             self._write_series(series)
 
     def load_series(self, code: str, group_code: str | None = None) -> IndexSeries | None:
