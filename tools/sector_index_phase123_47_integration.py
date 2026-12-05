@@ -240,7 +240,13 @@ def main():
             "complete_session_pct": round(100.0 * complete_sessions / total_sessions, 4) if total_sessions else 0.0,
             "missing_observations_by_symbol": dict(sorted(missing_by_symbol.items())),
             "first_gaps": coverage_gaps[:20],
-            "policy": "Raw source rows are preserved. Missing active rows may carry the previous close for up to 3 consecutive group sessions and are marked stale; longer gaps and explicit stale/suspension source rows fail closed.",
+            "policy": "Ordinary missing rows may carry the previous close for at most 3 group sessions. Workbook-evidenced no-price records may carry the previous close for at most 30 sessions and remain explicitly flagged. Unverified stale/suspension rows fail closed.",
+            "explicit_stale_rows": [
+                {"date": row.date, "instrument_id": row.instrument_id,
+                 "carried_forward": row.carried_forward,
+                 "source_gap_verified": row.source_gap_verified}
+                for row in inputs.observations if row.stale
+            ],
         }
         if not inputs.constituents or not inputs.observations:
             group_report["phase1_full_engine"] = "blocked_no_usable_price_share_observations"
@@ -365,11 +371,22 @@ def main():
                      and (not error_symbol or error_symbol in gap["missing_instrument_ids"])),
                     None,
                 )
-                if matching_gap is None:
+                matching_stale_row = next(
+                    (row for row in phase2_observations
+                     if row.date == error_date
+                     and (not error_symbol or row.instrument_id == error_symbol)
+                     and row.stale),
+                    None,
+                )
+                if matching_gap is None and matching_stale_row is None:
                     raise RuntimeError(
                         f"group {group_code}: engine failure {error_symbol} on {error_date} "
-                        "does not match an audited source-coverage gap"
+                        "does not match an audited missing-observation or explicit-stale row"
                     ) from exc
+                group_report["phase3_error_source"] = (
+                    "missing_active_observation" if matching_gap is not None
+                    else "explicit_stale_source_row"
+                )
                 error_rows = checkpoint_repo.errors(group_code)
                 if not any(
                     row["error_date"] == error_date
@@ -431,7 +448,7 @@ def main():
                         checkpoint_repository=checkpoint_repo,
                         historical_membership_ready=True,
                         total_return_ready=True,
-                        algorithm_version="phase123-real-47-subset-test-v1",
+                        algorithm_version="phase123-real-48-subset-test-v3",
                     )
                     raise RuntimeError(f"group {group_code}: resumed backfill unexpectedly passed the known data gap")
                 except Exception as retry_exc:
