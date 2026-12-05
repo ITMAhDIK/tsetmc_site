@@ -9,6 +9,7 @@ on:
       - "site_api/dispatch.py"
       - "tools/sector_index_scale_validation.py"
       - "tests/test_sector_index_security.py"
+      - "tests/test_sector_index_performance.py"
       - "tests/pages/sector_indices.test.cjs"
       - "tests/pages/sector_indices_browser_smoke.cjs"
       - ".github/workflows/sector-index-full-dataset-validation.yml"
@@ -90,7 +91,7 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install pytest openpyxl pandas
       - name: Run focused sector-index security tests
-        run: python -m pytest -q tests/test_sector_index_security.py tests/test_sector_index_phase5_api.py
+        run: python -m pytest -q tests/test_sector_index_security.py tests/test_sector_index_phase5_api.py tests/test_sector_index_performance.py
 
   frontend-browser:
     name: Browser-level sector indices UI contract
