@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, timedelta
+
+import pytest
+
+from sector_index_service.models.index import (
+    IndexDefinition, IndexPoint, IndexSeries, ReturnMethod, WeightingMethod,
+)
+from sector_index_service.models.constituent import Constituent
+from sector_index_service.repositories.index_repository import IndexRepository
+from sector_index_service.repositories.constituent_repository import ConstituentRepository
+from sector_index_service.read_api import SectorIndexReadService
+from site_api.dispatch import dispatch_api
+from site_api.errors import ApiError
+
+
+def make_series(group: str, multiplier: float = 1.0, count: int = 62) -> IndexSeries:
+    definition = IndexDefinition(
+        "sector_cap_price", group, WeightingMethod.CAPITALIZATION, ReturnMethod.PRICE,
+    )
+    start = date(2026, 1, 1)
+    points = []
+    for offset in range(count):
+        day = (start + timedelta(days=offset)).isoformat()
+        value = 1000.0 * (1.0 + multiplier * offset * 0.001)
+        points.append(IndexPoint(
+            day, value, None if offset == 0 else value / points[-1].value - 1.0,
+            None, 2,
+            {"weights": {"A": 0.6, "B": 0.4}, "active_constituents": ["A", "B"],
+             "market_cap": 1_000_000 * multiplier, "advancing_count": 1,
+             "declining_count": 1, "constituent_returns": {"A": .01, "B": -.01}},
+        ))
+    return IndexSeries(definition, tuple(points))
+
+
+class ApiHarness:
+    def __init__(self, path):
+        self.path = str(path)
+
+    def sidecar(self):
+        con = sqlite3.connect(self.path)
+        con.row_factory = sqlite3.Row
+        return con
+
+
+@pytest.fixture
+def persisted_indices(tmp_path):
+    path = tmp_path / "indices.sqlite"
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    index_repo = IndexRepository(con)
+    index_repo.initialize()
+    constituents = ConstituentRepository(con)
+    constituents.initialize()
+    series_a = make_series("10", 1.0)
+    series_b = make_series("20", 2.0)
+    for series in (series_a, series_b):
+        index_repo.save_series(series)
+        constituents.replace_group(series.definition.group_code, [
+            Constituent("A", series.definition.group_code, "2026-01-01"),
+            Constituent("B", series.definition.group_code, "2026-01-01"),
+        ])
+        constituents.record_series_weights(series)
+    con.commit()
+    con.close()
+    return path
+
+
+def test_storage_read_model_is_atomic_idempotent_and_contains_daily_metrics(persisted_indices):
+    con = sqlite3.connect(persisted_indices)
+    con.row_factory = sqlite3.Row
+    row = con.execute(
+        "SELECT * FROM sector_index_daily WHERE index_id='sector:10:sector_cap_price' "
+        "AND date='2026-01-02'"
+    ).fetchone()
+    assert row["close_value"] == pytest.approx(1001.0)
+    assert row["cumulative_return"] == pytest.approx(.001)
+    assert row["market_cap"] == 1_000_000
+    assert row["constituent_count"] == 2
+    assert row["advancing_count"] == 1
+    assert row["declining_count"] == 1
+    assert con.execute(
+        "SELECT COUNT(*) FROM sector_index_daily WHERE index_id='sector:10:sector_cap_price'"
+    ).fetchone()[0] == 62
+    repo = IndexRepository(con)
+    repo.save_series(make_series("10", 1.0))
+    assert con.execute(
+        "SELECT COUNT(*) FROM sector_index_daily WHERE index_id='sector:10:sector_cap_price'"
+    ).fetchone()[0] == 62
+    con.close()
+
+
+def test_api_list_detail_history_and_constituents(persisted_indices):
+    api = ApiHarness(persisted_indices)
+    items, status, kind = dispatch_api(api, "GET", "/api/v1/sector-indices", {}, {})
+    assert status == 200 and kind == "json"
+    assert items["total"] == 2
+    detail, _, _ = dispatch_api(api, "GET", "/api/v1/sector-indices/10", {}, {})
+    assert detail["sector_code"] == "10"
+    history, _, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/10/history",
+        {"from": ["2026-01-02"], "to": ["2026-01-04"], "index_type": ["sector_cap_price"]}, {},
+    )
+    assert [row["date"] for row in history["items"]] == [
+        "2026-01-02", "2026-01-03", "2026-01-04"
+    ]
+    constituents, _, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/10/constituents", {}, {},
+    )
+    assert constituents["count"] == 2
+    assert {row["ins_code"] for row in constituents["items"]} == {"A", "B"}
+    assert sum(row["weight"] for row in constituents["items"]) == pytest.approx(1.0)
+
+
+def test_compare_uses_one_common_base_date_and_percentage_returns(persisted_indices):
+    api = ApiHarness(persisted_indices)
+    result, status, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/compare",
+        {"sector_codes": ["10,20"], "base_date": ["2026-01-01"],
+         "index_type": ["sector_cap_price"]}, {},
+    )
+    assert status == 200
+    assert result["common_dates"][0] == "2026-01-01"
+    by_sector = {item["sector_code"]: item for item in result["series"]}
+    assert by_sector["10"]["points"][10]["return_pct"] == pytest.approx(1.0)
+    assert by_sector["20"]["points"][10]["return_pct"] == pytest.approx(2.0)
+
+
+def test_compare_rejects_missing_common_base_date_with_http_422(persisted_indices):
+    api = ApiHarness(persisted_indices)
+    with pytest.raises(ApiError) as error:
+        dispatch_api(api, "GET", "/api/v1/sector-indices/compare",
+            {"sector_codes": ["10,20"], "base_date": ["2025-12-31"]}, {})
+    assert error.value.status == 422
+
+
+def test_rankings_use_trading_observation_windows(persisted_indices):
+    api = ApiHarness(persisted_indices)
+    result, status, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/rankings",
+        {"index_type": ["sector_cap_price"], "date": ["2026-03-03"]}, {},
+    )
+    assert status == 200
+    assert set(result["rankings"]) == {"5d", "20d", "60d"}
+    assert len(result["rankings"]["5d"]) == 2
+    assert result["rankings"]["5d"][0]["sector_code"] == "20"
+
+
+def test_public_read_only_mode_allows_sector_index_get_but_no_mutations(monkeypatch, persisted_indices):
+    api = ApiHarness(persisted_indices)
+    monkeypatch.setenv("MARKET_PUBLIC_READ_ONLY", "true")
+    result, status, _ = dispatch_api(api, "GET", "/api/v1/sector-indices", {}, {})
+    assert status == 200 and result["total"] == 2
+    with pytest.raises(ApiError) as error:
+        dispatch_api(api, "POST", "/api/v1/sector-indices", {}, {})
+    assert error.value.status == 403
+
+
+def test_invalid_history_filters_are_rejected_as_http_422(persisted_indices):
+    api = ApiHarness(persisted_indices)
+    with pytest.raises(ApiError) as error:
+        dispatch_api(api, "GET", "/api/v1/sector-indices/10/history",
+            {"from": ["not-a-date"]}, {})
+    assert error.value.status == 422
