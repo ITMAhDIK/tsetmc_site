@@ -71,7 +71,7 @@ def run():
                                   now()-make_interval(secs=>g),now()-make_interval(secs=>g)+interval '30 seconds',
                                   'ended_observed','identity-session-v1/no-inactivity-timeout',
                                   'trusted','journey-v1',5
-                           FROM generate_series(1,%s) AS g""",
+                           FROM generate_series(1,%s) AS series(g)""",
                         (user_id,size),
                     )
                     conn.execute(
