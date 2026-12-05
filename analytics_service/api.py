@@ -209,6 +209,96 @@ def admin_purge_expired(user=Depends(current_user), conn=Depends(get_conn)):
     except ValueError:
         raise HTTPException(status_code=503, detail="Analytics retention configuration is invalid") from None
 
+
+# Phase 3 reads only materialized projections; GET never starts reconstruction.
+from uuid import UUID as _TimelineUUID
+from analytics_service.timeline import RECONSTRUCTION_VERSION as _TIMELINE_VERSION
+
+def _timeline_sessions(conn,user_id,limit):
+    rows=conn.execute(
+        """SELECT s.id,s.started_at,s.last_activity_at,s.ended_at,s.session_status,
+                  s.reconstruction_status,s.reconstruction_version,s.event_count,
+                  j.status AS job_status,j.last_error_code
+           FROM analytics_sessions s
+           LEFT JOIN analytics_reconstruction_jobs j
+             ON j.user_id=s.user_id AND j.identity_session_id=s.identity_session_id
+           WHERE s.user_id=%s ORDER BY s.started_at DESC,s.id DESC LIMIT %s""",
+        (user_id,limit)).fetchall()
+    return [{
+        "analytics_session_id":str(r["id"]),"started_at":r["started_at"].isoformat(),
+        "last_activity_at":r["last_activity_at"].isoformat(),
+        "ended_at":r["ended_at"].isoformat() if r["ended_at"] else None,
+        "session_status":r["session_status"],"reconstruction_status":r["reconstruction_status"],
+        "reconstruction_version":r["reconstruction_version"],"event_count":r["event_count"],
+        "reconstruction_job_status":r["job_status"],"reconstruction_error_code":r["last_error_code"],
+    } for r in rows]
+
+def _timeline_entry(row):
+    return {
+        "source_event_id":str(row["source_event_id"]),"event_name":row["event_name"],
+        "description_code":row["description_code"],"page_key":row["page_key"],
+        "tab_key":row["tab_key"],"panel_key":row["panel_key"],"target_id":row["target_id"],
+        "scroll_container_id":row["scroll_container_id"],
+        "occurred_at":row["effective_event_time"].isoformat(),
+        "received_at":row["received_at"].isoformat(),"timeline_position":row["timeline_position"],
+        "chronology_status":row["chronology_status"],"sequence_gap_before":row["sequence_gap_before"],
+        "navigation_id":str(row["navigation_id"]) if row["navigation_id"] else None,
+        "interaction_id":str(row["interaction_id"]) if row["interaction_id"] else None,
+        "reconstruction_version":row["reconstruction_version"],"entry_status":row["entry_status"],
+    }
+
+@router.get("/timeline")
+def own_timeline(limit:int=Query(default=50,ge=1,le=100),
+                 user=Depends(current_user),conn=Depends(get_conn)):
+    return {"sessions":_timeline_sessions(conn,user["id"],limit),
+            "reconstruction_version":_TIMELINE_VERSION}
+
+@router.get("/timeline/sessions/{analytics_session_id}")
+def own_session_timeline(analytics_session_id:_TimelineUUID,
+                         limit:int=Query(default=50,ge=1,le=100),
+                         after_position:int=Query(default=0,ge=0),
+                         user=Depends(current_user),conn=Depends(get_conn)):
+    session=conn.execute(
+        """SELECT id,started_at,last_activity_at,ended_at,session_status,reconstruction_status,
+                  reconstruction_version,event_count
+           FROM analytics_sessions WHERE id=%s AND user_id=%s""",
+        (analytics_session_id,user["id"])).fetchone()
+    if not session:
+        raise HTTPException(status_code=404,detail="timeline session not found")
+    rows=conn.execute(
+        """SELECT source_event_id,event_name,description_code,page_key,tab_key,panel_key,target_id,
+                  scroll_container_id,effective_event_time,received_at,timeline_position,
+                  chronology_status,sequence_gap_before,navigation_id,interaction_id,
+                  reconstruction_version,entry_status
+           FROM analytics_timeline_entries
+           WHERE analytics_session_id=%s AND user_id=%s AND timeline_position>%s
+           ORDER BY timeline_position LIMIT %s""",
+        (analytics_session_id,user["id"],after_position,limit+1)).fetchall()
+    has_more=len(rows)>limit
+    rows=rows[:limit]
+    return {"session":{"analytics_session_id":str(session["id"]),
+            "started_at":session["started_at"].isoformat(),
+            "last_activity_at":session["last_activity_at"].isoformat(),
+            "ended_at":session["ended_at"].isoformat() if session["ended_at"] else None,
+            "session_status":session["session_status"],
+            "reconstruction_status":session["reconstruction_status"],
+            "reconstruction_version":session["reconstruction_version"],
+            "event_count":session["event_count"]},
+        "entries":[_timeline_entry(row) for row in rows],
+        "next_after_position":rows[-1]["timeline_position"] if has_more and rows else None,
+        "has_more":has_more}
+
+@router.get("/admin/users/{user_id}/timeline")
+def admin_user_timeline(user_id:_TimelineUUID,limit:int=Query(default=50,ge=1,le=100),
+                        user=Depends(current_user),conn=Depends(get_conn)):
+    _require(user,"analytics.users.read")
+    sessions=_timeline_sessions(conn,user_id,limit)
+    conn.execute(
+        """INSERT INTO analytics_audit_logs(actor_user_id,action,target_type,target_id)
+           VALUES (%s,'analytics.user_timeline.read','user',%s)""",(user["id"],str(user_id)))
+    return {"user_id":str(user_id),"sessions":sessions,
+            "reconstruction_version":_TIMELINE_VERSION}
+
 @asynccontextmanager
 async def app_lifespan(app: FastAPI):
     async with lifespan_pool(app):
@@ -255,6 +345,12 @@ def ready(conn=Depends(get_conn)):
         ).fetchone()
         if not phase2:
             raise HTTPException(status_code=503, detail="Analytics Phase 2 migration is not ready")
+        phase3 = conn.execute(
+            """SELECT 1 FROM analytics_schema_migrations
+               WHERE version='004_journey_timeline_reconstruction'"""
+        ).fetchone()
+        if not phase3:
+            raise HTTPException(status_code=503, detail="Analytics Phase 3 migration is not ready")
     except HTTPException:
         raise
     except Exception:
