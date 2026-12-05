@@ -46,12 +46,12 @@ class SectorIndexAnalyticsService:
             raise ValueError("unsupported index_type")
         return value
 
-    def _series(self, index_id: str, limit: int = 5000):
-        rows = self.connection.execute(
+    def _series(self, index_id: str):
+        # Full history is required for a true all-history maximum drawdown.
+        return self.connection.execute(
             "SELECT date, close_value, daily_return FROM sector_index_daily "
-            "WHERE index_id=? ORDER BY date DESC LIMIT ?", (index_id, limit)
+            "WHERE index_id=? ORDER BY date", (index_id,)
         ).fetchall()
-        return list(reversed(rows))
 
     def _metadata(self, index_id: str, day: str):
         row = self.connection.execute(
@@ -174,7 +174,7 @@ class SectorIndexAnalyticsService:
             "peak_date": peak_date, "trough_date": trough_date,
         }
 
-    def _benchmark_relative_strength(self, sector_code: str, index_type: str, window: int):
+    def _benchmark_relative_strength(self, sector_code: str, index_type: str, window: int, as_of: str | None = None):
         definition = self.connection.execute(
             "SELECT return_type FROM sector_indices WHERE sector_code=? AND index_type=? AND status='active'",
             (sector_code, index_type),
@@ -208,7 +208,16 @@ class SectorIndexAnalyticsService:
         if len(common) <= window:
             return {"status": "unavailable", "reason": "insufficient exact common-date sector and benchmark history",
                     "common_observations": len(common), "required": window + 1}
-        base_day, end_day = common[-window-1], common[-1]
+        end_position = len(common) - 1
+        if as_of is not None:
+            eligible_positions = [i for i, day in enumerate(common) if day <= as_of]
+            if not eligible_positions:
+                return {"status": "unavailable", "reason": "no common benchmark date on or before requested as_of"}
+            end_position = eligible_positions[-1]
+        if end_position < window:
+            return {"status": "unavailable", "reason": "insufficient exact common-date sector and benchmark history",
+                    "common_observations": end_position + 1, "required": window + 1}
+        base_day, end_day = common[end_position-window], common[end_position]
         sector_return = sector[end_day] / sector[base_day] - 1.0
         market_return = market[end_day] / market[base_day] - 1.0
         relative = (1.0 + sector_return) / (1.0 + market_return) - 1.0
@@ -279,7 +288,16 @@ class SectorIndexAnalyticsService:
         rotation = []
         for item in items:
             rs = item["relative_strength"].get("relative_strength_pct") if item["relative_strength"]["status"] == "available" else None
-            previous = self._benchmark_relative_strength(item["sector_code"], index_type, max(5, window // 2))
+            history_days = sorted(set(
+                row["date"] for row in self.connection.execute(
+                    "SELECT date FROM sector_index_daily WHERE index_id=? ORDER BY date",
+                    (f"sector:{item['sector_code']}:{index_type}",)
+                ).fetchall()
+            ))
+            prior_as_of = history_days[-6] if len(history_days) >= 6 else None
+            previous = self._benchmark_relative_strength(
+                item["sector_code"], index_type, window, as_of=prior_as_of
+            ) if prior_as_of else {"status": "unavailable"}
             momentum = None
             if rs is not None and previous.get("status") == "available":
                 momentum = rs - previous["relative_strength_pct"]
