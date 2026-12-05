@@ -9,6 +9,15 @@ if (!fs.existsSync(fixturePath)) {
   throw new Error("Missing browser fixture generated from the full TSETMC workbook dataset");
 }
 const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
+let offlinePreview = false;
+const previewFixture = JSON.parse(JSON.stringify(apiFixture));
+const previewGroup = previewFixture.list.items?.[0]?.sector_code;
+if (previewGroup != null) {
+  previewFixture.analytics_total.rotation = [
+    ...(Array.isArray(previewFixture.analytics_total.rotation) ? previewFixture.analytics_total.rotation : []),
+    {sector_code:previewGroup, quadrant:null, relative_strength_pct:null, relative_momentum_pct:null}
+  ];
+}
 
 (async () => {
   const server = http.createServer((req, res) => {
@@ -17,6 +26,10 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
       res.writeHead(200, {"content-type":"application/json; charset=utf-8"});
       res.end(JSON.stringify(value));
     };
+    if (url.pathname.startsWith("/api/v1/") && offlinePreview) {
+      res.writeHead(503, {"content-type":"application/json; charset=utf-8"});
+      return res.end(JSON.stringify({detail:"API unavailable in static preview test"}));
+    }
     if (url.pathname === "/api/v1/sector-indices") return sendJson(apiFixture.list);
     if (url.pathname === "/api/v1/sector-indices/rankings") return sendJson(apiFixture.rankings);
     if (url.pathname === "/api/v1/sector-indices/analytics") {
@@ -43,6 +56,10 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
       return sendJson({sector_code:code,indices:apiFixture.list.items.filter(x=>String(x.sector_code)===code)});
     }
 
+    if (url.pathname === "/sector-indices-preview.js" && offlinePreview) {
+      res.writeHead(200, {"content-type":"text/javascript; charset=utf-8"});
+      return res.end("window.SectorIndicesPreview = " + JSON.stringify(previewFixture) + ";");
+    }
     const candidate = path.resolve(root, "." + decodeURIComponent(url.pathname));
     if (!candidate.startsWith(root + path.sep) && candidate !== root) {
       res.writeHead(403); return res.end("forbidden");
@@ -80,6 +97,13 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
     } else {
       await page.locator(".si-empty").waitFor({state:"visible", timeout:20000});
     }
+    offlinePreview = true;
+    await page.goto("http://127.0.0.1:8000/?offline-preview=1", {waitUntil:"domcontentloaded"});
+    await page.getByRole("button", {name:"شاخص‌ها"}).click();
+    await page.locator(".si-alert[role=note]").waitFor({state:"visible", timeout:20000});
+    if (apiFixture.list.total > 0) {
+      await page.locator(".si-kpis").waitFor({state:"visible", timeout:20000});
+    }
     if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
     console.log(JSON.stringify({
       result:"passed",
@@ -87,6 +111,8 @@ const apiFixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
       real_index_rows:apiFixture.list.total,
       groups_with_real_calculated_data:apiFixture.successful_group_codes.length,
       rendered_state:apiFixture.list.total > 0 ? "real_price_data_provisional" : "honest_empty_state",
+      static_pages_fallback:"passed",
+      unavailable_rotation_state:"passed",
       total_return_ready:apiFixture.total_return_ready,
       historical_membership_ready:apiFixture.historical_membership_ready
     }));
