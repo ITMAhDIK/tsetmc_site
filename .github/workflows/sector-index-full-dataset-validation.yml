@@ -9,6 +9,8 @@ on:
       - "site_api/dispatch.py"
       - "tools/sector_index_scale_validation.py"
       - "tools/build_sector_indices_static_preview.py"
+      - "tools/resolve_sector_reference_from_tsetmc.py"
+      - "tests/test_sector_index_tsetmc_sector_resolver.py"
       - "tests/test_sector_index_static_preview.py"
       - "tests/test_sector_index_security.py"
       - "tests/test_sector_index_performance.py"
@@ -56,10 +58,17 @@ jobs:
           print(f"Verified {len(files)} immutable instrument workbooks at {os.environ['DATASET_COMMIT']}")
           print(f"Input bytes: {sum(p.stat().st_size for p in files):,}")
           PY
+      - name: Resolve missing current sector codes from verified TSETMC metadata
+        run: |
+          python tools/resolve_sector_reference_from_tsetmc.py \
+            --dataset-root designated-dataset \
+            --sector-reference data/instrument_sectors.json \
+            --output output/sector_reference_enriched.json \
+            --audit output/tsetmc_sector_resolution_audit.json
       - name: Run Phase 0 workbook metadata and source-coverage audit
         run: |
           python tools/sector_index_phase3_dataset_audit.py designated-dataset \
-            --sector-reference data/instrument_sectors.json \
+            --sector-reference output/sector_reference_enriched.json \
             --output output/sector_index_full_dataset_audit.json
       - name: Run all-workbook price-series and 5x engine scale test
         env:
@@ -67,14 +76,14 @@ jobs:
         run: |
           python tools/sector_index_scale_validation.py \
             --dataset-root designated-dataset \
-            --sector-reference data/instrument_sectors.json \
+            --sector-reference output/sector_reference_enriched.json \
             --scale-factor 5 \
             --output output/sector_index_scale_report.json
       - name: Build guarded static GitHub Pages preview from real dataset output
         run: |
           python tools/build_sector_indices_static_preview.py \
             --fixture output/sector_index_browser_fixture.json \
-            --sector-reference data/instrument_sectors.json \
+            --sector-reference output/sector_reference_enriched.json \
             --output docs/sector-indices-preview.js
       - name: Upload full dataset reports
         if: always()
@@ -85,6 +94,8 @@ jobs:
             output/sector_index_full_dataset_audit.json
             output/sector_index_scale_report.json
             output/sector_index_browser_fixture.json
+            output/sector_reference_enriched.json
+            output/tsetmc_sector_resolution_audit.json
             docs/sector-indices-preview.js
           if-no-files-found: warn
 
@@ -114,6 +125,7 @@ jobs:
           tests/test_sector_index_security.py
           tests/test_sector_index_performance.py
           tests/test_sector_index_static_preview.py
+          tests/test_sector_index_tsetmc_sector_resolver.py
 
   frontend-browser:
     name: Browser-level sector indices UI contract using full-dataset API output
