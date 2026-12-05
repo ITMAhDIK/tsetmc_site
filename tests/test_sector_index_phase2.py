@@ -86,6 +86,22 @@ class SectorIndexPhase2Tests(unittest.TestCase):
         self.assertTrue(rows[0].source_gap_verified)
         self.assertEqual(actions, ())
 
+    def test_explicit_suspension_overrides_no_price_gap_allowance(self):
+        self.repo.append_event(IndexEvent(
+            "A", "suspension", "2026-01-02", "sector:10:sector_cap_price",
+            source_reference="HALT-VERIFIED",
+        ))
+        observation = DailyObservation(
+            "A", "2026-01-02", 100, 100,
+            eligible=True, stale=True, carried_forward=True, source_gap_verified=True,
+        )
+        rows, _, _ = apply_phase2_events(
+            self.db, "10", {"A"}, [observation], ()
+        )
+        self.assertTrue(rows[0].stale)
+        self.assertFalse(rows[0].carried_forward)
+        self.assertFalse(rows[0].source_gap_verified)
+
     def test_suspension_state_persists_until_resumption(self):
         self.repo.append_event(IndexEvent("A", "suspension", "2026-01-10", "sector:10:cap_price", source_reference="HALT-10"))
         self.assertFalse(self.repo.is_suspended("sector:10:cap_price", "A", "2026-01-09"))
