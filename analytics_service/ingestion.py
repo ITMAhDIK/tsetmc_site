@@ -252,7 +252,8 @@ def record_event_batch(conn, *, user_id: UUID, session_id: UUID,
                         conflicts += 1
                         results[index] = {"client_event_id": str(item["client_event_id"]), "status": "conflict",
                                           "reason": "unique_constraint_conflict"}
-    db_tx_ms = (time.perf_counter() - db_tx_started_at) * 1000\n    rejected_results = [result for result in results if result and result["status"] == "rejected"]
+    db_tx_ms = (time.perf_counter() - db_tx_started_at) * 1000
+    rejected_results = [result for result in results if result and result["status"] == "rejected"]
     rejected = len(rejected_results)
     invalid_timestamps = sum(1 for result in rejected_results
                              if str(result.get("reason", "")).startswith("client_occurred_at"))

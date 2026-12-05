@@ -14,7 +14,7 @@ CONSENT_VERSION = os.getenv("SAAS_ANALYTICS_CONSENT_VERSION", "v1")[:24]
 logger = logging.getLogger(__name__)
 
 class EventBatchV1(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     events: list[object] = Field(min_length=1, max_length=50)
 
 @router.post("/events")

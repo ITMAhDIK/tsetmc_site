@@ -179,17 +179,32 @@
       const batch = queue.slice(0, EVENT_BATCH_SIZE);
       try {
         const response = await request("/api/v1/analytics/events", "POST", { events: batch }, true);
+        const batchIds = new Set(batch.map(item => item.client_event_id));
         if (Array.isArray(response.event_results)) {
           const terminal = new Set(["accepted", "duplicate", "conflict", "rejected"]);
           const acknowledged = new Set(response.event_results
-            .filter(item => item && terminal.has(item.status) && typeof item.client_event_id === "string")
+            .filter(item => item && terminal.has(item.status) &&
+              typeof item.client_event_id === "string" && batchIds.has(item.client_event_id))
             .map(item => item.client_event_id));
           queue = queue.filter(item => !acknowledged.has(item.client_event_id));
         }
-        retryAttempt = 0;
-        retryExhausted = false;
-        nextRetryAt = 0;
-        return batch.every(item => !queue.some(queued => queued.client_event_id === item.client_event_id));
+        const allAcknowledged = batch.every(item =>
+          !queue.some(queued => queued.client_event_id === item.client_event_id)
+        );
+        if (allAcknowledged) {
+          retryAttempt = 0;
+          retryExhausted = false;
+          nextRetryAt = 0;
+        } else {
+          retryAttempt += 1;
+          if (retryAttempt >= 8) {
+            retryExhausted = true;
+            nextRetryAt = 0;
+          } else {
+            nextRetryAt = Date.now() + Math.min(60000, 1000 * (2 ** retryAttempt));
+          }
+        }
+        return allAcknowledged;
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
           enabled = false;
