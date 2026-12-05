@@ -256,6 +256,44 @@ class CheckpointedBackfillTests(unittest.TestCase):
         self.assertEqual(next_point.metadata["source_gap_verified_constituents"], ["B"])
         self.assertEqual(resumed_state["stale_sessions"]["B"], 2)
 
+    def test_incremental_engine_blocks_verified_gap_on_fourth_group_session(self):
+        definition = IndexDefinition(
+            "sector_equal_price", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE
+        )
+        _, state = initialize_index_state(
+            definition, "2026-01-01",
+            {
+                "A": DailyObservation("A", "2026-01-01", 100, 100),
+                "B": DailyObservation("B", "2026-01-01", 100, 50),
+            },
+            self.members,
+        )
+        for day in ("2026-01-02", "2026-01-05", "2026-01-06"):
+            _, state = calculate_next_index_point(
+                definition, state, day,
+                {
+                    "A": DailyObservation("A", day, 105, 100),
+                    "B": DailyObservation(
+                        "B", day, 100, 50,
+                        stale=True, carried_forward=True, source_gap_verified=True,
+                    ),
+                },
+                self.members, (),
+            )
+        fourth_day = "2026-01-07"
+        with self.assertRaisesRegex(IndexCalculationError, "stale-price limit \(3 sessions\)"):
+            calculate_next_index_point(
+                definition, state, fourth_day,
+                {
+                    "A": DailyObservation("A", fourth_day, 106, 100),
+                    "B": DailyObservation(
+                        "B", fourth_day, 100, 50,
+                        stale=True, carried_forward=True, source_gap_verified=True,
+                    ),
+                },
+                self.members, (),
+            )
+
     def test_incremental_engine_rejects_unprovenanced_verified_gap_flag(self):
         definition = IndexDefinition(
             "sector_equal_price", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE
