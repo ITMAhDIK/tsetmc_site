@@ -15,6 +15,7 @@ on:
       - "tests/test_sector_index_tsetmc_sector_resolver.py"
       - "tests/test_sector_index_static_preview.py"
       - "tests/test_sector_index_security.py"
+      - "tests/test_sector_index_engine.py"
       - "tests/test_sector_index_performance.py"
       - "tests/pages/sector_indices.test.cjs"
       - "tests/pages/sector_indices_browser_smoke.cjs"
