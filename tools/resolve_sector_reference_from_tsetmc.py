@@ -51,8 +51,8 @@ def resolve_instrument(ins_code: str, fetch_json: Callable[[str], dict] = _fetch
         try:
             payload = fetch_json(endpoint)
             returned_id, group_code, group_name = _sector_payload(payload, key)
-            if returned_id not in (None, "", "0", ins_code):
-                attempts.append({"endpoint": endpoint, "status": "identity_mismatch", "returned_ins_code": returned_id})
+            if returned_id != ins_code:
+                attempts.append({"endpoint": endpoint, "status": "identity_not_verified", "returned_ins_code": returned_id})
                 continue
             if group_code and group_name:
                 attempts.append({"endpoint": endpoint, "status": "resolved", "returned_ins_code": returned_id})
@@ -93,7 +93,12 @@ def resolve_dataset(
         if not match:
             continue
         ins_code = match.group(1)
-        if ins_code not in instruments:
+        existing = instruments.get(ins_code)
+        if (
+            not isinstance(existing, dict)
+            or not str(existing.get("cSecVal") or "").strip()
+            or not str(existing.get("lSecVal") or "").strip()
+        ):
             missing.append((ins_code, workbook.name))
 
     resolved, unresolved = [], []
