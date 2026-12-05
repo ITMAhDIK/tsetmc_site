@@ -1800,3 +1800,55 @@ def test_phase0_to_phase6_real_event_to_feature_store_pipeline(client, db):
         headers={"Authorization": f"Bearer {stranger}"},
     )
     assert denied.status_code == 404
+
+    # A new Phase 3 generation must stale the longitudinal rollup. The user
+    # worker waits until a matching replacement session contribution is published.
+    from analytics_service.feature_store.user_rollups import claim_user_job, enqueue_user_rollup, process_user_job
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """UPDATE analytics_reconstruction_checkpoints SET processed_generation=%s
+               WHERE user_id=%s AND identity_session_id=(
+                 SELECT identity_session_id FROM analytics_sessions WHERE id=%s)""",
+            (generation+1,principal["id"],session_id),
+        )
+        enqueue_user_rollup(conn,principal["id"])
+    stale_response=client.get("/analytics/features/me",headers={"Authorization":f"Bearer {token}"})
+    assert stale_response.status_code==200
+    assert stale_response.json()["materialization"]["freshness_status"]=="stale"
+    assert all(item["value"] is None for item in stale_response.json()["features"])
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        pending_user_job=claim_user_job(conn,"phase0-6-stale-user-worker")
+        assert pending_user_job is not None
+        assert process_user_job(conn,pending_user_job,"phase0-6-stale-user-worker") is False
+        state=conn.execute(
+            "SELECT status,last_error_code FROM analytics_user_feature_jobs WHERE user_id=%s",
+            (principal["id"],),
+        ).fetchone()
+        assert state=={"status":"pending","last_error_code":"session_contributions_pending"}
+
+    # Rebuild the session contribution first, then refresh the user rollup.
+    assert materialize_features(_DSN,owner="phase0-6-session-replay") is True
+    assert materialize_features(_DSN,owner="phase0-6-user-replay") is True
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        contribution=conn.execute(
+            """SELECT source_timeline_generation,count(*) OVER() AS n
+               FROM analytics_user_feature_contributions WHERE user_id=%s""",(principal["id"],)
+        ).fetchone()
+        assert contribution["source_timeline_generation"]==generation+1
+        assert contribution["n"]==1
+        latest=conn.execute(
+            """SELECT id,freshness_status FROM analytics_feature_materializations
+               WHERE owner_user_id=%s AND entity_scope='user' AND publication_status='published'
+               ORDER BY materialization_version DESC LIMIT 1""",(principal["id"],)
+        ).fetchone()
+        assert latest["freshness_status"]=="fresh"
+        latest_values={
+            row["feature_key"]:row for row in conn.execute(
+                "SELECT feature_key,value,availability_status FROM analytics_feature_values WHERE materialization_id=%s",
+                (latest["id"],),
+            ).fetchall()
+        }
+        assert latest_values["user_observed_session_count"]["value"]==1
+        assert latest_values["user_observed_event_count"]["value"]==len(events)
+        assert latest_values["user_repeated_click_candidate_count"]["availability_status"]=="unavailable"

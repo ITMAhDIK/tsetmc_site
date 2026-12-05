@@ -4,7 +4,7 @@ from __future__ import annotations
 from psycopg.types.json import Jsonb
 from analytics_service.feature_store.registry import FEATURE_DEFINITIONS, list_definitions
 
-MAX_USER_ROLLUP_SESSIONS = 50_000
+MAX_USER_ROLLUP_SESSIONS = 100_000
 USER_ROLLUP_VERSION = "behavioral-user-rollup-v1"
 
 
@@ -58,6 +58,8 @@ def enqueue_user_rollup(conn, user_id):
              requested_generation=analytics_user_feature_jobs.requested_generation+1,
              status=CASE WHEN analytics_user_feature_jobs.status='running'
                          THEN 'running' ELSE 'pending' END,
+             attempts=CASE WHEN analytics_user_feature_jobs.status='running'
+                           THEN analytics_user_feature_jobs.attempts ELSE 0 END,
              available_at=now(),last_error_code=NULL,updated_at=now()""",
         (user_id,),
     )
@@ -154,6 +156,40 @@ def _feature_value(key,value,generation,*,eligible,quality_status="valid",missin
 
 def process_user_job(conn,job,owner):
     user_id=job["user_id"]
+    with conn.transaction():
+        locked=conn.execute(
+            """SELECT requested_generation,status,lease_owner
+               FROM analytics_user_feature_jobs WHERE user_id=%s FOR UPDATE""",(user_id,)
+        ).fetchone()
+        if not locked or locked["status"]!="running" or locked["lease_owner"]!=owner:
+            return False
+        if int(locked["requested_generation"])!=int(job["requested_generation"]):
+            conn.execute(
+                """UPDATE analytics_user_feature_jobs SET status='pending',lease_owner=NULL,
+                   lease_expires_at=NULL,available_at=now(),updated_at=now() WHERE user_id=%s""",(user_id,)
+            )
+            return False
+        missing=conn.execute(
+            """SELECT count(*)::bigint AS n
+               FROM analytics_sessions s
+               JOIN analytics_reconstruction_checkpoints c
+                 ON c.user_id=s.user_id AND c.identity_session_id=s.identity_session_id
+               JOIN analytics_consents co ON co.user_id=s.user_id AND co.product_analytics=TRUE
+               LEFT JOIN analytics_user_feature_contributions uc
+                 ON uc.analytics_session_id=s.id
+                AND uc.source_timeline_generation=c.processed_generation
+               WHERE s.user_id=%s AND c.processed_generation>0
+                 AND uc.analytics_session_id IS NULL""",(user_id,)
+        ).fetchone()["n"]
+        if int(missing)>0:
+            conn.execute(
+                """UPDATE analytics_user_feature_jobs SET
+                   status=CASE WHEN attempts>=20 THEN 'failed' ELSE 'pending' END,
+                   available_at=now()+interval '5 seconds',lease_owner=NULL,lease_expires_at=NULL,
+                   last_error_code='session_contributions_pending',updated_at=now()
+                   WHERE user_id=%s AND lease_owner=%s""",(user_id,owner)
+            )
+            return False
     aggregate=conn.execute(
         """SELECT count(*)::bigint AS session_count,
                   COALESCE(sum(event_count),0)::bigint AS event_count,

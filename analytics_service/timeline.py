@@ -5,6 +5,8 @@ import os
 from collections import defaultdict
 from uuid import NAMESPACE_URL, uuid5
 
+from analytics_service.feature_store.user_rollups import enqueue_user_rollup
+
 RECONSTRUCTION_VERSION = "journey-v1"
 SESSION_POLICY_VERSION = "identity-session-v1/no-inactivity-timeout"
 DESCRIPTIONS = {
@@ -74,6 +76,7 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
             raise ReconstructionLimitExceeded("session_event_limit_exceeded")
         sid=analytics_session_id(user_id,identity_session_id)
         if not rows:
+            enqueue_user_rollup(conn,user_id)
             conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(sid,))
             conn.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s AND identity_session_id=%s",
                          (user_id,identity_session_id))
@@ -81,9 +84,14 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
         consent=conn.execute("SELECT product_analytics FROM analytics_consents WHERE user_id=%s FOR SHARE",
                              (user_id,)).fetchone()
         if not consent or not consent["product_analytics"]:
+            conn.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",(user_id,))
+            conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s",(user_id,))
             conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(sid,))
             return {"session_id":str(sid),"event_count":0,"status":"consent_inactive"}
 
+        # The previous session contribution cascades with the old session row.
+        # Mark the longitudinal projection stale in the same reconstruction transaction.
+        enqueue_user_rollup(conn,user_id)
         conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(sid,))
         instances={r["client_instance_id"] for r in rows if r["client_instance_id"] is not None}
         multi=len(instances)>1
