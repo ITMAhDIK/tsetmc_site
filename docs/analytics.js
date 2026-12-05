@@ -15,7 +15,7 @@
 
   const EVENT_BATCH_SIZE = 50;
   const VALID_PAGES = new Set([
-    "market", "stock", "shareholders", "portfolio", "investor-history",
+    "market", "stock", "shareholders", "portfolio", "investor-history", "sector-indices",
     "screener", "watchlist", "account", "admin"
   ]);
   const SCROLL_STEPS = [25, 50, 75, 100];
