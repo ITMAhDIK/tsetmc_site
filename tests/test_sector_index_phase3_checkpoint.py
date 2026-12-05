@@ -138,6 +138,23 @@ class CheckpointedBackfillTests(unittest.TestCase):
         with self.assertRaisesRegex(BackfillStateError, "too late"):
             self.run_job(corrected, rebuild_from_date="2026-01-02")
 
+    def test_checkpointed_backfill_persists_bounded_carried_close_and_resumes(self):
+        rows = (
+            DailyObservation("A", "2026-01-01", 100, 100),
+            DailyObservation("B", "2026-01-01", 100, 50),
+            DailyObservation("A", "2026-01-02", 110, 100),
+            DailyObservation("A", "2026-01-05", 115, 100),
+            DailyObservation("B", "2026-01-05", 105, 50),
+        )
+        first = self.run_job(rows)
+        stale_point = first["sector_cap_price"].points[1]
+        self.assertEqual(stale_point.metadata["stale_constituents"], ["B"])
+        self.assertEqual(stale_point.metadata["stale_count"], 1)
+        self.assertEqual(self.checkpoint_count("sector_cap_price"), 3)
+        rerun = self.run_job(rows)
+        self.assertEqual(rerun["sector_cap_price"], first["sector_cap_price"])
+        self.assertEqual(self.point_count("sector_cap_price"), 3)
+
     def test_missing_active_symbol_is_logged_and_does_not_advance_checkpoint(self):
         incomplete = (
             DailyObservation("A", "2026-01-01", 100, 100),
