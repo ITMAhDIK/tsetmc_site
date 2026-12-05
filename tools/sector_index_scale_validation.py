@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sector_index_service.adapters.workbook_dataset_adapter import load_workbook_dataset
 from sector_index_service.engine.index_calculator import IndexCalculationError
-from sector_index_service.api import build_four_indices
+from sector_index_service.api import calculate_sector_price_indices
 from sector_index_service.repositories.index_repository import IndexRepository
 from sector_index_service.read_api import SectorIndexReadService
 from sector_index_service.analytics import SectorIndexAnalyticsService
@@ -70,7 +70,7 @@ def main() -> int:
             "failed_groups": [],
             "elapsed_seconds": 0.0,
             "peak_rss_bytes": None,
-            "note": "Each usable real group is expanded in-memory with distinct synthetic instrument IDs; no source workbook is modified.",
+            "note": "Each usable real group is expanded in-memory with distinct synthetic instrument IDs; this validates price-return engine scale only, not dividend/total-return readiness.",
         },
         "unexpected_errors": [],
         "scale_projection": {
@@ -103,14 +103,11 @@ def main() -> int:
         else:
             baseline_success = False
             try:
-                series = build_four_indices(code, inputs.observations, inputs.constituents, inputs.actions)
-                expected = {
-                    "sector_cap_price", "sector_equal_price",
-                    "sector_cap_total_return", "sector_equal_total_return",
-                }
+                series = calculate_sector_price_indices(code, inputs.observations, inputs.constituents, inputs.actions)
+                expected = {"sector_cap_price", "sector_equal_price"}
                 if set(series) != expected:
                     raise RuntimeError(f"group {code}: expected four series, got {sorted(series)}")
-                group["calculation_status"] = "passed"
+                group["calculation_status"] = "passed_price_only_provisional"
                 group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
                 successful_groups += 1
                 baseline_success = True
@@ -138,7 +135,7 @@ def main() -> int:
                     scaled_actions.extend(replace(item, instrument_id=f"{item.instrument_id}{suffix}")
                                           for item in inputs.actions)
                 scale_started = time.perf_counter()
-                scaled_series = build_four_indices(code, scaled_observations, scaled_members, scaled_actions)
+                scaled_series = calculate_sector_price_indices(code, scaled_observations, scaled_members, scaled_actions)
                 scale_elapsed = time.perf_counter() - scale_started
                 if set(scaled_series) != expected:
                     raise RuntimeError(f"group {code}: scaled run did not return all four series")
@@ -172,7 +169,8 @@ def main() -> int:
 
     report.update({
         "total_observations_loaded": total_observations,
-        "groups_with_four_series_calculated": successful_groups,
+        "groups_with_price_series_calculated": successful_groups,
+        "groups_total_return_blocked_by_missing_dividend_history": len(groups),
         "groups_blocked_by_source_data": blocked_groups,
         "peak_rss_bytes_after_calculation": peak_rss_bytes(),
         "synthetic_scale_test": {
@@ -217,7 +215,8 @@ def main() -> int:
     api_connection.close()
     print(json.dumps({k: report[k] for k in (
         "workbook_count", "workbook_bytes", "group_count_loaded", "total_observations_loaded",
-        "groups_with_four_series_calculated", "groups_blocked_by_source_data",
+        "groups_with_price_series_calculated", "groups_blocked_by_source_data",
+        "groups_total_return_blocked_by_missing_dividend_history",
         "load_seconds", "elapsed_seconds", "peak_rss_bytes_after_calculation",
         "synthetic_scale_test", "scale_projection",
     )}, ensure_ascii=False, indent=2))
