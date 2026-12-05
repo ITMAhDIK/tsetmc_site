@@ -115,11 +115,9 @@ def test_sequence_gap_breaks_a_candidate_and_marks_prior_segment_incomplete():
     assert all(item.classification != "confirmed" for item in detect_loops(rows))
 
 
-def test_automatic_visibility_events_are_not_explicit_user_transitions():
+def test_automatic_tab_initialization_is_not_a_navigation_loop():
     rows = [entry(i + 1, tab, event="tab_view") for i, tab in enumerate(["overview", "holders"] * 3)]
-    found = detect_loops(rows)
-    assert found
-    assert all(item.classification == "ambiguous" for item in found)
+    assert detect_loops(rows) == []
 
 
 def test_clock_skew_and_legacy_rows_are_not_confirmed():
