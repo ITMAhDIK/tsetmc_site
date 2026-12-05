@@ -1117,3 +1117,232 @@ def test_loop_worker_materializes_idempotent_session_scoped_results(client, db):
             (user_id,identity_session_id),
         ).fetchone()
         assert reconstruction["status"] == "pending"
+
+
+
+def test_phase5_process_crash_during_materialization_rolls_back_and_recovers(client, db):
+    """Kill the real PostgreSQL backend while _persist is writing evidence.
+
+    The transaction must leave no partial finding/evidence. The expired lease
+    must then be claimable by a replacement worker and materialize exactly once.
+    """
+    import os
+    import subprocess
+    import sys
+    import time
+    from analytics_service.timeline import run_once as reconstruct
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+    instance = uuid4()
+    for sequence in range(1, 4):
+        _phase3_send_v1(
+            client, token, instance, sequence, "click",
+            page_key="market", target_id="market_search",
+            metadata={"source": "user_action"},
+        )
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        assert reconstruct(conn, "phase5-crash-reconstruction") is True
+        session_id = conn.execute(
+            "SELECT id FROM analytics_sessions WHERE user_id=%s", (principal["id"],)
+        ).fetchone()["id"]
+        conn.execute("""
+            CREATE OR REPLACE FUNCTION phase5_test_pause_evidence_insert()
+            RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_sleep(30); RETURN NEW; END $$;
+        """)
+        conn.execute("""
+            CREATE TRIGGER phase5_test_pause_evidence
+            BEFORE INSERT ON analytics_friction_evidence
+            FOR EACH ROW EXECUTE FUNCTION phase5_test_pause_evidence_insert()
+        """)
+        conn.commit()
+
+    dsn = _DSN + ("&" if "?" in _DSN else "?") + "application_name=phase5_crash_worker"
+    env = dict(os.environ, ANALYTICS_TEST_DATABASE_URL=dsn)
+    child_code = (
+        "import os, psycopg; from psycopg.rows import dict_row; "
+        "from analytics_service.friction.worker import run_once; "
+        "conn=psycopg.connect(os.environ['ANALYTICS_TEST_DATABASE_URL'], row_factory=dict_row); "
+        "run_once(conn, 'phase5-crash-worker'); conn.close()"
+    )
+    child = subprocess.Popen([sys.executable, "-c", child_code], env=env)
+    backend_pid = None
+    try:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+                backend = conn.execute(
+                    """SELECT pid FROM pg_stat_activity
+                       WHERE application_name='phase5_crash_worker'
+                         AND wait_event='PgSleep' AND state='active'
+                       LIMIT 1"""
+                ).fetchone()
+                if backend:
+                    backend_pid = backend["pid"]
+                    assert conn.execute(
+                        "SELECT pg_terminate_backend(%s) AS terminated", (backend_pid,)
+                    ).fetchone()["terminated"] is True
+                    break
+            if child.poll() is not None:
+                pytest.fail("worker exited before entering the materialization transaction")
+            time.sleep(0.1)
+        assert backend_pid is not None, "worker never reached the injected in-transaction pause"
+        child.wait(timeout=15)
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            assert conn.execute(
+                "SELECT count(*) AS n FROM analytics_friction_findings WHERE analytics_session_id=%s",
+                (session_id,),
+            ).fetchone()["n"] == 0
+            assert conn.execute(
+                "SELECT count(*) AS n FROM analytics_friction_evidence e "
+                "JOIN analytics_friction_findings f USING (friction_id) "
+                "WHERE f.analytics_session_id=%s", (session_id,),
+            ).fetchone()["n"] == 0
+            job = conn.execute(
+                "SELECT status,attempts FROM analytics_friction_jobs WHERE analytics_session_id=%s",
+                (session_id,),
+            ).fetchone()
+            assert job["status"] == "running" and job["attempts"] == 1
+            conn.execute("DROP TRIGGER phase5_test_pause_evidence ON analytics_friction_evidence")
+            conn.execute("DROP FUNCTION phase5_test_pause_evidence_insert()")
+            conn.execute(
+                """UPDATE analytics_friction_jobs
+                   SET lease_expires_at=now()-interval '1 second',available_at=now()
+                   WHERE analytics_session_id=%s""", (session_id,),
+            )
+            conn.commit()
+            from analytics_service.friction.worker import run_once as recover
+            assert recover(conn, "phase5-replacement-worker") is True
+            completed = conn.execute(
+                "SELECT status,attempts FROM analytics_friction_jobs WHERE analytics_session_id=%s",
+                (session_id,),
+            ).fetchone()
+            assert completed["status"] == "completed" and completed["attempts"] == 2
+            finding = conn.execute(
+                """SELECT f.friction_id,f.occurrence_count,
+                          count(e.id)::integer AS evidence_count
+                   FROM analytics_friction_findings f
+                   LEFT JOIN analytics_friction_evidence e USING (friction_id)
+                   WHERE f.analytics_session_id=%s
+                   GROUP BY f.friction_id,f.occurrence_count""", (session_id,),
+            ).fetchone()
+            assert finding is not None
+            assert finding["occurrence_count"] == 3 and finding["evidence_count"] == 3
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            conn.execute("DROP TRIGGER IF EXISTS phase5_test_pause_evidence ON analytics_friction_evidence")
+            conn.execute("DROP FUNCTION IF EXISTS phase5_test_pause_evidence_insert()")
+            conn.commit()
+
+
+def test_phase5_postgres_worker_load_100k_events_four_concurrent_workers(client, db):
+    """Exercise 100k persisted timeline entries through four real DB workers."""
+    from concurrent.futures import ThreadPoolExecutor
+    from time import monotonic
+    from analytics_service.friction.worker import run_once
+
+    sessions = []
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        for bucket in range(4):
+            user_id, identity_session_id, analytics_session_id, instance_id = (
+                uuid4(), uuid4(), uuid4(), uuid4()
+            )
+            conn.execute(
+                """INSERT INTO analytics_consents(user_id,essential,product_analytics,consent_version)
+                   VALUES (%s,TRUE,TRUE,'v1')""", (user_id,),
+            )
+            conn.execute(
+                """INSERT INTO analytics_sessions
+                   (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                    session_policy_version,reconstruction_status,reconstruction_version,event_count)
+                   VALUES (%s,%s,%s,now(),now(),'open_unknown',
+                           'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',25000)""",
+                (analytics_session_id,user_id,identity_session_id),
+            )
+            conn.execute(
+                """INSERT INTO analytics_reconstruction_checkpoints
+                   (user_id,identity_session_id,processed_generation,reconstruction_version)
+                   VALUES (%s,%s,1,'journey-v1')""", (user_id,identity_session_id),
+            )
+            conn.execute(
+                """INSERT INTO analytics_friction_jobs
+                   (analytics_session_id,source_timeline_generation,status)
+                   VALUES (%s,1,'pending')""", (analytics_session_id,),
+            )
+            sessions.append((bucket,user_id,identity_session_id,analytics_session_id,instance_id))
+        conn.execute(
+            """CREATE TEMP TABLE phase5_load_sessions(
+                 bucket integer PRIMARY KEY,user_id uuid,identity_session_id uuid,
+                 analytics_session_id uuid,client_instance_id uuid) ON COMMIT PRESERVE ROWS"""
+        )
+        conn.executemany(
+            "INSERT INTO phase5_load_sessions VALUES (%s,%s,%s,%s,%s)", sessions,
+        )
+        conn.execute("""
+            WITH source AS (
+              SELECT g, s.bucket, s.user_id, s.identity_session_id,
+                     s.analytics_session_id, s.client_instance_id,
+                     now()-interval '1 day'+g*interval '3 seconds' AS event_at
+              FROM generate_series(1,100000) AS g
+              JOIN phase5_load_sessions s ON s.bucket=((g-1)/25000)
+            ), inserted AS (
+              INSERT INTO analytics_events
+                (id,user_id,session_id,event_name,page_path,occurred_at,received_at,
+                 metadata,client_event_id,client_instance_id,client_sequence,
+                 client_occurred_at,event_schema_version,timestamp_validation_status,
+                 page_key,target_id)
+              SELECT gen_random_uuid(),user_id,identity_session_id,'click','/market',
+                     event_at,event_at,'{"source":"user_action"}'::jsonb,
+                     gen_random_uuid(),client_instance_id,g-bucket*25000,event_at,
+                     1,'trusted','market','market_search'
+              FROM source
+              RETURNING id,user_id,session_id,client_instance_id,client_sequence,
+                        occurred_at,event_order
+            )
+            INSERT INTO analytics_timeline_entries
+              (analytics_session_id,source_event_id,user_id,identity_session_id,
+               client_instance_id,event_name,page_key,target_id,effective_event_time,
+               received_at,event_order,client_sequence,timeline_position,
+               chronology_status,sequence_gap_before,description_code,
+               reconstruction_version,entry_status)
+            SELECT s.analytics_session_id,i.id,i.user_id,i.session_id,
+                   i.client_instance_id,'click','market','market_search',
+                   i.occurred_at,i.occurred_at,i.event_order,i.client_sequence,
+                   i.client_sequence,'trusted',FALSE,'click','journey-v1','observed'
+            FROM inserted i JOIN phase5_load_sessions s ON s.user_id=i.user_id
+        """)
+        conn.commit()
+
+    def process(worker_number):
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            return run_once(conn, f"phase5-load-worker-{worker_number}", max_entries=30000)
+
+    started = monotonic()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(process, range(4)))
+    elapsed = monotonic() - started
+    assert results == [True, True, True, True]
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        states = conn.execute(
+            "SELECT status,count(*)::integer AS n FROM analytics_friction_jobs "
+            "GROUP BY status ORDER BY status"
+        ).fetchall()
+        assert states == [{"status":"completed","n":4}]
+        assert conn.execute("SELECT count(*) AS n FROM analytics_timeline_entries").fetchone()["n"] == 100000
+        assert conn.execute("SELECT count(*) AS n FROM analytics_friction_findings").fetchone()["n"] == 0
+        plan = conn.execute(
+            """EXPLAIN (ANALYZE,BUFFERS)
+               SELECT id,client_instance_id,client_sequence,timeline_position
+               FROM analytics_timeline_entries
+               WHERE analytics_session_id=%s
+               ORDER BY client_instance_id,client_sequence,timeline_position
+               LIMIT 30001""", (sessions[0][3],),
+        ).fetchall()
+        plan_text = " ".join(row["QUERY PLAN"] for row in plan)
+        assert "Execution Time" in plan_text
+    assert elapsed < 120, f"100k PostgreSQL worker load exceeded 120s: {elapsed:.2f}s"
