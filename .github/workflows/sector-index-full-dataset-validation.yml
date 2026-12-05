@@ -10,6 +10,7 @@ on:
       - "tools/sector_index_scale_validation.py"
       - "tests/test_sector_index_security.py"
       - "tests/pages/sector_indices.test.cjs"
+      - "tests/pages/sector_indices_browser_smoke.cjs"
       - ".github/workflows/sector-index-full-dataset-validation.yml"
 
 permissions:
