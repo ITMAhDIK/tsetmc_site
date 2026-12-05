@@ -18,7 +18,7 @@ test("groups are assembled from API series and labels without sample values", ()
 
 test("period return uses trading observations and fails closed on insufficient history", () => {
   const rows = Array.from({length:22},(_,i)=>({date:`2026-01-${String(i+1).padStart(2,"0")}`,close_value:100+i}));
-  assert.ok(Math.abs(periodReturn(rows,20)-0.198)<1e-9);
+  assert.ok(Math.abs(periodReturn(rows,20)-(121/101-1))<1e-9);
   assert.equal(periodReturn(rows,30),null);
   assert.equal(periodReturn([],5),null);
 });
