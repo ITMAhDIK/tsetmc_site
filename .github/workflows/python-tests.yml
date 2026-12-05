@@ -172,7 +172,7 @@ jobs:
       - name: Benchmark Phase 6 user rollups on disposable PostgreSQL
         run: |
           python -m py_compile analytics_service/feature_store/user_rollups.py scripts/benchmark_analytics_user_rollups.py
-          python scripts/benchmark_analytics_user_rollups.py
+          PYTHONPATH=. python scripts/benchmark_analytics_user_rollups.py
       - name: Run Analytics unit and PostgreSQL integration tests
         run: python -m pytest -q tests/analytics_service tests/architecture/test_analytics_microservice.py
       - name: Run Commerce service PostgreSQL/API tests

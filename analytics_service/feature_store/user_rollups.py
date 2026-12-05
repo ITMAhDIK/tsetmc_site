@@ -58,8 +58,7 @@ def enqueue_user_rollup(conn, user_id):
              requested_generation=analytics_user_feature_jobs.requested_generation+1,
              status=CASE WHEN analytics_user_feature_jobs.status='running'
                          THEN 'running' ELSE 'pending' END,
-             attempts=CASE WHEN analytics_user_feature_jobs.status='running'
-                           THEN analytics_user_feature_jobs.attempts ELSE 0 END,
+             attempts=0,
              available_at=now(),last_error_code=NULL,updated_at=now()""",
         (user_id,),
     )
@@ -191,7 +190,13 @@ def process_user_job(conn,job,owner):
                      AND r.status IN ('pending','running','failed')
                  ))""",(user_id,)
         ).fetchone()["n"]
-        if int(missing)>0:
+        pending_reconstruction=conn.execute(
+            """SELECT EXISTS(
+                 SELECT 1 FROM analytics_reconstruction_jobs
+                 WHERE user_id=%s AND status IN ('pending','running','failed')
+               ) AS pending""",(user_id,)
+        ).fetchone()["pending"]
+        if int(missing)>0 or pending_reconstruction:
             conn.execute(
                 """UPDATE analytics_user_feature_jobs SET
                    status=CASE WHEN attempts>=20 THEN 'failed' ELSE 'pending' END,
