@@ -91,6 +91,7 @@ def main() -> int:
             group["calculation_status"] = "blocked_no_common_base"
             blocked_groups += 1
         else:
+            baseline_success = False
             try:
                 series = build_four_indices(code, inputs.observations, inputs.constituents, inputs.actions)
                 expected = {
@@ -102,6 +103,7 @@ def main() -> int:
                 group["calculation_status"] = "passed"
                 group["series_point_counts"] = {key: len(value.points) for key, value in series.items()}
                 successful_groups += 1
+                baseline_success = True
 
                 # Run the calculation engine on a real-input workload expanded
                 # by the requested factor; this is a physical synthetic load test.
@@ -132,10 +134,18 @@ def main() -> int:
                 }
                 group["scaled_calculation_seconds"] = round(scale_elapsed, 3)
             except IndexCalculationError as exc:
+                if baseline_success:
+                    report["synthetic_scale_test"]["failed_groups"].append({
+                        "group_code": code, "error_type": type(exc).__name__, "message": str(exc),
+                    })
                 group["calculation_status"] = "blocked_data_quality"
                 group["data_quality_error"] = str(exc)
                 blocked_groups += 1
             except Exception as exc:
+                if baseline_success:
+                    report["synthetic_scale_test"]["failed_groups"].append({
+                        "group_code": code, "error_type": type(exc).__name__, "message": str(exc),
+                    })
                 report["unexpected_errors"].append({
                     "group_code": code, "error_type": type(exc).__name__, "message": str(exc),
                 })
