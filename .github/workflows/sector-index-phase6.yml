@@ -29,6 +29,18 @@ jobs:
         run: python -m pip install pytest openpyxl pandas
       - name: Test sector-index UI data contracts
         run: node --test tests/pages/sector_indices.test.cjs tests/pages/analytics.test.cjs
+      - name: Parse embedded React JSX
+        run: |
+          npm install --no-save @babel/parser
+          node - <<'JS'
+          const fs = require('node:fs');
+          const { parse } = require('@babel/parser');
+          const html = fs.readFileSync('docs/index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script type="text\\/babel"[^>]*>([\\s\\S]*?)<\\/script>/g)];
+          if (!scripts.length) throw new Error('No embedded Babel script found');
+          for (const script of scripts) parse(script[1], { sourceType: 'script', plugins: ['jsx'] });
+          console.log('Embedded React JSX parsed successfully');
+          JS
       - name: Verify JSX and page integration markers
         run: |
           python - <<'PY'
