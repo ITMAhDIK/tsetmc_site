@@ -746,17 +746,29 @@ def test_phase3_consent_withdrawal_removes_derived_projection_and_jobs(client,db
 
 
 def test_phase3_late_event_requeues_and_rebuilds_same_projection_idempotently(client,db):
+    from datetime import datetime,timezone,timedelta
     from analytics_service.timeline import run_once
     token,principal=actor()
     _PRINCIPALS[token]=principal
     opt_in(client,token)
-    instance=uuid4()
-    _phase3_send_v1(client,token,instance,1,"page_view",page_key="market",navigation_id=str(uuid4()))
+    instance,nav=uuid4(),uuid4()
+    later=datetime.now(timezone.utc)
+    # Sequence 2 is delivered first; sequence 1 arrives late with an earlier trusted event time.
+    _phase3_send_v1(client,token,instance,2,"page_view",page_key="market",navigation_id=str(nav),
+                    client_occurred_at=later.isoformat().replace("+00:00","Z"))
     with psycopg.connect(_DSN,row_factory=dict_row) as conn:
         assert run_once(conn,"phase3-late-test") is True
-    _phase3_send_v1(client,token,instance,2,"tab_view",page_key="stock_detail",tab_key="holders")
+    earlier=later-timedelta(seconds=10)
+    _phase3_send_v1(client,token,instance,1,"tab_view",page_key="stock_detail",tab_key="holders",
+                    client_occurred_at=earlier.isoformat().replace("+00:00","Z"))
     with psycopg.connect(_DSN,row_factory=dict_row) as conn:
         assert run_once(conn,"phase3-late-test") is True
         assert conn.execute("SELECT count(*) AS n FROM analytics_timeline_entries").fetchone()["n"]==2
         assert conn.execute("SELECT count(DISTINCT source_event_id) AS n FROM analytics_timeline_entries").fetchone()["n"]==2
+        ordered=conn.execute(
+            "SELECT event_name,client_sequence,sequence_gap_before FROM analytics_timeline_entries ORDER BY timeline_position"
+        ).fetchall()
+        assert [row["client_sequence"] for row in ordered]==[1,2]
+        assert [row["event_name"] for row in ordered]==["tab_view","page_view"]
+        assert not any(row["sequence_gap_before"] for row in ordered)
         assert conn.execute("SELECT status FROM analytics_reconstruction_jobs").fetchone()["status"]=="completed"
