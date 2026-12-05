@@ -82,7 +82,7 @@ class MarketBenchmarkRepository:
             self.connection.execute("""
                 INSERT INTO market_index_benchmarks
                 (benchmark_id,label,return_type,methodology_id,source,source_reference,status,updated_at)
-                VALUES (?,?,'total_return',?,?,?,'active',CURRENT_TIMESTAMP)
+                VALUES (?,?,'total_return',?,?,?,'pending_methodology_alignment',CURRENT_TIMESTAMP)
                 ON CONFLICT(benchmark_id) DO UPDATE SET label=excluded.label,
                 return_type='total_return', methodology_id=excluded.methodology_id,
                 source=excluded.source, source_reference=excluded.source_reference,
