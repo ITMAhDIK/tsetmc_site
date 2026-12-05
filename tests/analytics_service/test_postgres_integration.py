@@ -865,7 +865,7 @@ def test_phase5_detects_click_burst_and_associates_only_valid_phase4_context(cli
                VALUES (%s,%s,%s,'retention-invalidation-test') RETURNING id""",
             (session_id,finding["source_timeline_generation"],finding["source_timeline_generation"]),
         ).fetchone()
-        conn.execute(
+        feature_materialization_id = conn.execute(
             """INSERT INTO analytics_feature_materializations
                (owner_user_id,analytics_session_id,entity_scope,entity_id,
                 observation_window_start,observation_window_end,knowledge_cutoff,
