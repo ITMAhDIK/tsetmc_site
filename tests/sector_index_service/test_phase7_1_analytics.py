@@ -82,7 +82,7 @@ def test_phase7_1_persists_atomically_with_index_publication_and_reads_back(tmp_
     with repo.connect() as connection:
         assert connection.execute(
             "SELECT COUNT(*) FROM member_daily_analytics"
-        ).fetchone()[0] == 4
+        ).fetchone()[0] == 8
 
 
 def test_phase7_1_read_only_repository_cannot_mutate_analytics(tmp_path):
