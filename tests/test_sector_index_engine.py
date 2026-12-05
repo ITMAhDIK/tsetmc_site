@@ -97,15 +97,15 @@ class SectorIndexEngineTests(unittest.TestCase):
             DailyObservation("A", "2026-01-01", 100, 10),
             DailyObservation("B", "2026-01-01", 100, 10),
         ]
-        for offset in range(1, 25):
+        for offset in range(1, 31):
             day = (date(2026, 1, 1) + timedelta(days=offset)).isoformat()
             rows.append(DailyObservation("A", day, 100 + offset, 10))
             rows.append(DailyObservation(
                 "B", day, 100, 10, stale=True, carried_forward=True, source_gap_verified=True
             ))
-        final_day = (date(2026, 1, 1) + timedelta(days=25)).isoformat()
+        final_day = (date(2026, 1, 1) + timedelta(days=31)).isoformat()
         rows.extend([
-            DailyObservation("A", final_day, 126, 10),
+            DailyObservation("A", final_day, 132, 10),
             DailyObservation("B", final_day, 105, 10),
         ])
         series = calculate_index(
@@ -115,7 +115,24 @@ class SectorIndexEngineTests(unittest.TestCase):
         )
         self.assertEqual(series.points[1].metadata["stale_constituents"], ["B"])
         self.assertEqual(series.points[1].metadata["source_gap_verified_constituents"], ["B"])
-        self.assertEqual(series.points[24].metadata["stale_count"], 1)
+        self.assertEqual(series.points[30].metadata["stale_count"], 1)
+        self.assertEqual(series.points[30].metadata["source_gap_verified_constituents"], ["B"])
+
+    def test_source_gap_verified_flag_cannot_be_set_on_a_fresh_price(self):
+        rows = [
+            DailyObservation("A", "2026-01-01", 100, 10),
+            DailyObservation("B", "2026-01-01", 100, 10),
+            DailyObservation("A", "2026-01-02", 101, 10),
+            DailyObservation(
+                "B", "2026-01-02", 101, 10,
+                stale=False, carried_forward=False, source_gap_verified=True,
+            ),
+        ]
+        with self.assertRaisesRegex(IndexCalculationError, "must be stale and carried forward"):
+            calculate_index(
+                IndexDefinition("eq", "10", WeightingMethod.EQUAL, ReturnMethod.PRICE),
+                rows, self.members(),
+            )
 
     def test_verified_no_price_record_gap_blocks_after_thirty_sessions(self):
         rows = [
