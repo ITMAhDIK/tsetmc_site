@@ -83,6 +83,7 @@ def test_price_return_is_not_compared_to_total_return_benchmark(analytics_db):
     importer.replace_official_total_return_history(rows,source="tsetmc_official",
         source_reference="https://www.tsetmc.com/market-index-history",
         methodology_id="tsetmc_total_return_v1")
+    importer.certify_methodology_alignment("https://www.tsetmc.com/official-index-methodology")
     result=SectorIndexAnalyticsService(analytics_db).dashboard({"index_type":"sector_cap_price"})
     assert result["items"][0]["relative_strength"]["status"]=="unavailable"
 
@@ -96,6 +97,7 @@ def test_relative_strength_and_rotation_use_official_common_date_benchmark(analy
     importer.replace_official_total_return_history(rows,source="tsetmc_official",
         source_reference="https://www.tsetmc.com/market-index-history",
         methodology_id="tsetmc_total_return_v1")
+    importer.certify_methodology_alignment("https://www.tsetmc.com/official-index-methodology")
     result=SectorIndexAnalyticsService(analytics_db).dashboard({"index_type":"sector_cap_total_return","window":20})
     item=result["items"][0]
     assert item["relative_strength"]["status"]=="available"
@@ -180,3 +182,16 @@ def test_breadth_reports_coverage_and_never_counts_missing_returns_as_unchanged(
     assert result["observed_count"]==2
     assert result["unchanged_count"]==0
     assert result["coverage_pct"]==pytest.approx(50)
+
+
+def test_relative_strength_remains_unavailable_until_explicit_methodology_certification(analytics_db):
+    importer=MarketBenchmarkRepository(analytics_db)
+    rows=[{"date":(date(2026,1,1)+timedelta(days=i)).isoformat(),"close_value":1000+i}
+          for i in range(70)]
+    importer.replace_official_total_return_history(rows,source="tsetmc_official",
+        source_reference="https://www.tsetmc.com/market-index-history",
+        methodology_id="tsetmc_total_return_v1")
+    result=SectorIndexAnalyticsService(analytics_db).dashboard({"index_type":"sector_cap_total_return"})
+    assert result["items"][0]["relative_strength"]["status"]=="unavailable"
+    with pytest.raises(ValueError,match="TSETMC"):
+        importer.certify_methodology_alignment("https://example.com/not-official")
