@@ -104,6 +104,24 @@ class CheckpointedBackfillTests(unittest.TestCase):
         self.assertEqual(self.point_count("sector_cap_price"), 3)
         self.assertEqual(self.checkpoint_count("sector_cap_price"), 3)
 
+    def test_stale_price_provenance_change_invalidates_checkpoint_fingerprint(self):
+        initial = self.observations([
+            ("2026-01-01", 100, 100),
+            ("2026-01-02", 110, 90),
+        ])
+        self.run_job(initial)
+        changed = (
+            DailyObservation("A", "2026-01-01", 100, 100),
+            DailyObservation("B", "2026-01-01", 100, 50),
+            DailyObservation("A", "2026-01-02", 110, 100),
+            DailyObservation(
+                "B", "2026-01-02", 90, 50,
+                stale=True, carried_forward=True, source_gap_verified=True,
+            ),
+        )
+        with self.assertRaisesRegex(BackfillStateError, "historical inputs changed"):
+            self.run_job(changed)
+
     def test_historical_correction_requires_controlled_rebuild(self):
         original = self.observations([
             ("2026-01-01", 100, 100),
