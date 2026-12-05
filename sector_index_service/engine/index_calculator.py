@@ -144,7 +144,7 @@ def calculate_index(
                         f"stale observation must carry forward the previous close on {date}: {symbol}"
                     )
                 stale_runs[symbol] = stale_runs.get(symbol, 0) + 1
-                stale_limit = 30 if row.source_gap_verified else max_stale_sessions
+                stale_limit = max_stale_sessions
                 if row.source_gap_verified and not row.carried_forward:
                     raise IndexCalculationError(
                         f"verified no-price gap must use a carried-forward close for {symbol} on {date}"
@@ -233,7 +233,7 @@ def calculate_index(
             "stale_price_policy": {
                 "mode": "carry_forward",
                 "max_unverified_consecutive_sessions": max_stale_sessions,
-                "max_verified_no_price_record_sessions": 30,
+                "max_verified_no_price_record_sessions": max_stale_sessions,
             },
             "source_gap_verified_constituents": [
                 symbol for symbol in stale if current_rows[symbol].source_gap_verified
