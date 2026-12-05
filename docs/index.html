@@ -2911,7 +2911,7 @@
     // Phase 6 — public Sector Indices page. All market values come from the Phase 5 API.
     const SI_PERIODS=[{value:'daily',label:'روزانه'},{value:'weekly',label:'هفتگی'},{value:'monthly',label:'ماهانه'},{value:'quarterly',label:'سه‌ماهه'},{value:'six_month',label:'شش‌ماهه'},{value:'yearly',label:'سالانه'}];
     const siNum=v=>v===null||v===undefined||!Number.isFinite(Number(v))?null:Number(v);
-    const siPct=v=>siNum(v)===null?'—':(Number(v)>0?'+':'')+fmtPct(Number(v),2);
+    const siPct=v=>siNum(v)===null?'—':(Number(v)>0?'+':'')+fmtPct(Number(v)*100,2);
     const siTone=v=>Number(v)>0?'positive':Number(v)<0?'negative':'neutral';
     const siPerf=(r,k)=>siNum(r&&r.performance&&r.performance[k]);
 
@@ -2921,7 +2921,7 @@
         if(!ref.current||!window.LightweightCharts||!points||points.length<2)return;
         const el=ref.current,chart=window.LightweightCharts.createChart(el,{width:el.clientWidth,height,layout:{background:{type:'solid',color:'transparent'},textColor:'#94a3b8'},grid:{vertLines:{visible:false},horzLines:{color:'rgba(148,163,184,.1)'}},rightPriceScale:{visible:true},timeScale:{visible:true},crosshair:{mode:1}});
         const series=chart.addLineSeries({color,lineWidth:2,priceLineVisible:false});
-        series.setData(points.map(p=>({time:p.date,value:Number(p.value)})).filter(p=>p.time&&Number.isFinite(p.value)));
+        series.setData(points.map(p=>{const parts=String(p.date||'').slice(0,10).split('-').map(Number);return{time:parts.length===3?{year:parts[0],month:parts[1],day:parts[2]}:null,value:Number(p.value)};}).filter(p=>p.time&&Number.isFinite(p.value)));
         chart.timeScale().fitContent();
         const ro=new ResizeObserver(()=>chart.applyOptions({width:el.clientWidth}));ro.observe(el);
         return()=>{ro.disconnect();chart.remove();};
@@ -2966,14 +2966,16 @@
               const res=await apiFetch('/api/v1/sector-indices/'+encodeURIComponent(row.sector_code)+'/history?index_type=sector_cap_price&limit=80');
               return{row,points:(res.data||[]).map(p=>({date:p.date,value:Number(p.value)})).filter(p=>p.date&&Number.isFinite(p.value)).sort((a,b)=>a.date.localeCompare(b.date))};
             }));
-            const usable=all.filter(x=>x.points.length>=21),bench=new Map();
-            usable.forEach(x=>x.points.forEach(p=>{if(!bench.has(p.date))bench.set(p.date,[]);bench.get(p.date).push(p.value);}));
-            const avg=new Map([...bench].map(([d,v])=>[d,v.reduce((a,b)=>a+b,0)/v.length])),result=[];
-            usable.forEach(x=>{
-              const aligned=x.points.filter(p=>avg.has(p.date)&&avg.get(p.date)>0);if(aligned.length<21)return;
-              const a=aligned[aligned.length-1],b=aligned[aligned.length-21],rs=a.value/avg.get(a.date)*100,old=b.value/avg.get(b.date)*100;
-              if(Number.isFinite(rs)&&Number.isFinite(old)&&old!==0)result.push({sector_code:x.row.sector_code,sector_name:x.row.sector_name||x.row.sector_code,rs,momentum:(rs/old-1)*100});
-            });
+            const usable=all.filter(x=>x.points.length>=21),result=[];
+            if(usable.length){
+              const dateSets=usable.map(x=>new Set(x.points.map(p=>p.date)));
+              const common=[...dateSets[0]].filter(d=>dateSets.every(set=>set.has(d))).sort();
+              if(common.length>=21){
+                const normalized=usable.map(x=>{const map=new Map(x.points.map(p=>[p.date,p.value]));const base=map.get(common[0]);return{x,values:new Map(common.map(d=>[d,map.get(d)/base*100]))};}).filter(x=>[...x.values.values()].every(Number.isFinite));
+                const avg=new Map(common.map(d=>[d,normalized.reduce((sum,x)=>sum+x.values.get(d),0)/normalized.length]));
+                normalized.forEach(item=>{const a=common[common.length-1],b=common[common.length-21],rs=item.values.get(a)/avg.get(a)*100,old=item.values.get(b)/avg.get(b)*100;if(Number.isFinite(rs)&&Number.isFinite(old)&&old!==0)result.push({sector_code:item.x.row.sector_code,sector_name:item.x.row.sector_name||item.x.row.sector_code,rs,momentum:(rs/old-1)*100});});
+              }
+            }
             if(!cancelled){setRrg(result);if(!result.length)setRrgError('برای محاسبه RRG حداقل ۲۱ مشاهده تاریخی هم‌تراز لازم است.');}
           }catch(e){if(!cancelled){setRrg([]);setRrgError(e.message||'دریافت تاریخچه برای RRG ناموفق بود.');}}
           finally{if(!cancelled)setRrgLoading(false);}
@@ -3031,14 +3033,14 @@
           {rrgLoading?<div className="sector-index-empty">در حال محاسبه با تاریخچه واقعی…</div>:rrgError?<div className="sector-index-empty">{rrgError}</div>:<div className="sector-index-rrg"><div className="rrg-axis-x"/><div className="rrg-axis-y"/>
             {rrg.map(p=><button type="button" key={p.sector_code} className={'rrg-point '+quadrant(p)} style={{left:Math.max(3,Math.min(97,50+(p.rs-100)*2.1))+'%',top:Math.max(4,Math.min(96,50-p.momentum*2.2))+'%'}} title={'RS '+p.rs.toFixed(2)+' · Momentum '+p.momentum.toFixed(2)+'%'} onClick={()=>openDetail(p.sector_code)}><i/>{p.sector_name}</button>)}
             <small className="rrg-x-label">قدرت نسبی (RS) →</small><small className="rrg-y-label">مومنتوم نسبی ↑</small></div>}
-          <div className="sector-index-ranking-list">{[...rrg].sort((a,b)=>b.momentum-a.momentum).map((p,i)=><button type="button" key={p.sector_code} onClick={()=>openDetail(p.sector_code)}><b>{fmtNum(i+1)}. {p.sector_name}</b><span>RS {p.rs.toFixed(2)}</span><span className={siTone(p.momentum)}>{siPct(p.momentum)}</span><em>{{leading:'پیشرو',weakening:'تضعیف',lagging:'ضعیف',improving:'بهبود'}[quadrant(p)]}</em></button>)}</div>
+          <div className="sector-index-ranking-list">{[...rrg].sort((a,b)=>b.momentum-a.momentum).map((p,i)=><button type="button" key={p.sector_code} onClick={()=>openDetail(p.sector_code)}><b>{fmtNum(i+1)}. {p.sector_name}</b><span>RS {p.rs.toFixed(2)}</span><span className={siTone(p.momentum)}>{siPct(p.momentum/100)}</span><em>{{leading:'پیشرو',weakening:'تضعیف',lagging:'ضعیف',improving:'بهبود'}[quadrant(p)]}</em></button>)}</div>
           <small className="sector-index-footnote">مرجع RRG یک سبد هم‌وزن از گروه‌های دارای تاریخ مشترک است، نه شاخص کل رسمی. این تحلیل سیگنال قطعی خریدوفروش نیست.</small>
         </section>
         {selected&&<section className="sector-index-panel">
           <div className="sector-index-section-head"><div><h2>جزئیات {detail?.sector_name||selected}</h2><p>تاریخ داده: {selectedRow?.trading_date||'—'}</p></div><button type="button" onClick={closeDetail}>بستن ×</button></div>
           {detailLoading?<div className="sector-index-empty">در حال دریافت جزئیات…</div>:detailError?<div className="sector-index-error">{detailError}</div>:<>
             <div className="sector-index-variant-switch"><button className={variant==='sector_cap_price'?'active':''} onClick={()=>setVariant('sector_cap_price')}>شاخص وزنی</button><button className={variant==='sector_equal_price'?'active':''} onClick={()=>setVariant('sector_equal_price')}>شاخص هم‌وزن</button></div>
-            <div className="sector-index-detail-kpis">{[{n:1,l:'روزانه'},{n:5,l:'هفتگی'},{n:21,l:'ماهانه'},{n:63,l:'سه‌ماهه'},{n:126,l:'شش‌ماهه'},{n:252,l:'سالانه'}].map(x=><article key={x.l}><span>{x.l}</span><strong className={siTone(ret(currentHistory,x.n))}>{siPct(ret(currentHistory,x.n))}</strong></article>)}</div>
+            <div className="sector-index-detail-kpis">{[{n:1,l:'روزانه'},{n:5,l:'هفتگی'},{n:21,l:'ماهانه'},{n:63,l:'سه‌ماهه'},{n:126,l:'شش‌ماهه'},{n:252,l:'سالانه'}].map(x=><article key={x.l}><span>{x.l}</span><strong className={siTone(ret(currentHistory,x.n))}>{siPct(ret(currentHistory,x.n)/100)}</strong></article>)}</div>
             <SectorIndexSparkline points={currentHistory} height={230}/>
             <div className="sector-index-section-head"><div><h3>نمادهای تشکیل‌دهنده</h3><p>وزن فقط در صورت ذخیره‌شدن وزن تاریخی نمایش داده می‌شود.</p></div><span>{fmtNum(members.length)} نماد</span></div>
             <div className="overflow-x-auto"><table className="sector-index-table"><thead><tr><th>نماد</th><th>شناسه</th><th>اطمینان عضویت</th><th>وزن تاریخی</th></tr></thead><tbody>

@@ -165,7 +165,7 @@ jobs:
       - name: Verify Phase 6 UI contract against selected-47 database
         env:
           PYTHONPATH: .
-          SECTOR_INDEX_DB_PATH: .test-data/selected-47/sector_index.sqlite
+          SECTOR_INDEX_DB_PATH: output/sector_index_selected47.sqlite
         run: |
           python -m pytest -q tests/test_sector_indices_phase6_ui.py
           python - <<'PY'
