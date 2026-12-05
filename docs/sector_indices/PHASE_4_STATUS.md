@@ -17,7 +17,8 @@ Both sides must declare index type (market / industry / sub-industry), weighting
 
 - TSETMC exposes selected market indices and industrial/sub-industrial indices. The documented endpoint catalogue lists `Index/GetIndexB1LastAll/All/{market}`, `Index/GetIndexB2History/{index_code}`, and `ClosingPrice/GetIndexCompany/{index_code}` for published indices and constituent membership. See the [TSETMC endpoint reference](https://github.com/BabakEslami/tse-market-data/blob/main/ENDPOINTS.md).
 - Fundai documents an index catalogue and daily history endpoint and distinguishes `source=tsetmc` records from Fundai-calculated industry indices. Fundai-calculated indices must not be mislabeled as official TSETMC indices. See [Fundai developer docs](https://fundai.ir/developers).
-- Preserve raw responses, retrieval timestamps, exact official index codes, constituent membership snapshots, and methodology evidence for each comparison. Similar names alone are not sufficient.
+- `load_tsetmc_sourced_fundai_reference` imports archived catalogue/history JSON without network access, verifies that the catalogue marks the selected series as `source=tsetmc`, rejects Fundai-calculated series, sorts dates, rejects duplicates, and records SHA-256 hashes of both raw payloads. It deliberately does not infer methodology from the source label.
+- Fundai documents the index catalogue as free, but its daily history endpoint is credit-priced (1 credit per 10 trading days). Do not call it automatically or spend credits without explicit approval. The importer accepts previously exported JSON. Preserve raw responses, retrieval timestamps, exact official index codes, constituent membership snapshots, and methodology evidence for each comparison. Similar names alone are not sufficient.
 
 ## Behavioral acceptance tests
 
@@ -29,6 +30,10 @@ Both sides must declare index type (market / industry / sub-industry), weighting
 - Suspended/stale continuing member -> calculation fails closed; no fabricated flat return is inserted. A production carry-forward policy remains an explicit methodology decision.
 - New constituent -> appears on its effective date, earns no pre-entry return, and contributes from the following session.
 - Rerun -> same series and no duplicate daily rows.
+
+## CI verification
+
+The Phase 4 workflow runs the Phase 1 engine suite, Phase 2 membership/corporate-action suite, Phase 3 checkpoint suite, and Phase 4 validation suite on `own_index`. The first Phase 4 run correctly caught an incorrect expected cap-weighted return for an entrant; the expected value was corrected to the entrant's actual market-cap weight and the rerun passed. The latest full workflow run is recorded in GitHub Actions.
 
 ## Current limitations / gates
 
