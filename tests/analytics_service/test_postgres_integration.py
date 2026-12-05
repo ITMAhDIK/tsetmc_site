@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import psycopg
@@ -15,6 +15,7 @@ from analytics_service.api import app
 from analytics_service.db import get_conn
 from analytics_service.identity import current_user
 from analytics_service.feature_store.worker import run_once
+from analytics_service.feature_store.backfill import cancel_backfill, create_backfill, run_backfill_batch
 
 _DSN = os.getenv("ANALYTICS_TEST_DATABASE_URL", "").strip()
 _EXPECTED = os.getenv("ANALYTICS_TEST_DATABASE_NAME", "").strip()
@@ -1484,6 +1485,27 @@ def test_feature_worker_publishes_atomically_and_refreshes_for_phase5_generation
             (session_id,event_id,user_id,identity_session_id,client_instance_id,
              now,now,event["event_order"]),
         )
+
+    with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+        date_from, date_to = now - timedelta(days=1), now + timedelta(days=1)
+        dry = create_backfill(conn,date_from,date_to,dry_run=True,requested_by=user_id)
+        dry_state = run_backfill_batch(conn,dry["id"],batch_size=10)
+        assert dry_state["status"] == "completed"
+        assert dry_state["processed_sessions"] == 1
+        assert conn.execute("SELECT count(*) AS n FROM analytics_feature_jobs").fetchone()["n"] == 0
+
+        cancelled = create_backfill(conn,date_from,date_to,dry_run=True,requested_by=user_id)
+        assert cancel_backfill(conn,cancelled["id"])["status"] == "cancelled"
+
+        actual = create_backfill(conn,date_from,date_to,dry_run=False,requested_by=user_id)
+        actual_state = run_backfill_batch(conn,actual["id"],batch_size=10)
+        assert actual_state["status"] == "completed"
+        assert actual_state["processed_sessions"] == 1
+        queued = conn.execute(
+            "SELECT checkpoint FROM analytics_feature_jobs WHERE analytics_session_id=%s",
+            (session_id,),
+        ).fetchone()
+        assert queued["checkpoint"] == {"backfill_id":str(actual["id"])}
 
     assert run_once(_DSN, owner="phase6-test-worker") is True
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:

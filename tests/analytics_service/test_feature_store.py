@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from analytics_service.feature_store.availability import availability
+from analytics_service.feature_store.backfill import validate_backfill_bounds
 from analytics_service.feature_store.calculator import (
     calculate_session_features, calculate_semantic_scope_features,
 )

@@ -15,7 +15,7 @@ BLOCKED — initial implementation slice exists, but the complete Phase 6 accept
 ## Blocking gaps
 - User-level longitudinal feature computation and transactional deletion/retention.
 - Full historical point-in-time checkpoints and late-arrival invalidation.
-- Durable backfill orchestration, dry-run, resume, cancel, progress and audit.
+- Backfill scanning, dry-run, checkpointed progress, resume and cancellation are implemented in an operations CLI; the new PostgreSQL backfill tests still require CI validation. Completion means jobs have been enqueued, not that every feature job has finished.
 - Phase 4 loop values remain unavailable while Phase 4 acceptance is BLOCKED.
 - Phase 5 full operational status at the current HEAD has not been revalidated after the most recent worker heartbeat change.
 - PostgreSQL migration and integration tests, API/IDOR tests, worker concurrency/crash/consent races and all regression suites have not yet run.

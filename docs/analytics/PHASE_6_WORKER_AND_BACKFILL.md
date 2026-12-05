@@ -11,4 +11,13 @@ The worker discovers missing session/timeline/Phase 5 generation combinations, c
 One transaction inserts the complete session and semantic-scope materializations and their values, supersedes prior snapshots and marks the job complete. A source-generation mismatch cancels the stale job. No partial feature set is visible.
 
 ## Backfill
-The migration provides bounded date-range backfill and checkpoint tables, but dry-run orchestration, cancellation, progress API, resume/retry commands and audit workflow are not yet implemented. Do not treat schema presence as a completed backfill capability.
+Module: analytics_service/feature_store/backfill.py
+
+Commands:
+- Dry run: `python -m analytics_service.feature_store.backfill --from 2026-01-01T00:00:00Z --to 2026-03-01T00:00:00Z --dry-run --batch-size 100`
+- Enqueue current-version work: `python -m analytics_service.feature_store.backfill --from 2026-01-01T00:00:00Z --to 2026-03-01T00:00:00Z --batch-size 100`
+- Resume an interrupted/failed scan: `python -m analytics_service.feature_store.backfill --resume BACKFILL_UUID`
+- Cancel a scan and its queued/running jobs: `python -m analytics_service.feature_store.backfill --cancel BACKFILL_UUID`
+- Inspect progress: `python -m analytics_service.feature_store.backfill --status BACKFILL_UUID`
+
+The date window is timezone-aware and limited to 90 days; a backfill is capped at 50,000 eligible sessions and batch size at 500. Checkpoints use a stable (started_at, session_id) cursor. Dry-run scans without enqueueing. Actual backfills enqueue only the current computation version and store backfill_id in each created job for cancellation and retry. A backfill status of completed means scanning/enqueueing is complete; feature materialization completion remains visible in analytics_feature_jobs and must be monitored separately. The CLI uses the Analytics DB URL and verifies ANALYTICS_EXPECTED_DATABASE_NAME when configured.
