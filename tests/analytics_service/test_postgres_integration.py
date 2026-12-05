@@ -37,7 +37,9 @@ def verify_analytics_database():
                  "analytics_events", "analytics_ingestion_limits",
                  "analytics_audit_logs", "analytics_schema_migrations",
                  "analytics_reconstruction_jobs", "analytics_sessions",
-                 "analytics_timeline_entries", "analytics_reconstruction_checkpoints")
+                 "analytics_timeline_entries", "analytics_reconstruction_checkpoints",
+                 "analytics_loop_detection_jobs", "analytics_loop_detections",
+                 "analytics_loop_occurrences", "analytics_loop_occurrence_entries")
         row = conn.execute(
             "SELECT " + ", ".join(
                 f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in names
