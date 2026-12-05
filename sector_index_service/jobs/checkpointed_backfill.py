@@ -206,7 +206,7 @@ def run_historical_backfill(
     constituent_repository: ConstituentRepository | None = None,
     checkpoint_repository: BackfillCheckpointRepository | None = None,
     rebuild_from_date: str | None = None,
-    algorithm_version: str = "sector-index-phase3-v2",
+    algorithm_version: str = "sector-index-phase3-v3",
     historical_membership_ready: bool = False,
     total_return_ready: bool = False,
 ) -> dict[str, dict[str, IndexSeries]]:
