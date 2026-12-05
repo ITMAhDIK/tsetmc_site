@@ -29,12 +29,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Checkout the pinned TSETMC source snapshot (selection is strictly limited below)
+      - name: Checkout only the 10 pinned workbook files and classification source
         uses: actions/checkout@v4
         with:
           repository: ITMAhDIK/tsetmc-affinity-test-data
           ref: 679ecac29ecf182da00c64c2400ef84664947ab2
           path: .test-data/source
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            شكبير3_56616241110392590.xlsx
+            شكبير_69243469815198168.xlsx
+            كاريز_51346017122365212.xlsx
+            زشك_4260037344198858.xlsx
+            زشك3_66836169334119813.xlsx
+            شگامرن_43203863097260295.xlsx
+            آواپارس_17403065366457237.xlsx
+            فنقره_35026822153186010.xlsx
+            فنقره3_42501837148726281.xlsx
+            سمهريز3_28719796761888933.xlsx
+            instrument_classification.xlsx
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
