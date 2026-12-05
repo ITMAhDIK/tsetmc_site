@@ -162,6 +162,8 @@ jobs:
         env:
           PYTHONPATH: .
           SECTOR_INDEX_API_TEST_DB_PATH: output/sector_index_selected47.sqlite
+          SECTOR_INDEX_TEST_DATA_DIR: .test-data/selected-47
+          SECTOR_INDEX_INDUSTRY_CLASSIFICATION_PATH: output/selected47_industry_classification.json
           APP_ENV: test
         run: >-
           python -m pytest -q
