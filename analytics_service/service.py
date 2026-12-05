@@ -348,12 +348,18 @@ def funnel(conn, *, steps: list[str], days: int):
            )""",
         """step_1 AS (
              SELECT DISTINCT ON (e.user_id) e.user_id,
-                    e.occurred_at AS step_at,e.event_order AS step_order
+                    e.occurred_at AS step_at,e.event_order AS step_order,
+                    e.client_instance_id AS step_instance_id,
+                    e.client_sequence AS step_sequence,
+                    e.timestamp_validation_status AS step_status
              FROM analytics_events e
              WHERE e.user_id IS NOT NULL
                AND e.event_name=(SELECT event_name FROM requested_steps WHERE step_no=1)
                AND e.occurred_at >= now()-(%s * interval '1 day')
-             ORDER BY e.user_id,e.occurred_at,e.event_order
+             ORDER BY e.user_id,e.occurred_at,
+                      CASE WHEN e.timestamp_validation_status='trusted' THEN e.client_instance_id END,
+                      CASE WHEN e.timestamp_validation_status='trusted' THEN e.client_sequence END,
+                      e.received_at,e.event_order
            )""",
     ]
     for step_no in range(2,len(steps)+1):
@@ -362,16 +368,37 @@ def funnel(conn, *, steps: list[str], days: int):
         ctes.append(
             f"""{current} AS (
                  SELECT prior.user_id,next_event.occurred_at AS step_at,
-                        next_event.event_order AS step_order
+                        next_event.event_order AS step_order,
+                        next_event.client_instance_id AS step_instance_id,
+                        next_event.client_sequence AS step_sequence,
+                        next_event.timestamp_validation_status AS step_status
                  FROM {previous} prior
                  JOIN LATERAL (
-                   SELECT e.occurred_at,e.event_order FROM analytics_events e
+                   SELECT e.occurred_at,e.event_order,e.client_instance_id,e.client_sequence,
+                          e.timestamp_validation_status,e.received_at
+                   FROM analytics_events e
                    WHERE e.user_id=prior.user_id
                      AND e.event_name=(SELECT event_name FROM requested_steps WHERE step_no={step_no})
-                     AND (e.occurred_at>prior.step_at OR
-                          (e.occurred_at=prior.step_at AND e.event_order>prior.step_order))
+                     AND (
+                       e.occurred_at>prior.step_at
+                       OR (
+                         e.occurred_at=prior.step_at AND (
+                           (prior.step_status='trusted' AND e.timestamp_validation_status='trusted'
+                            AND prior.step_instance_id=e.client_instance_id
+                            AND e.client_sequence>prior.step_sequence)
+                           OR (
+                             NOT (prior.step_status='trusted' AND e.timestamp_validation_status='trusted'
+                                  AND prior.step_instance_id=e.client_instance_id)
+                             AND e.event_order>prior.step_order
+                           )
+                         )
+                       )
+                     )
                      AND e.occurred_at<prior.step_at+interval '30 days'
-                   ORDER BY e.occurred_at,e.event_order LIMIT 1
+                   ORDER BY e.occurred_at,
+                            CASE WHEN e.timestamp_validation_status='trusted' THEN e.client_instance_id END,
+                            CASE WHEN e.timestamp_validation_status='trusted' THEN e.client_sequence END,
+                            e.received_at,e.event_order LIMIT 1
                  ) next_event ON TRUE
                )"""
         )
@@ -483,9 +510,16 @@ def user_event_history(
         with conn.cursor() as cur:
             cur.execute(
                 """SELECT event_name,page_path,component_id,element_role,occurred_at,
+                          client_occurred_at,received_at,event_order,event_schema_version,
+                          client_instance_id,client_sequence,timestamp_validation_status,
                           viewport_width,viewport_height,scroll_depth_pct,active_duration_ms
                    FROM analytics_events
-                   WHERE user_id=%s ORDER BY occurred_at DESC,id DESC LIMIT %s""",
+                   WHERE user_id=%s
+                   ORDER BY occurred_at DESC,
+                     CASE WHEN timestamp_validation_status='trusted' THEN client_instance_id END DESC,
+                     CASE WHEN timestamp_validation_status='trusted' THEN client_sequence END DESC,
+                     received_at DESC,event_order DESC,id DESC
+                   LIMIT %s""",
                 (user_id,limit),
             )
             rows = cur.fetchall()
@@ -618,7 +652,10 @@ def repeated_paths(
               {user_filter}
             WINDOW route_order AS (
                 PARTITION BY e.user_id,e.session_id
-                ORDER BY e.event_order,e.id
+                ORDER BY e.occurred_at,
+                            CASE WHEN e.timestamp_validation_status='trusted' THEN e.client_instance_id END,
+                            CASE WHEN e.timestamp_validation_status='trusted' THEN e.client_sequence END,
+                            e.received_at,e.event_order,e.id
             )
         ),
         path_patterns AS (

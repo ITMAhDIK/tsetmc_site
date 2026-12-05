@@ -384,12 +384,14 @@ def test_legacy_transfer_is_read_only_compatible_and_idempotent(db):
 
 def test_consent_policy_version_rotation_requires_fresh_opt_in(client, db, monkeypatch):
     from analytics_service import api as analytics_api
+    from analytics_service import event_time_api
 
     token, principal = actor()
     _PRINCIPALS[token] = principal
     opt_in(client, token)
 
     monkeypatch.setattr(analytics_api, "CONSENT_VERSION", "v2")
+    monkeypatch.setattr(event_time_api, "CONSENT_VERSION", "v2")
     status = client.get(
         "/analytics/consent",
         headers={"Authorization": f"Bearer {token}"},
@@ -555,3 +557,44 @@ def test_funnel_uses_database_event_order_for_equal_timestamps(client, db):
     assert result["suppressed"] is False
     assert result["steps"][0]["users"] == 6
     assert result["steps"][1]["users"] == 5
+
+
+def test_funnel_uses_client_sequence_for_equal_trusted_timestamps(client, db):
+    admin_token, admin = actor("analytics.read")
+    _PRINCIPALS[admin_token] = admin
+    event_time = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    for index in range(6):
+        user_id, session_id, instance_id = uuid4(), uuid4(), uuid4()
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            conn.execute(
+                """INSERT INTO analytics_consents
+                   (user_id,essential,product_analytics,consent_version)
+                   VALUES (%s,TRUE,TRUE,'v1')""", (user_id,)
+            )
+            # For the sixth user, deliberately insert in reverse delivery order:
+            # sequence 2 (click) reaches PostgreSQL before sequence 1 (page_view).
+            events = (
+                (("click", 2), ("page_view", 1))
+                if index == 5 else (("page_view", 1), ("click", 2))
+            )
+            for event_name, sequence in events:
+                conn.execute(
+                    """INSERT INTO analytics_events
+                       (user_id,session_id,event_name,page_path,occurred_at,received_at,
+                        client_event_id,client_instance_id,client_sequence,client_occurred_at,
+                        event_schema_version,timestamp_validation_status)
+                       VALUES (%s,%s,%s,'/market',%s,%s,%s,%s,%s,%s,1,'trusted')""",
+                    (user_id, session_id, event_name, event_time, event_time, uuid4(),
+                     instance_id, sequence, event_time),
+                )
+            conn.commit()
+
+    response = client.get(
+        "/analytics/admin/funnel?steps=page_view&steps=click&days=30",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["suppressed"] is False
+    assert result["steps"][0]["users"] == 6
+    assert result["steps"][1]["users"] == 6

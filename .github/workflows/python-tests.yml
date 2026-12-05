@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - refactor/architecture-stabilization-phase0
+      - database-optimizer
 
 concurrency:
   group: python-tests-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
@@ -56,11 +57,13 @@ jobs:
         run: |
           node --check docs/analytics-config.js
           node --check docs/analytics.js
-          node --test tests/pages/analytics.test.cjs tests/pages/saas_pages.test.cjs
+          node --test tests/pages/analytics.test.cjs tests/pages/analytics_phase1.test.cjs tests/pages/saas_pages.test.cjs
       - name: Apply all SaaS migrations with checksums and lock
         run: python scripts/manage_saas_migrations.py --apply
       - name: Verify migration history is current
         run: python scripts/manage_saas_migrations.py --check
+      - name: Validate ingestion benchmark source
+        run: python -m py_compile scripts/benchmark_analytics_ingestion.py
       - name: Create separate disposable Identity database
         run: |
           python - <<'PY'
@@ -94,6 +97,60 @@ jobs:
         run: |
           python scripts/manage_analytics_migrations.py --apply
           python scripts/manage_analytics_migrations.py --check
+      - name: Verify forward migration preserves an existing legacy Analytics database
+        run: |
+          python - <<'PY'
+          import hashlib
+          import uuid
+          from pathlib import Path
+          import psycopg
+          dsn = "postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_analytics_legacy_test"
+          with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres", autocommit=True) as admin:
+              admin.execute("CREATE DATABASE tloomberg_analytics_legacy_test")
+          migration_path = Path("analytics_service/schema/001_analytics_core.sql")
+          raw = migration_path.read_bytes()
+          with psycopg.connect(dsn, autocommit=True) as conn:
+              conn.execute(raw.decode("utf-8"), prepare=False)
+              conn.execute("""CREATE TABLE public.analytics_schema_migrations (
+                  version VARCHAR(120) PRIMARY KEY, sha256 CHAR(64) NOT NULL,
+                  applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  applied_by TEXT NOT NULL DEFAULT current_user)""")
+              conn.execute(
+                  "INSERT INTO public.analytics_schema_migrations(version,sha256) VALUES (%s,%s)",
+                  ("001_analytics_core", hashlib.sha256(raw).hexdigest()))
+              user_id, session_id, event_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+              conn.execute(
+                  """INSERT INTO analytics_events
+                     (user_id,session_id,event_name,page_path,occurred_at,received_at,client_event_id)
+                     VALUES (%s,%s,'page_view','/legacy',%s,%s,%s)""",
+                  (user_id, session_id, "2026-01-01T10:00:00Z",
+                   "2026-01-01T10:00:01Z", event_id))
+              conn.execute("CREATE TABLE public._phase1_legacy_fixture (user_id UUID, event_id UUID)")
+              conn.execute("INSERT INTO public._phase1_legacy_fixture VALUES (%s,%s)", (user_id,event_id))
+          PY
+      - name: Apply Phase 1 migration to existing legacy Analytics data
+        env:
+          ANALYTICS_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_analytics_legacy_test
+          ANALYTICS_EXPECTED_DATABASE_NAME: tloomberg_analytics_legacy_test
+        run: |
+          python scripts/manage_analytics_migrations.py --apply
+          python scripts/manage_analytics_migrations.py --check
+          python - <<'PY'
+          import psycopg
+          dsn = "postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_analytics_legacy_test"
+          with psycopg.connect(dsn) as conn:
+              fixture = conn.execute("SELECT user_id,event_id FROM public._phase1_legacy_fixture").fetchone()
+              row = conn.execute(
+                  """SELECT occurred_at,received_at,client_occurred_at,client_instance_id,
+                            client_sequence,event_schema_version,timestamp_validation_status
+                     FROM analytics_events WHERE user_id=%s AND client_event_id=%s""",
+                  fixture).fetchone()
+              assert row is not None
+              assert row[0].isoformat().startswith("2026-01-01T10:00:00")
+              assert row[1].isoformat().startswith("2026-01-01T10:00:01")
+              assert row[2] is None and row[3] is None and row[4] is None
+              assert row[5] == 0 and row[6] == "legacy_unavailable"
+          PY
       - name: Run Analytics unit and PostgreSQL integration tests
         run: python -m pytest -q tests/analytics_service tests/architecture/test_analytics_microservice.py
       - name: Run Commerce service PostgreSQL/API tests

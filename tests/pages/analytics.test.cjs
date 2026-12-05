@@ -48,7 +48,8 @@ function makeFetch(initialConsent = false) {
       return response(200, { consent: { product_analytics: consent } });
     }
     if (url.endsWith("/analytics/events") && options.method === "POST") {
-      return response(200, { received: JSON.parse(options.body).events.length });
+      const events = JSON.parse(options.body).events;
+      return response(200, { event_results: events.map(event => ({ client_event_id: event.client_event_id, status: "accepted" })) });
     }
     return response(404, {});
   };
