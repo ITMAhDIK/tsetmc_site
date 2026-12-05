@@ -179,6 +179,18 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
                  processed_generation=EXCLUDED.processed_generation,last_event_order=EXCLUDED.last_event_order,
                  reconstruction_version=EXCLUDED.reconstruction_version,processed_at=now()""",
             (user_id,identity_session_id,generation,max(int(r["event_order"]) for r in rows),RECONSTRUCTION_VERSION))
+        # Phase 4 is notified transactionally only after the new timeline
+        # projection and checkpoint have been materialized.
+        conn.execute(
+            """INSERT INTO analytics_loop_detection_jobs
+               (analytics_session_id,source_generation,status,available_at)
+               VALUES (%s,%s,'pending',now())
+               ON CONFLICT(analytics_session_id) DO UPDATE SET
+                 source_generation=GREATEST(analytics_loop_detection_jobs.source_generation,
+                                            EXCLUDED.source_generation),
+                 status='pending',available_at=now(),lease_owner=NULL,lease_expires_at=NULL,
+                 last_error_code=NULL,updated_at=now()""",
+            (sid,generation))
         return {"session_id":str(sid),"event_count":len(rows),"status":overall}
 
 
