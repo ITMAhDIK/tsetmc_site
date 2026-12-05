@@ -99,7 +99,9 @@ if (previewGroup != null) {
     }
     offlinePreview = true;
     await page.goto("http://127.0.0.1:8000/?offline-preview=1", {waitUntil:"domcontentloaded"});
-    await page.getByRole("button", {name:"شاخص‌ها"}).click();
+    const previewNav = page.getByRole("button", {name:"شاخص‌ها"});
+    await previewNav.waitFor({state:"visible", timeout:45000});
+    await previewNav.click();
     await page.locator(".si-alert[role=note]").waitFor({state:"visible", timeout:20000});
     if (apiFixture.list.total > 0) {
       await page.locator(".si-kpis").waitFor({state:"visible", timeout:20000});
