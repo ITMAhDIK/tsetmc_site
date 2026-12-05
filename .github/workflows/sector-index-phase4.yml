@@ -39,3 +39,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_sector_index_phase3_checkpoint.py' -v
       - name: Phase 4 behavioral and official benchmark validation
         run: python -m unittest discover -s tests -p 'test_sector_index_phase4_validation.py' -v
+
+# Re-run trigger after the Phase 4 entrant-weight fixture correction.
