@@ -171,11 +171,17 @@ jobs:
         run: python -m py_compile analytics_service/feature_store/*.py
       - name: Validate Prometheus scrape and alert configuration
         run: |
+          mkdir -p "$RUNNER_TEMP/prometheus-secrets"
+          printf 'ci-only-saas-metrics-token' > "$RUNNER_TEMP/prometheus-secrets/saas_metrics_token"
+          printf 'ci-only-analytics-metrics-token' > "$RUNNER_TEMP/prometheus-secrets/analytics_metrics_token"
+          chmod 600 "$RUNNER_TEMP/prometheus-secrets/saas_metrics_token" "$RUNNER_TEMP/prometheus-secrets/analytics_metrics_token"
           docker run --rm \
             --entrypoint=/bin/promtool \
             -v "$PWD/deploy/monitoring/prometheus.saas.yml:/etc/prometheus/prometheus.yml:ro" \
             -v "$PWD/deploy/monitoring/alerts.saas.yml:/etc/prometheus/alerts.yml:ro" \
             -v "$PWD/deploy/prometheus/analytics-feature-store-alerts.yml:/etc/prometheus/analytics-feature-store-alerts.yml:ro" \
+            -v "$RUNNER_TEMP/prometheus-secrets/saas_metrics_token:/run/secrets/saas_metrics_token:ro" \
+            -v "$RUNNER_TEMP/prometheus-secrets/analytics_metrics_token:/run/secrets/analytics_metrics_token:ro" \
             prom/prometheus:v3.2.1 \
             check config /etc/prometheus/prometheus.yml
       - name: Benchmark Phase 6 user rollups on disposable PostgreSQL
