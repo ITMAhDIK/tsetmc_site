@@ -6,6 +6,11 @@ on:
       - preview/investor-network-47-ui
     paths:
       - "docs/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
