@@ -8,6 +8,8 @@
 
 ## A. Execution summary
 
+- Audit evidence commit SHA: `56f8d16f46ddea5f96214a1b0b1f847d67441db9` (eight reports plus status register; branch head was re-verified after this commit).
+
 - Target repository verified: `ITMAhDIK/tsetmc_site`.
 - Target branch verified: `Data_Pipeline`.
 - Starting HEAD recorded: `f50753476c89591b9aeb0dddd8a396fdb242a47c`.

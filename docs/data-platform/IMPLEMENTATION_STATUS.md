@@ -32,7 +32,7 @@ This file is the operational status register. A phase may be marked ACCEPTED onl
 - Live database inventory and quality profiling are blocked by lack of read-only/staging DB access.
 - No test suites were executed. GitHub Actions has no run for the starting commit and the current push filter omits `Data_Pipeline`.
 - No production writes, migrations, data backfills, deployment, merge or branch switch performed.
-- Verification commit SHA: to be added after the audit artifacts are committed and verified.
+- Audit evidence commit SHA: `56f8d16f46ddea5f96214a1b0b1f847d67441db9` (contains the eight Phase 0 reports and this status register update).
 - Acceptance owner review: pending.
 
 ## Update protocol
