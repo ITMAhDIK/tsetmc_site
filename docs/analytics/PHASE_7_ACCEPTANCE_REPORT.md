@@ -3,13 +3,16 @@
 ## Status
 **IN_PROGRESS — not accepted.**
 
-The initial Phase 7 backend/API and admin-console integration has been committed to `database-optimizer`. Current unit, API, PostgreSQL integration and repository regression tests pass.
+The initial admin analytics dashboard has been implemented on `database-optimizer`. Unit, API, PostgreSQL integration, browser-contract and bounded query benchmark coverage now exists. This does not constitute production sign-off.
 
-## Current evidence
-- Latest verified CI: [47653238121](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47653238121)
-- Commit: `db5055869ea20937c653b8d3fe0260abdede0cb4`
-- Analytics unit + PostgreSQL integration + architecture: **207 passed**.
-- Full repository suite: **755 passed, 5 skipped**.
+## Latest implementation and verification
+- Branch: `database-optimizer`
+- Latest test commit: `21c1620e3079f3bf0977da63424388bb69aa4de4`
+- Backend and database optimization commit: `b6d2bca97302e7b8c4c4f526ea6a175bdd367278`
+- Latest CI: [47656069654](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47656069654) — **success**.
+- Analytics unit + PostgreSQL integration + architecture: **208 passed**.
+- Full repository suite: **756 passed, 5 skipped**.
+- Phase 7 Playwright browser-contract test: **passed**.
 
 ## Implemented
 - Read-only dashboard API sections for overview, engagement, registered surface views, navigation, candidate-only friction, data quality and metadata.
@@ -18,15 +21,26 @@ The initial Phase 7 backend/API and admin-console integration has been committed
 - Server-side k=5 distinct-user suppression, complementary suppression and overlapping-window query guard.
 - Append-only access, authorization-denial and suppression audit records.
 - Initial responsive admin-console integration with shared UTC reporting periods.
-- Unit, API security, PostgreSQL aggregation and repository regression coverage.
+- Migration 015 current-materialization uniqueness and bounded-window indexes.
+- Transaction-local query memory limits and no per-query parallel workers.
+- Unit, API security, PostgreSQL aggregation, browser-contract and repository regression coverage.
+- Dashboard-specific 1k/10k/100k PostgreSQL benchmark using the production aggregate SQL builder.
+
+## Performance evidence
+Dashboard benchmark: [47655575655](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47655575655):
+- 1k sessions: aggregate 2.880 ms; population 1.322 ms.
+- 10k sessions: aggregate 23.900 ms; population 9.210 ms.
+- 100k sessions: aggregate 308.225 ms; population 102.438 ms.
+- No temporary blocks were read or written in the measured aggregate query.
+- These are individual query timings on a disposable CI PostgreSQL instance, not concurrent-load or production guarantees.
 
 ## Mandatory acceptance work still open
-1. Run and record the Phase 7 PostgreSQL performance matrix at 1k/10k/100k sessions, including EXPLAIN/BUFFERS plans.
-2. Add and pass full Phase 0–7 browser end-to-end coverage using synthetic users and events.
-3. Validate all dashboard response states, including incomplete observation, stale projection, processing failure and suppression behavior.
-4. Complete privacy/query-composition review, including complementary suppression across all panels and repeated queries.
-5. Complete frontend responsive/browser tests and API integration checks against the actual deployed Identity/MFA contract.
+1. Complete full Phase 0–7 browser end-to-end coverage against real local Identity and Analytics services, from synthetic consent/event ingestion to the rendered dashboard.
+2. Run concurrent dashboard-section load and connection-pool contention tests.
+3. Complete cross-panel/repeated-query privacy and differencing review across all dashboard dimensions.
+4. Validate API p50/p95/p99 latency under concurrent admin requests.
+5. Verify the deployed Identity/MFA contract in a production-like environment.
 6. Resolve any critical/high security or performance findings.
-7. Update final test, performance and operational evidence after all gates execute.
+7. Refresh this report with final CI evidence and explicit approval after all mandatory gates pass.
 
-No production sign-off is implied. Phase 7 must not be marked PASS until every mandatory criterion has actual evidence.
+Phase 6 limitations remain authoritative and are not Phase 7 bugs. Phase 7 must not be marked PASS until every mandatory criterion has actual evidence.
