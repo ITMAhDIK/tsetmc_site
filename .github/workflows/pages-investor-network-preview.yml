@@ -43,7 +43,7 @@ jobs:
           for token in required:
               if token not in page and token not in js:
                   raise SystemExit(f"Missing investor-network integration: {token}")
-          names = re.findall(r'"([^"]+\\.xlsx)"', js.split("const SELECTED_47 = [", 1)[1].split("];", 1)[0])
+          names = re.findall(r'"([^"]+\.xlsx)"', js.split("const SELECTED_47 = [", 1)[1].split("];", 1)[0])
           if len(names) != 47 or len(set(names)) != 47:
               raise SystemExit(f"Expected exactly 47 unique selected workbooks, got {len(names)}")
           if "label: \"\", title: \"\"" not in js:
