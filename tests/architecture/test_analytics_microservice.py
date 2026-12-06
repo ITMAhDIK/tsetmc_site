@@ -125,6 +125,7 @@ def test_phase6_metrics_are_scraped_and_alert_rules_are_loaded():
     assert "analytics-api:8000" in prometheus
     assert "credentials_file: /run/secrets/analytics_metrics_token" in prometheus
     for alert in (
+        "AnalyticsFeatureStoreTargetDown",
         "AnalyticsFeatureJobBacklog",
         "AnalyticsUserFeatureJobBacklog",
         "AnalyticsFeatureJobsFailed",

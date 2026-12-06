@@ -2071,6 +2071,8 @@ def test_phase6_user_rollup_publication_rolls_back_and_recovers_after_worker_cra
             "UPDATE analytics_user_feature_jobs SET lease_expires_at=now()-interval '1 second' WHERE user_id=%s",
             (user_id,),
         )
+        with pytest.raises(RuntimeError,match="user_feature_job_lease_lost"):
+            process_user_job(conn,job,owner)
         recovered=claim_user_job(conn,"user-rollup-recovery-worker")
         assert recovered is not None
         assert recovered["attempts"] == 2

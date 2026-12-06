@@ -1,6 +1,13 @@
 groups:
   - name: tloomberg-analytics-feature-store
     rules:
+      - alert: AnalyticsFeatureStoreTargetDown
+        expr: up{job="tloomberg-analytics-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Analytics Feature Store metrics target is unavailable
+          description: Prometheus has not scraped the private Analytics API metrics endpoint for two minutes.
       - alert: AnalyticsFeatureJobBacklog
         expr: analytics_feature_worker_pending_jobs > 100
         for: 10m
