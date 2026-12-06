@@ -1,3 +1,4 @@
+/* Investor Network · selected 47-workbook interactive preview */
 .investor-network-page{max-width:1600px;margin:0 auto;padding:18px 20px 44px;display:grid;gap:14px;color:var(--text-primary)}
 .inw-panel,.inw-hero{background:var(--bg-panel);border:1px solid var(--border-subtle);border-radius:14px;padding:18px;min-width:0}
 .inw-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;background:linear-gradient(135deg,var(--bg-panel),var(--bg-elevated))}
