@@ -23,63 +23,131 @@ def definitions():
 
 
 @router.get("/me")
-def my_user_features(user=Depends(current_user), conn=Depends(get_conn)):
-    user_id=user["id"]
-    consent=conn.execute(
-        "SELECT product_analytics FROM analytics_consents WHERE user_id=%s",(user_id,)
+def my_user_features(
+    as_of: datetime | None = None,
+    known_at: datetime | None = None,
+    user=Depends(current_user),
+    conn=Depends(get_conn),
+):
+    """Read the latest user rollup or a bitemporal completed-session snapshot.
+
+    User-level PIT is intentionally conservative: as_of must not cut through an
+    observed session. known_at refers to when the Feature Store published/invalidated
+    a materialization, not the raw event's received_at timestamp.
+    """
+    if (as_of is None) != (known_at is None):
+        raise HTTPException(status_code=422, detail="as_of_and_known_at_must_be_supplied_together")
+    for value in (as_of, known_at):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise HTTPException(status_code=422, detail="timezone_aware_timestamps_required")
+    if as_of is not None and known_at < as_of:
+        raise HTTPException(status_code=422, detail="known_at_must_not_precede_as_of")
+
+    user_id = user["id"]
+    consent = conn.execute(
+        "SELECT product_analytics FROM analytics_consents WHERE user_id=%s", (user_id,)
     ).fetchone()
     if not consent or not consent["product_analytics"]:
-        raise HTTPException(status_code=404,detail="user_feature_materialization_unavailable")
-    materialization=conn.execute(
-        """SELECT id,computation_version,materialization_version,observation_window_start,
-                  observation_window_end,knowledge_cutoff,source_generations,source_schema_versions,
-                  data_quality,freshness_status,computed_at,published_at
-           FROM analytics_feature_materializations
-           WHERE owner_user_id=%s AND entity_scope='user' AND entity_id=%s
-             AND publication_status='published'
-           ORDER BY materialization_version DESC LIMIT 1""",(user_id,str(user_id)),
-    ).fetchone()
-    if not materialization:
-        raise HTTPException(status_code=404,detail="user_feature_materialization_unavailable")
-    job=conn.execute(
-        "SELECT requested_generation,completed_generation FROM analytics_user_feature_jobs WHERE user_id=%s",
-        (user_id,),
-    ).fetchone()
-    stale=materialization["freshness_status"]!="fresh" or (
-        job is not None and int(job["requested_generation"])>int(job["completed_generation"])
-    )
-    rows=conn.execute(
+        raise HTTPException(status_code=404, detail="user_feature_materialization_unavailable")
+
+    historical = as_of is not None
+    if historical:
+        materialization = conn.execute(
+            """SELECT id,computation_version,materialization_version,observation_window_start,
+                      observation_window_end,knowledge_cutoff,source_generations,source_schema_versions,
+                      data_quality,freshness_status,computed_at,published_at,valid_from,valid_to,
+                      publication_status
+               FROM analytics_feature_materializations
+               WHERE owner_user_id=%s AND entity_scope='user' AND entity_id=%s
+                 AND publication_status IN ('published','superseded')
+                 AND observation_window_end IS NOT NULL
+                 AND observation_window_end<=%s
+                 AND knowledge_cutoff<=%s AND published_at<=%s AND valid_from<=%s
+                 AND (valid_to IS NULL OR valid_to>%s)
+               ORDER BY valid_from DESC,materialization_version DESC LIMIT 1""",
+            (user_id, str(user_id), as_of, known_at, known_at, known_at, known_at),
+        ).fetchone()
+        if not materialization:
+            raise HTTPException(
+                status_code=404, detail="point_in_time_user_materialization_unavailable"
+            )
+        # Historical validity is determined by the bitemporal interval above. A
+        # materialization becoming stale today does not invalidate its past value.
+        stale = False
+    else:
+        materialization = conn.execute(
+            """SELECT id,computation_version,materialization_version,observation_window_start,
+                      observation_window_end,knowledge_cutoff,source_generations,source_schema_versions,
+                      data_quality,freshness_status,computed_at,published_at,valid_from,valid_to,
+                      publication_status
+               FROM analytics_feature_materializations
+               WHERE owner_user_id=%s AND entity_scope='user' AND entity_id=%s
+                 AND publication_status='published'
+               ORDER BY materialization_version DESC LIMIT 1""",
+            (user_id, str(user_id)),
+        ).fetchone()
+        if not materialization:
+            raise HTTPException(status_code=404, detail="user_feature_materialization_unavailable")
+        job = conn.execute(
+            "SELECT requested_generation,completed_generation FROM analytics_user_feature_jobs WHERE user_id=%s",
+            (user_id,),
+        ).fetchone()
+        stale = materialization["freshness_status"] != "fresh" or (
+            job is not None and int(job["requested_generation"]) > int(job["completed_generation"])
+        )
+
+    rows = conn.execute(
         """SELECT v.feature_key,v.definition_version,v.value,v.value_type,v.availability_status,
                   v.reason_code,v.quality,v.source_generation_refs,d.algorithm_version,d.definition
            FROM analytics_feature_values v JOIN analytics_feature_definitions d
              ON d.feature_key=v.feature_key AND d.definition_version=v.definition_version
-           WHERE v.materialization_id=%s ORDER BY v.feature_key""",(materialization["id"],),
+           WHERE v.materialization_id=%s ORDER BY v.feature_key""",
+        (materialization["id"],),
     ).fetchall()
     return {
-        "entity_scope":"user","entity_id":str(user_id),
-        "observation_window":{
-            "start":materialization["observation_window_start"].isoformat() if materialization["observation_window_start"] else None,
-            "end":materialization["observation_window_end"].isoformat() if materialization["observation_window_end"] else None,
+        "entity_scope": "user",
+        "entity_id": str(user_id),
+        "observation_window": {
+            "start": materialization["observation_window_start"].isoformat()
+                    if materialization["observation_window_start"] else None,
+            "end": materialization["observation_window_end"].isoformat()
+                  if materialization["observation_window_end"] else None,
         },
-        "point_in_time":{"knowledge_cutoff":materialization["knowledge_cutoff"].isoformat()},
-        "materialization":{
-            "computation_version":materialization["computation_version"],
-            "materialization_version":materialization["materialization_version"],
-            "source_generations":materialization["source_generations"],
-            "source_schema_versions":materialization["source_schema_versions"],
-            "data_quality":materialization["data_quality"],
-            "computed_at":materialization["computed_at"].isoformat(),
-            "published_at":materialization["published_at"].isoformat(),
-            "freshness_status":"stale" if stale else materialization["freshness_status"],
+        "point_in_time": {
+            "as_of": as_of.isoformat() if as_of else None,
+            "known_at": known_at.isoformat() if known_at else None,
+            "knowledge_cutoff": materialization["knowledge_cutoff"].isoformat(),
+            "semantics": "completed_session_rollup" if historical else "latest_published",
         },
-        "features":[{
-            "feature_key":row["feature_key"],"definition_version":row["definition_version"],
-            "algorithm_version":row["algorithm_version"],
-            "value":None if stale else row["value"],"value_type":"null" if stale else row["value_type"],
-            "availability_status":"stale" if stale else row["availability_status"],
-            "reason_code":"source_generation_changed" if stale else row["reason_code"],
-            "quality":row["quality"],"source_generations":row["source_generation_refs"],
-            "definition":row["definition"],
+        "materialization": {
+            "computation_version": materialization["computation_version"],
+            "materialization_version": materialization["materialization_version"],
+            "source_generations": materialization["source_generations"],
+            "source_schema_versions": materialization["source_schema_versions"],
+            "data_quality": materialization["data_quality"],
+            "computed_at": materialization["computed_at"].isoformat(),
+            "published_at": materialization["published_at"].isoformat(),
+            "valid_from": materialization["valid_from"].isoformat()
+                         if materialization["valid_from"] else None,
+            "valid_to": materialization["valid_to"].isoformat()
+                       if materialization["valid_to"] else None,
+            "publication_status": materialization["publication_status"],
+            "freshness_status": (
+                "historical_snapshot" if historical
+                else ("stale" if stale else materialization["freshness_status"])
+            ),
+        },
+        "features": [{
+            "feature_key": row["feature_key"],
+            "definition_version": row["definition_version"],
+            "algorithm_version": row["algorithm_version"],
+            "value": None if stale else row["value"],
+            "value_type": "null" if stale else row["value_type"],
+            "availability_status": "stale" if stale else row["availability_status"],
+            "reason_code": "source_generation_changed" if stale else row["reason_code"],
+            "quality": row["quality"],
+            "source_generations": row["source_generation_refs"],
+            "definition": row["definition"],
         } for row in rows],
     }
 
