@@ -2652,3 +2652,134 @@ def test_phase4_worker_claims_distinct_jobs_and_rejects_expired_owner(client, db
             (expired_job["id"],),
         ).fetchone()
         assert recovered == {"status": "completed", "attempts": 2}
+
+
+def test_phase6_user_features_support_bitemporal_as_of_and_known_at(client, db):
+    from datetime import datetime, timedelta, timezone
+    from psycopg.types.json import Jsonb
+    from analytics_service.feature_store.registry import FEATURE_DEFINITIONS
+    from analytics_service.feature_store.user_rollups import (
+        USER_ROLLUP_VERSION, _ensure_user_definitions, enqueue_user_rollup,
+    )
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+    user_id = principal["id"]
+    now = datetime.now(timezone.utc)
+    window_end = now - timedelta(days=2)
+    window_start = window_end - timedelta(hours=2)
+    first_valid_from = now - timedelta(days=1)
+    definition = FEATURE_DEFINITIONS["user_observed_session_count"]
+
+    def insert_materialization(conn, version, valid_from, value):
+        materialization_id = conn.execute(
+            """INSERT INTO analytics_feature_materializations
+               (owner_user_id,analytics_session_id,entity_scope,entity_id,
+                observation_window_start,observation_window_end,knowledge_cutoff,
+                source_generations,source_schema_versions,computation_version,
+                materialization_version,data_quality,publication_status,
+                computed_at,published_at,valid_from)
+               VALUES (%s,NULL,'user',%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                       'published',%s,%s,%s)
+               RETURNING id""",
+            (
+                user_id, str(user_id), window_start, window_end, valid_from,
+                Jsonb({"user_rollup_generation": version}),
+                Jsonb({"phase3_timeline": "journey-v1", "phase5_friction": "ux-friction-v1"}),
+                USER_ROLLUP_VERSION, version,
+                Jsonb({"status": "valid", "contributed_sessions": 1,
+                       "friction_covered_sessions": 0}),
+                valid_from, valid_from, valid_from,
+            ),
+        ).fetchone()["id"]
+        conn.execute(
+            """INSERT INTO analytics_feature_values
+               (materialization_id,feature_key,definition_version,value,value_type,
+                availability_status,reason_code,quality,source_generation_refs)
+               VALUES (%s,%s,%s,%s,%s,'available',NULL,%s,%s)""",
+            (
+                materialization_id, "user_observed_session_count",
+                definition.definition_version, Jsonb(value), definition.data_type,
+                Jsonb({"status": "valid", "eligible_observation_count": 1,
+                       "excluded_observation_count": 0, "missing_source_count": 0,
+                       "coverage_ratio": 1.0, "coverage_denominator": 1, "notes": []}),
+                Jsonb({"user_rollup_generation": version}),
+            ),
+        )
+        return materialization_id
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        _ensure_user_definitions(conn)
+        first_id = insert_materialization(conn, 1, first_valid_from, 1)
+        enqueue_user_rollup(conn, user_id)
+        invalidated_at = conn.execute(
+            "SELECT valid_to FROM analytics_feature_materializations WHERE id=%s",
+            (first_id,),
+        ).fetchone()["valid_to"]
+        assert invalidated_at is not None
+        conn.execute(
+            "UPDATE analytics_feature_materializations SET publication_status='superseded' WHERE id=%s",
+            (first_id,),
+        )
+        second_valid_from = invalidated_at + timedelta(seconds=1)
+        insert_materialization(conn, 2, second_valid_from, 2)
+        conn.execute(
+            """UPDATE analytics_user_feature_jobs
+               SET status='completed',completed_generation=requested_generation,
+                   lease_owner=NULL,lease_expires_at=NULL
+               WHERE user_id=%s""",
+            (user_id,),
+        )
+        conn.commit()
+
+    as_of = window_end + timedelta(seconds=1)
+    before_invalidation = invalidated_at - timedelta(seconds=1)
+    during_rebuild_gap = invalidated_at + timedelta(milliseconds=500)
+    after_republication = second_valid_from + timedelta(seconds=1)
+
+    historical_before = client.get(
+        "/analytics/features/me",
+        params={"as_of": as_of.isoformat(), "known_at": before_invalidation.isoformat()},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert historical_before.status_code == 200
+    payload = historical_before.json()
+    assert payload["point_in_time"]["semantics"] == "completed_session_rollup"
+    assert payload["materialization"]["freshness_status"] == "historical_snapshot"
+    assert payload["materialization"]["publication_status"] == "superseded"
+    assert payload["features"][0]["value"] == 1
+
+    gap = client.get(
+        "/analytics/features/me",
+        params={"as_of": as_of.isoformat(), "known_at": during_rebuild_gap.isoformat()},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert gap.status_code == 404
+    assert gap.json()["detail"] == "point_in_time_user_materialization_unavailable"
+
+    historical_after = client.get(
+        "/analytics/features/me",
+        params={"as_of": as_of.isoformat(), "known_at": after_republication.isoformat()},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert historical_after.status_code == 200
+    assert historical_after.json()["features"][0]["value"] == 2
+
+    current = client.get("/analytics/features/me", headers={"Authorization": f"Bearer {token}"})
+    assert current.status_code == 200
+    assert current.json()["features"][0]["value"] == 2
+
+    missing_pair = client.get(
+        "/analytics/features/me", params={"as_of": as_of.isoformat()},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert missing_pair.status_code == 422
+
+    inverted_pair = client.get(
+        "/analytics/features/me",
+        params={"as_of": after_republication.isoformat(),
+                "known_at": as_of.isoformat()},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert inverted_pair.status_code == 422
