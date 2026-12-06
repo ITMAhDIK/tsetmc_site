@@ -105,6 +105,7 @@ def _insert_session_materialization(conn, *, user_id, now, value):
         (page_materialization_id, Jsonb(2), Jsonb({"status": "partial"}),
          Jsonb({"phase3_timeline": 1})),
     )
+    return session_id
 
 
 def test_feature_store_aggregates_enforce_k5_and_do_not_return_identifiers(verify_analytics_database):
