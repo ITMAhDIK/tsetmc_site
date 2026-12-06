@@ -58,10 +58,10 @@ def run():
                         "DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",
                         (user_id,),
                     )
-                    conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
-                    conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
                     conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
+                    conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
+                    conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
                     conn.execute(
                         """INSERT INTO analytics_sessions
                            (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
@@ -112,9 +112,9 @@ def run():
             with conn.transaction():
                 conn.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
+                conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
-                conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_consents WHERE user_id=%s", (user_id,))
     print(json.dumps({
         "database": expected,

@@ -600,6 +600,7 @@ def ready(conn=Depends(get_conn)):
         for migration_version in (
             "007_behavioral_feature_store","008_user_feature_rollups",
             "009_user_feature_job_completion","010_feature_store_metrics_indexes","011_incremental_user_feature_rollups",
+            "012_user_feature_rollup_trigger_safety",
         ):
             applied=conn.execute(
                 "SELECT 1 FROM analytics_schema_migrations WHERE version=%s",(migration_version,)
