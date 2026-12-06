@@ -25,6 +25,37 @@ class ReconstructionLimitExceeded(RuntimeError):
     pass
 
 
+class ReconstructionLeaseLost(RuntimeError):
+    """Raised when a reconstruction worker no longer owns its generation lease."""
+
+
+def _assert_reconstruction_lease(conn, job_id, lease_owner, expected_generation):
+    job = conn.execute(
+        """SELECT generation,status,lease_owner,
+                  lease_expires_at > clock_timestamp() AS lease_valid
+           FROM analytics_reconstruction_jobs WHERE id=%s FOR UPDATE""",
+        (job_id,),
+    ).fetchone()
+    if (not job or job["status"] != "running" or job["lease_owner"] != lease_owner
+            or not job["lease_valid"] or int(job["generation"]) != int(expected_generation)):
+        raise ReconstructionLeaseLost("reconstruction_job_lease_or_generation_lost")
+
+
+def _complete_reconstruction_job(conn, job_id, lease_owner, expected_generation):
+    if job_id is None:
+        return
+    changed = conn.execute(
+        """UPDATE analytics_reconstruction_jobs
+           SET status='completed',lease_owner=NULL,lease_expires_at=NULL,
+               last_error_code=NULL,updated_at=now()
+           WHERE id=%s AND generation=%s AND status='running' AND lease_owner=%s
+             AND lease_expires_at > clock_timestamp()""",
+        (job_id, expected_generation, lease_owner),
+    ).rowcount
+    if changed != 1:
+        raise ReconstructionLeaseLost("reconstruction_job_lease_lost_before_commit")
+
+
 def analytics_session_id(user_id, identity_session_id):
     return uuid5(NAMESPACE_URL,f"tloomberg-analytics-session:{user_id}:{identity_session_id}")
 
@@ -56,12 +87,17 @@ def _sequence_gaps(rows):
     return gaps
 
 
-def reconstruct_identity_session(conn, *, user_id, identity_session_id, generation, max_events=None):
-    """Replace exactly one bounded Identity-session projection in one transaction."""
+def reconstruct_identity_session(conn, *, user_id, identity_session_id, generation, max_events=None,
+                                 job_id=None, lease_owner=None, expected_generation=None):
+    """Replace one bounded projection; optionally fence it to a claimed durable job."""
     limit=max_events or int(os.getenv("ANALYTICS_RECONSTRUCTION_MAX_SESSION_EVENTS","10000"))
     if not 1<=limit<=100000:
         raise ValueError("invalid reconstruction event limit")
     with conn.transaction():
+        if job_id is not None:
+            if lease_owner is None or expected_generation is None:
+                raise ValueError("job_id requires lease_owner and expected_generation")
+            _assert_reconstruction_lease(conn, job_id, lease_owner, expected_generation)
         rows=conn.execute(
             """SELECT id,user_id,session_id,event_name,occurred_at,received_at,event_order,
                       client_instance_id,client_sequence,timestamp_validation_status,event_schema_version,
@@ -80,6 +116,7 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
             conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(sid,))
             conn.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s AND identity_session_id=%s",
                          (user_id,identity_session_id))
+            _complete_reconstruction_job(conn, job_id, lease_owner, expected_generation)
             return {"session_id":str(sid),"event_count":0,"status":"empty"}
         consent=conn.execute("SELECT product_analytics FROM analytics_consents WHERE user_id=%s FOR SHARE",
                              (user_id,)).fetchone()
@@ -87,6 +124,7 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
             conn.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",(user_id,))
             conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s",(user_id,))
             conn.execute("DELETE FROM analytics_sessions WHERE id=%s",(sid,))
+            _complete_reconstruction_job(conn, job_id, lease_owner, expected_generation)
             return {"session_id":str(sid),"event_count":0,"status":"consent_inactive"}
 
         # The previous session contribution cascades with the old session row.
@@ -209,6 +247,7 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
                  source_loop_generation=NULL,status='pending',available_at=now(),
                  attempts=0,lease_owner=NULL,lease_expires_at=NULL,last_error_code=NULL,updated_at=now()""",
             (sid,generation))
+        _complete_reconstruction_job(conn, job_id, lease_owner, expected_generation)
         return {"session_id":str(sid),"event_count":len(rows),"status":overall}
 
 
@@ -233,14 +272,11 @@ def run_once(conn,worker_id="analytics-timeline-worker"):
     job=claim_job(conn,worker_id)
     if not job: return False
     try:
-        reconstruct_identity_session(conn,user_id=job["user_id"],identity_session_id=job["identity_session_id"],
-                                     generation=int(job["generation"]))
-        with conn.transaction():
-            conn.execute(
-                """UPDATE analytics_reconstruction_jobs SET status='completed',lease_owner=NULL,
-                   lease_expires_at=NULL,last_error_code=NULL,updated_at=now()
-                   WHERE id=%s AND generation=%s AND status='running' AND lease_owner=%s""",
-                (job["id"],job["generation"],worker_id))
+        reconstruct_identity_session(
+            conn, user_id=job["user_id"], identity_session_id=job["identity_session_id"],
+            generation=int(job["generation"]), job_id=job["id"], lease_owner=worker_id,
+            expected_generation=int(job["generation"]),
+        )
         return True
     except ReconstructionLimitExceeded:
         with conn.transaction():
