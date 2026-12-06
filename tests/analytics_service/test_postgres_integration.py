@@ -2214,3 +2214,172 @@ def test_phase6_incremental_user_rollup_state_tracks_replacements_and_deletes(db
         ).fetchall()
         counts={row["dimension"]:row["n"] for row in rows}
         assert counts=={"page":2,"tab":2,"panel":2,"session_start_day":1}
+
+
+def test_phase4_process_crash_during_materialization_rolls_back_and_recovers(client, db):
+    """Terminate PostgreSQL during loop occurrence persistence and recover by lease."""
+    import os
+    import subprocess
+    import sys
+    import time
+    from datetime import datetime, timedelta, timezone
+    from analytics_service.loop_worker import run_once
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+    user_id = principal["id"]
+    identity_session_id = uuid4()
+    analytics_session_id = uuid4()
+    instance_id = uuid4()
+    base = datetime.now(timezone.utc) - timedelta(minutes=5)
+    tabs = ["overview", "holders", "overview", "holders", "overview", "holders"]
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """INSERT INTO analytics_sessions
+               (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                session_policy_version,reconstruction_status,reconstruction_version,event_count)
+               VALUES (%s,%s,%s,%s,%s,'open_unknown',
+                       'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',6)""",
+            (analytics_session_id,user_id,identity_session_id,base,base+timedelta(seconds=60)),
+        )
+        for index, tab in enumerate(tabs, 1):
+            occurred = base + timedelta(seconds=index * 10)
+            source_id = uuid4()
+            event = conn.execute(
+                """INSERT INTO analytics_events
+                   (id,user_id,session_id,event_name,page_path,occurred_at,received_at,
+                    client_event_id,client_instance_id,client_sequence,client_occurred_at,
+                    event_schema_version,timestamp_validation_status,page_key,tab_key)
+                   VALUES (%s,%s,%s,'tab_change','/stock',%s,%s,%s,%s,%s,%s,1,'trusted',
+                           'stock_detail',%s)
+                   RETURNING event_order""",
+                (source_id,user_id,identity_session_id,occurred,occurred,uuid4(),
+                 instance_id,index,occurred,tab),
+            ).fetchone()
+            conn.execute(
+                """INSERT INTO analytics_timeline_entries
+                   (analytics_session_id,source_event_id,user_id,identity_session_id,
+                    client_instance_id,event_name,page_key,tab_key,effective_event_time,
+                    received_at,event_order,client_sequence,timeline_position,chronology_status,
+                    sequence_gap_before,description_code,reconstruction_version,entry_status)
+                   VALUES (%s,%s,%s,%s,%s,'tab_change','stock_detail',%s,%s,%s,%s,%s,%s,
+                           'trusted',FALSE,'tab_change','journey-v1','observed')""",
+                (analytics_session_id,source_id,user_id,identity_session_id,instance_id,
+                 tab,occurred,occurred,event["event_order"],index,index),
+            )
+        conn.execute(
+            """INSERT INTO analytics_reconstruction_checkpoints
+               (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
+               VALUES (%s,%s,1,6,'journey-v1')""",
+            (user_id,identity_session_id),
+        )
+        conn.execute(
+            """INSERT INTO analytics_loop_detection_jobs
+               (analytics_session_id,source_generation,status)
+               VALUES (%s,1,'pending')""",
+            (analytics_session_id,),
+        )
+        conn.execute("""
+            CREATE OR REPLACE FUNCTION phase4_test_pause_occurrence_insert()
+            RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_sleep(30); RETURN NEW; END $$;
+        """)
+        conn.execute("""
+            CREATE TRIGGER phase4_test_pause_occurrence
+            BEFORE INSERT ON analytics_loop_occurrence_entries
+            FOR EACH ROW EXECUTE FUNCTION phase4_test_pause_occurrence_insert()
+        """)
+        conn.commit()
+
+    dsn = _DSN + ("&" if "?" in _DSN else "?") + "application_name=phase4_crash_worker"
+    env = dict(os.environ, ANALYTICS_TEST_DATABASE_URL=dsn)
+    child_code = (
+        "import os, psycopg; from psycopg.rows import dict_row; "
+        "from analytics_service.loop_worker import run_once; "
+        "conn=psycopg.connect(os.environ['ANALYTICS_TEST_DATABASE_URL'], row_factory=dict_row); "
+        "run_once(conn, 'phase4-crash-worker'); conn.close()"
+    )
+    child = subprocess.Popen([sys.executable, "-c", child_code], env=env)
+    backend_pid = None
+    try:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+                backend = conn.execute(
+                    """SELECT pid FROM pg_stat_activity
+                       WHERE application_name='phase4_crash_worker'
+                         AND wait_event='PgSleep' AND state='active'
+                       LIMIT 1"""
+                ).fetchone()
+                if backend:
+                    backend_pid = backend["pid"]
+                    assert conn.execute(
+                        "SELECT pg_terminate_backend(%s) AS terminated", (backend_pid,)
+                    ).fetchone()["terminated"] is True
+                    break
+            if child.poll() is not None:
+                pytest.fail("loop worker exited before entering occurrence persistence")
+            time.sleep(0.1)
+        assert backend_pid is not None, "loop worker never reached the injected transaction pause"
+        child.wait(timeout=15)
+
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            assert conn.execute(
+                "SELECT count(*) AS n FROM analytics_loop_detections WHERE analytics_session_id=%s",
+                (analytics_session_id,),
+            ).fetchone()["n"] == 0
+            assert conn.execute(
+                """SELECT count(*) AS n FROM analytics_loop_occurrence_entries e
+                   JOIN analytics_loop_occurrences o USING (occurrence_id)
+                   JOIN analytics_loop_detections d USING (loop_id)
+                   WHERE d.analytics_session_id=%s""",
+                (analytics_session_id,),
+            ).fetchone()["n"] == 0
+            job = conn.execute(
+                "SELECT status,attempts FROM analytics_loop_detection_jobs WHERE analytics_session_id=%s",
+                (analytics_session_id,),
+            ).fetchone()
+            assert job == {"status":"running","attempts":1}
+
+            conn.execute("DROP TRIGGER phase4_test_pause_occurrence ON analytics_loop_occurrence_entries")
+            conn.execute("DROP FUNCTION phase4_test_pause_occurrence_insert()")
+            conn.execute(
+                """UPDATE analytics_loop_detection_jobs
+                   SET lease_expires_at=now()-interval '1 second',available_at=now()
+                   WHERE analytics_session_id=%s""",
+                (analytics_session_id,),
+            )
+            conn.commit()
+
+            assert run_once(conn, "phase4-replacement-worker", max_entries=100) is True
+            recovered = conn.execute(
+                "SELECT status,attempts FROM analytics_loop_detection_jobs WHERE analytics_session_id=%s",
+                (analytics_session_id,),
+            ).fetchone()
+            assert recovered == {"status":"completed","attempts":2}
+            detections = conn.execute(
+                """SELECT classification,occurrence_count FROM analytics_loop_detections
+                   WHERE analytics_session_id=%s""",
+                (analytics_session_id,),
+            ).fetchall()
+            assert any(row["classification"] == "confirmed" and row["occurrence_count"] == 3
+                       for row in detections)
+            assert conn.execute(
+                """SELECT count(*) AS n FROM analytics_loop_occurrence_entries e
+                   JOIN analytics_loop_occurrences o USING (occurrence_id)
+                   JOIN analytics_loop_detections d USING (loop_id)
+                   WHERE d.analytics_session_id=%s""",
+                (analytics_session_id,),
+            ).fetchone()["n"] > 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            conn.execute(
+                "DROP TRIGGER IF EXISTS phase4_test_pause_occurrence ON analytics_loop_occurrence_entries"
+            )
+            conn.execute("DROP FUNCTION IF EXISTS phase4_test_pause_occurrence_insert()")
+            conn.commit()
