@@ -2332,8 +2332,8 @@ def test_phase4_process_crash_during_materialization_rolls_back_and_recovers(cli
             ).fetchone()["n"] == 0
             assert conn.execute(
                 """SELECT count(*) AS n FROM analytics_loop_occurrence_entries e
-                   JOIN analytics_loop_occurrences o USING (occurrence_id)
-                   JOIN analytics_loop_detections d USING (loop_id)
+                   JOIN analytics_loop_occurrences o ON o.id=e.occurrence_id
+                   JOIN analytics_loop_detections d ON d.loop_id=o.loop_id
                    WHERE d.analytics_session_id=%s""",
                 (analytics_session_id,),
             ).fetchone()["n"] == 0
@@ -2368,8 +2368,8 @@ def test_phase4_process_crash_during_materialization_rolls_back_and_recovers(cli
                        for row in detections)
             assert conn.execute(
                 """SELECT count(*) AS n FROM analytics_loop_occurrence_entries e
-                   JOIN analytics_loop_occurrences o USING (occurrence_id)
-                   JOIN analytics_loop_detections d USING (loop_id)
+                   JOIN analytics_loop_occurrences o ON o.id=e.occurrence_id
+                   JOIN analytics_loop_detections d ON d.loop_id=o.loop_id
                    WHERE d.analytics_session_id=%s""",
                 (analytics_session_id,),
             ).fetchone()["n"] > 0
