@@ -219,6 +219,10 @@ jobs:
             tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
+      - name: Measure Phase 7 concurrent dashboard API latency and pool contention
+        env:
+          PHASE7_LIVE_LOAD_TEST: "1"
+        run: python -m pytest -q -s tests/analytics_service/test_admin_dashboard_postgres.py::test_dashboard_concurrency_pool_contention_and_api_latency
       - name: Exercise Phase 7 live Identity-to-dashboard end-to-end path
         env:
           PHASE7_LIVE_E2E: "1"
