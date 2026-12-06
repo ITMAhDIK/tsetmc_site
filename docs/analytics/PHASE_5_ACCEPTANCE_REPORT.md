@@ -64,3 +64,22 @@ Dead-click detection, validation-error repetition, failed-search repetition, fil
 5. Verify production deployment, alert delivery, secret management and operational monitoring.
 
 Do not report unconditional PASS. Phase 5 remains `PASS_WITH_LIMITATIONS` until the operational release gates above are completed.
+
+## Final verification update — 2026-12-06
+
+The latest full verification is green on the database-optimizer branch:
+
+- Implementation commit: 79575787e24ab4b2ec41816587a4eab38cc18c61
+- CI: [47679876794 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794)
+- Full repository regression: **772 passed, 7 skipped**.
+- test_phase5_worker_claims_distinct_jobs_and_reclaims_expired_lease passed.
+- test_phase5_process_crash_during_materialization_rolls_back_and_recovers passed.
+- test_phase5_postgres_worker_load_100k_events_four_concurrent_workers passed.
+
+The previous gap for process crash during live materialization now has a PostgreSQL-backed rollback/recovery test. The 100k worker-load matrix is also executed in CI with four concurrent workers.
+
+### Remaining limitations
+
+- Deferred signal families remain deferred where trusted producers/outcome contracts are absent.
+- Real-browser automation against the deployed application, production deployment, alert delivery, and production secrets remain outstanding.
+- The Phase 5 signal remains candidate evidence, not a confirmed failure metric.
