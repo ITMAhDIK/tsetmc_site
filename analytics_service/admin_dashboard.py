@@ -551,26 +551,3 @@ def build_metadata(conn, *, start, end, period):
         "features": items,
     }
 
-                    AND split_part(target_id,'|',1)::date < %s::date
-                    AND split_part(target_id,'|',2)::date > %s::date
-             ) AS blocked""",
-            (QUERY_WINDOW_TTL_HOURS, window_key, end.date(), start.date()),
-        ).fetchone()["blocked"]
-        if overlap:
-            conn.execute(
-                """INSERT INTO analytics_audit_logs
-                   (actor_user_id,action,target_type,target_id,request_id)
-                   VALUES (%s,'analytics.dashboard.suppressed','admin_analytics_suppression',
-                           'overlapping_reporting_window',%s)""",
-                (actor_id, safe_request_id),
-            )
-            return False
-        conn.execute(
-            """INSERT INTO analytics_audit_logs
-               (actor_user_id,action,target_type,target_id,request_id)
-               VALUES (%s,%s,'admin_analytics_window',%s,%s)""",
-            (actor_id, f"analytics.dashboard.{section}", window_key, safe_request_id),
-        )
-    return True
-
-
