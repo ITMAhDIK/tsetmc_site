@@ -87,3 +87,34 @@ At final implementation verification:
 4. Obtain an approved inactivity policy if inactivity-based session splitting is required.
 5. Add real-browser producer coverage and validate actual frontend event behavior.
 
+## Final verification update — 2026-12-06
+
+**Status remains PASS_WITH_LIMITATIONS; the previously missing scale and recovery evidence is now available.**
+
+- Verified implementation commit: 79575787e24ab4b2ec41816587a4eab38cc18c61
+- CI: [47679876794 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794)
+- Full repository regression: **772 passed, 7 skipped**.
+- Fresh and legacy PostgreSQL migration checks, Analytics/PostgreSQL integration, and the Phase 3 crash/recovery tests passed.
+- test_phase3_worker_fences_stale_generation_and_reclaims_expired_lease passed.
+- test_phase3_process_crash_during_timeline_rebuild_rolls_back_and_recovers passed.
+
+### PostgreSQL reconstruction matrix
+
+The new disposable-database benchmark covers 1k, 10k, and 100k raw events, late-arrival replay, SQL execute calls, Python peak memory, indexed retrieval latency, and EXPLAIN (ANALYZE, BUFFERS).
+
+| Target events | Initial rebuild | Late-arrival replay | SQL execute calls | Python peak |
+|---:|---:|---:|---:|---:|
+| 1,000 | 0.228 s | 0.272 s | 12 | 2.34 MiB |
+| 10,000 | 2.030 s | 2.627 s | 12 | 22.29 MiB |
+| 100,000 | 21.548 s | 27.087 s | 12 | 223.34 MiB |
+
+At 100k, indexed retrieval of 1,000 timeline entries measured p50 3.287 ms, p95 3.707 ms, p99 11.117 ms; EXPLAIN reported a Limit plan with 0 shared read blocks. These are synthetic CI measurements, not production capacity guarantees.
+
+Timeline persistence now uses typed PostgreSQL UNNEST arrays. The measured SQL execute count is 12 for each tested size, replacing the former per-event insert loop.
+
+### Remaining limitations
+
+- Worker deployment, production credentials, scrape/alert delivery, and production supervision still require a deployed environment.
+- Phase 0 inactivity, retention, privacy and SLO decisions still require owner approval.
+- Phase 2 producer coverage remains incomplete on some routes; real deployed-browser event coverage is not established.
+- The current producer stream still lacks an authoritative logout/session-end event. No historical session end is fabricated.
