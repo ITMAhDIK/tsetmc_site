@@ -1,128 +1,89 @@
-# User Journey Intelligence — Analytics Evolution Plan
+# User Journey Intelligence — Architecture and Implementation Status
 
-## Goal
+## Goal and system boundary
 
-Turn Product Analytics into a chronological, session-aware journey system that can explain what a user did, when they did it, what happened immediately before and after, and which repeated navigation loops indicate UX friction.
+Product Analytics reconstructs consented user journeys chronologically, derives session and user-level behavioral features, and preserves provenance, freshness and availability for downstream product analysis.
 
-This document is an implementation contract. It does not claim that production PostgreSQL is running. The existing Analytics and Identity databases remain separate.
+The Analytics service and its PostgreSQL database remain independent from Identity and the other product databases. Identity is consulted through the existing authentication/principal adapter; Analytics does not add cross-database joins or foreign keys.
 
-## Current implementation findings
+This document records the implemented Phases 0–6 and their accepted limitations. It is not a claim that all proposed analytics, personalization, or administrative dashboard capabilities are complete.
 
-The repository already has:
-- A dedicated `tloomberg_analytics` PostgreSQL database and Analytics service.
-- Consent state and append-only consent history.
-- An `analytics_events` event table with user/session IDs, event names, page paths, component IDs, viewport dimensions, scroll milestones, active-time events, click coordinates, client event IDs, and a database event-order sequence.
-- Idempotent event ingestion, rate limiting, retention cleanup, aggregate funnels, heatmaps, repeated page-path analysis, and admin audit logging.
-- A browser SDK in `docs/analytics.js` that currently records page views/navigation, click, scroll thresholds, active time and feature views.
+## Implemented pipeline
 
-Important gaps for the requested journey view:
-1. Event timestamps are assigned with PostgreSQL `now()` during ingestion. Events buffered in a batch therefore do not retain their actual browser occurrence times.
-2. The database event-order sequence is assigned at insertion time. It is useful for deterministic tie-breaking, but does not by itself prove the order in which delayed client events happened.
-3. The browser SDK only tracks coarse route paths and generic component identifiers. It does not yet expose a first-class tab/panel transition model or stable, explicit interaction IDs for every important UI control.
-4. Scroll is currently recorded at 25/50/75/100% milestones. This is compact, but cannot distinguish scrolling within a particular tab/panel or recover fine-grained scroll progression.
-5. The SDK and API are authenticated-user/explicit-consent oriented. Guest journeys are not currently captured; do not silently weaken that policy.
+The current architecture is an asynchronous, generation-aware pipeline:
 
-## Event contract for chronological journeys
+1. **Consent and event ingestion (Phases 0–2):** consented browser events enter the Analytics service through bounded ingestion contracts. Semantic identifiers and event-time metadata are used where supplied by the instrumentation contract. Server receive time and database ordering remain separate from client occurrence/sequence information.
+2. **Journey reconstruction (Phase 3):** events are projected into session timelines with chronology and reconstruction status. Reconstruction is asynchronous and generation-tracked; delayed/reordered arrivals can trigger a new projection generation.
+3. **Behavioral loop evidence (Phase 4):** a separate worker derives loop evidence from reconstructed timelines. The methodology/acceptance gate remains blocked; downstream consumers must preserve loop-derived features as unavailable until that gate is resolved.
+4. **UX friction evidence (Phase 5):** a separate worker records friction findings with classification and provenance. The currently accepted downstream signal is limited repeated-click candidate evidence; it must not be presented as confirmed user failure.
+5. **Feature Store (Phase 6):** a versioned registry and asynchronous workers publish session/scope materializations and longitudinal user rollups. Session contributions are replaceable and generation-aware; incremental aggregate state and reference-counted dimensions avoid rebuilding all user totals on every contribution change.
 
-Add a forward-only Analytics migration (never edit an already-applied migration) with these event attributes:
+The Phase 6 Feature Store consumes Phase 3 timeline and applicable Phase 5 projections. It does not duplicate or own event ingestion, timeline reconstruction, loop detection, or friction detection.
 
-- `client_occurred_at TIMESTAMPTZ`: browser event occurrence time, validated against a bounded clock-skew window.
-- `client_sequence BIGINT`: monotonic sequence generated by the SDK within a browser instance.
-- `client_instance_id UUID`: random per-tab/browser-instance identifier; it must not encode a device fingerprint.
-- `navigation_id UUID`: identifies one logical route/tab navigation context.
-- `page_key VARCHAR(80)`, `tab_key VARCHAR(80)`, `panel_key VARCHAR(80)`: stable, developer-authored identifiers, never visible labels or user-entered text.
-- `target_id VARCHAR(80)`: stable semantic ID for the interacted control.
-- `interaction_id UUID`: optional correlation ID shared by a click and the navigation/feature transition it caused.
-- `scroll_container_id VARCHAR(80)`: identifies the page or independently scrollable panel.
-- `scroll_depth_pct NUMERIC(5,2)`: depth relative to that container, with deduplication/throttling.
-- `event_schema_version SMALLINT`: version the event contract.
-- `metadata JSONB`: allowlisted, size-limited, schema-validated context only; never accept arbitrary DOM, text, URLs, form values, or browser objects.
+## Phase 6 Feature Store components
 
-Keep server `received_at` and database `event_order` as separate fields. For reconstruction, order by `client_occurred_at, client_sequence` within a client instance; use `received_at` and `event_order` to diagnose delayed delivery and resolve ties. Never trust client time without skew validation.
+- `analytics_service/feature_store/registry.py`: versioned feature definitions and explicit availability policies.
+- `analytics_service/feature_store/calculator.py`: session and semantic-scope calculations.
+- `analytics_service/feature_store/worker.py`: durable session job processing, source-generation validation, leases and transactional publication.
+- `analytics_service/feature_store/user_rollups.py`: session contribution upsert, generation-aware user jobs and user rollup publication.
+- `analytics_service/feature_store/api.py`: self-scoped feature definition, user rollup and session feature reads.
+- `analytics_service/retention_worker.py` and consent lifecycle: Analytics retention and consent-aware cleanup.
 
-## Event vocabulary
+### Persistence
 
-Keep the existing event names compatible and add explicit semantic events where useful:
-- `tab_view`, `panel_view`, `tab_change`
-- `click`, `navigation`, `page_view`, `feature_view`
-- `scroll`, `active_time`, `rage_click`, `dead_click`
-- `search_submit`, `filter_apply`, `sort_change`, `export_start`, `export_complete`
-- `error_view`, `empty_state_view`, `loading_timeout`, `form_validation_error`
+Migrations 007–014 define the versioned feature registry, jobs, materializations, feature values, backfill checkpoints, user session contributions, user rollup jobs, incremental aggregate state, dimension reference counts and trigger/generation corrections. The canonical table inventory and lifecycle are in `docs/analytics/PHASE_6_DATA_MODEL.md`.
 
-Do not emit high-volume raw mousemove or keystroke streams. Infer frustration signals from bounded, meaningful events instead.
+### Generation and recovery guarantees
 
-## Journey reconstruction and UX friction
+- Session jobs are keyed to source timeline/friction generations and are not allowed to publish when their source generation has changed.
+- Workers claim jobs with database leases, renew leases, and reject publication after lease loss.
+- Publication and job completion are transactional.
+- User rollups wait for matching current-generation session contributions and for pending reconstruction to finish.
+- Contribution replacement/deletion updates aggregate totals and dimension reference counts; maximum source generations are reconciled correctly.
+- Late-arrival reconstruction invalidates downstream user freshness and triggers a new contribution/rollup path.
+- Bounded backfill uses durable cursor checkpoints, cancellation and resume.
 
-Build read-only query/service functions that return:
-1. A chronological timeline for one authorized user/session, including event time, page, tab, target, scroll container/depth and time-to-next-event.
-2. Previous/next event context for a selected event.
-3. Repeated journey sequences (for example tab-1 → scroll → click target-X → tab-2 → scroll → tab-4), grouped by users, sessions, repetition count, last seen and median elapsed time.
-4. Loop and friction candidates: repeated back-and-forth transitions, repeated clicks on one target, dead clicks, rage-click bursts, repeated filter changes, repeated failed searches, long dwell followed by exit, and repeated validation errors.
-5. Segment comparisons by device class, viewport band, entry page, new/returning status and feature cohort, using only coarse non-identifying attributes.
+## Data quality, availability and privacy semantics
 
-A repeated sequence should be discovered from event sequences, not only page_view rows. Preserve time gaps and transition outcomes. Make sequence length and time-window configurable, and use support thresholds for aggregate reports.
+- Feature values carry definition and algorithm versions, source generations, source schema versions, quality, observation window and publication/freshness metadata.
+- Unavailable, incomplete, ambiguous or stale values remain explicit; they are not silently converted to zero.
+- Product Analytics consent is required. Withdrawal removes user-level derived materializations, contributions and jobs through the Analytics lifecycle.
+- User reads are self-scoped through the authenticated Identity principal. The user-level Feature Store endpoint does not accept arbitrary user IDs.
+- The internal Feature Store metrics endpoint is bearer-token protected and aggregate-only.
+- The broader Analytics admin API has separate permission, superadmin and recent privileged-MFA checks for privileged user inspection; those routes are not the Phase 6 Feature Store API.
+- Do not infer a production privacy/retention guarantee beyond the configured Analytics lifecycle and documented tests.
 
-## Derived user experience signals
+## Accepted limitations and upstream dependencies
 
-Create a separate derived-feature layer (daily/session aggregates) rather than repeatedly scanning raw events:
-- engagement: active time, engaged sessions, meaningful interactions per session
-- navigation: tab transition counts, unique tabs visited, path entropy, backtrack rate
-- friction: rage-click rate, dead-click rate, repeated action rate, error rate, form correction rate
-- discovery: feature adoption, search-to-result rate, filter usage, export conversion
-- content/UI: scroll reach by tab/panel, time-to-first-interaction, time-to-feature
-- journey: repeated loop frequency, loop duration, drop-off point, transition latency
-- personalization: stable preference scores for preferred tabs, frequently used tools, default filters and preferred information density
+1. **User-level historical point-in-time:** not implemented. The user endpoint returns the current consented-lifetime rollup. Session-level point-in-time reads are separate and use both `as_of` and `known_at`.
+2. **Phase 4 loop-derived features:** unavailable while the upstream methodology/acceptance gate is blocked. Phase 6 must preserve unavailable status rather than invent loop counts.
+3. **Phase 5 friction:** the user rollup currently includes limited repeated-click candidate evidence, not a confirmed failure classification. It is unavailable when required session-level coverage is incomplete.
+4. **Active duration:** producer-dependent active-time measures remain unavailable or partial where reliable telemetry coverage is missing. Wall-clock elapsed time is not a substitute for active time.
+5. **Performance evidence:** the completed 100/1k/10k/100k PostgreSQL matrix measures the user-rollup stage over pre-seeded synthetic session contributions. It is not an end-to-end raw-event-to-feature benchmark and does not establish production capacity.
+6. **Production monitoring:** Prometheus configuration and rules pass CI validation, but live production scraping and alert delivery have not been exercised.
 
-Store feature definitions and version numbers. Recompute derived features when definitions change. Do not treat correlation as proof of user intent.
+## Current API surface
 
-## Personalization safeguards
+The Phase 6 Feature Store API is mounted under `/analytics/features`:
 
-Use a separate, versioned personalization profile derived from consented behavior. Start with reversible, low-risk adaptations:
-- reorder shortcuts or recently used tools;
-- remember the user's own selected filters, columns and chart preferences;
-- suggest a frequently used tab as a shortcut;
-- allow the user to reset or disable personalization.
+- `GET /definitions`: feature definition metadata.
+- `GET /me`: current self-scoped user rollup.
+- `GET /me/sessions/{session_id}`: self-scoped session materialization or ephemeral session point-in-time view.
 
-Do not silently hide important market information, change financial calculations, or make consequential decisions based on inferred behavior. Keep a baseline UI and run controlled experiments.
+There is no user-level historical PIT endpoint and no administrative Feature Store inspection/backfill HTTP API in this scope. See `docs/analytics/PHASE_6_API_CONTRACT.md`.
 
-## Data minimization, consent and security
+## Roadmap boundary
 
-- Keep product analytics opt-in and honor withdrawal immediately, including deleting identifiable raw events and derived user-level profiles according to the published policy.
-- Never collect passwords, OTPs, payment data, full form contents, typed text, clipboard contents, full URLs/query strings, or arbitrary DOM text.
-- Do not use invasive fingerprinting. A random client-instance ID is only for ordering events within a tab/session.
-- Apply role + recent MFA checks to user-level journey inspection; log every access.
-- Aggregate reports must suppress small cohorts. User-level inspection must remain a privileged, audited operation.
-- Define and enforce retention separately for raw events, derived profiles and aggregate reports.
-- Bound event payload size, batch size, event rate, clock skew and metadata keys.
-- Use explicit event allowlists and stable IDs authored in the UI, not selectors or labels scraped from the DOM.
+### Phase 6 — accepted with limitations
 
-## Performance and PostgreSQL design
+Phase 6 is technically accepted for downstream UI work that respects feature availability, provenance, freshness and the Phase 4/5 restrictions. This is not production deployment sign-off.
 
-- Keep raw event writes append-oriented and batch inserts; avoid one transaction per browser event.
-- Add indexes only for measured access patterns: (user_id, session_id, client_instance_id, client_occurred_at, client_sequence), (session_id, client_occurred_at), and partial indexes for key event types.
-- Consider time-based partitioning only after measuring row volume and retention-delete cost. Partitioning changes unique-key constraints and migration complexity; do not add it prematurely.
-- Build derived session summaries and sequence features asynchronously. Keep ingestion latency independent from expensive journey mining.
-- Use EXPLAIN (ANALYZE, BUFFERS) with representative data before accepting indexes or query rewrites.
-- Add backup/restore and retention tests for both raw and derived analytics data.
+### Phase 7 — Admin Analytics Dashboard
 
-## Implementation order
+Phase 7 is a separate, read-only aggregate presentation/aggregation layer. Before implementation, its own scope and acceptance prompt must be followed. It must reuse existing Phase 0–6 data and workers rather than creating a duplicate ingestion pipeline, reconstruction engine or Feature Store.
 
-1. **Phase A — event-time correctness:** add client timestamps, per-instance sequence and server receive time; test delayed/reordered batches, duplicate retries and clock skew.
-2. **Phase B — semantic UI instrumentation:** stable page/tab/panel/target IDs; explicit tab transitions; per-container scroll milestones; instrument critical interactions.
-3. **Phase C — journey timeline:** user/session timeline, previous/next context and chronological ordering.
-4. **Phase D — repeated sequences and friction:** loop mining, transition latency, rage/dead-click and drop-off metrics.
-5. **Phase E — derived features:** versioned session/user aggregates with deletion and recomputation behavior.
-6. **Phase F — personalization:** opt-in, reversible UI adaptations and A/B evaluation.
+The Phase 7 dashboard must not expose individual user timelines, raw events, private identifiers or payloads as aggregate dashboard content. Any privileged user-level inspection remains subject to existing authorization, recent MFA and audit controls. Aggregate cohort suppression and anti-differencing protections must be enforced server-side.
 
-## Acceptance criteria
+### Explicitly out of scope here
 
-- A delayed batch reconstructs in the original browser occurrence order, not ingestion order.
-- Every event can be traced to a session and client instance without collecting a device fingerprint.
-- A tab transition shows the preceding event, exact event time, and following event.
-- Repeated tab/scroll/click loops are discoverable with repetition count, elapsed time and drop-off.
-- Scroll depth is attributed to the correct page or nested panel.
-- Retries do not create duplicate events.
-- Consent withdrawal removes identifiable raw and derived user-level data.
-- No sensitive form content, typed text, credentials, full query strings or arbitrary DOM content is stored.
-- Journey inspection is restricted, audited and tested.
-- Load tests demonstrate that ingestion remains bounded while journey analysis runs asynchronously.
+Personalization profiles, automatic UI adaptation, financial/market analytics, portfolio/ownership/investor-network features, sector indices, screener and payment workflows are not part of this User Journey Intelligence implementation contract.
