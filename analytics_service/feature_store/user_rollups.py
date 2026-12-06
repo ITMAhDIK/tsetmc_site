@@ -110,20 +110,22 @@ def upsert_session_contribution(conn, *, session, job, session_values, source_ge
     enqueue_user_rollup(conn,session["user_id"])
 
 
-def claim_user_job(conn, owner):
+def claim_user_job(conn, owner, *, user_id=None):
+    """Claim the next eligible rollup, optionally fencing the claim to one user."""
     with conn.transaction():
         return conn.execute(
             """WITH candidate AS (
                  SELECT user_id FROM analytics_user_feature_jobs
-                 WHERE (status='pending' AND available_at<=now())
-                    OR (status='running' AND lease_expires_at<now())
+                 WHERE ((status='pending' AND available_at<=now())
+                    OR (status='running' AND lease_expires_at<now()))
+                   AND (%s::uuid IS NULL OR user_id=%s::uuid)
                  ORDER BY available_at,user_id FOR UPDATE SKIP LOCKED LIMIT 1
                )
                UPDATE analytics_user_feature_jobs j
                SET status='running',attempts=j.attempts+1,lease_owner=%s,
                    lease_expires_at=now()+interval '180 seconds',updated_at=now()
                FROM candidate c WHERE j.user_id=c.user_id RETURNING j.*""",
-            (owner,),
+            (user_id,user_id,owner),
         ).fetchone()
 
 
