@@ -143,16 +143,32 @@ def run():
                 job = claim_user_job(conn, f"phase6-benchmark-{size}")
                 if not job:
                     raise RuntimeError(f"could_not_claim_user_rollup_{size}")
+                claimed_state = conn.execute(
+                    """SELECT user_id,requested_generation,completed_generation,status,lease_owner,
+                              lease_expires_at,last_error_code
+                       FROM analytics_user_feature_jobs WHERE user_id=%s""",
+                    (job["user_id"],),
+                ).fetchone()
+                conn.commit()
                 started = time.perf_counter()
                 owner = f"phase6-benchmark-{size}"
                 if not process_user_job(conn, job, owner):
                     diagnostics = {
                         "claimed_job": {
+                            "user_id": str(job["user_id"]),
+                            "target_user_id": str(user_id),
                             "requested_generation": job["requested_generation"],
                             "status": job["status"],
                             "lease_owner": job["lease_owner"],
                             "owner_argument": owner,
+                            "row_immediately_after_claim": claimed_state,
                         },
+                        "job_triggers": conn.execute(
+                            """SELECT tgname,pg_get_triggerdef(oid) AS definition
+                               FROM pg_trigger
+                               WHERE tgrelid='analytics_user_feature_jobs'::regclass AND NOT tgisinternal
+                               ORDER BY tgname"""
+                        ).fetchall(),
                         "job": conn.execute(
                             "SELECT requested_generation,completed_generation,status,lease_owner,lease_expires_at,last_error_code "
                             "FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,)
