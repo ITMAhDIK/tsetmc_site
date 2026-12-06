@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - preview/investor-history-affinity
+      - preview/investor-network-47-review
       - refactor/architecture-stabilization-phase0
       - main
     paths:
@@ -27,6 +28,8 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: github-pages-investor-preview
@@ -95,6 +98,9 @@ jobs:
           console.log("Dashboard JSX syntax OK");
           NODE
 
+      - name: Validate new investor network module syntax
+        run: node --check docs/investor-network.js
+
       - name: Inspect uploaded workbook schemas
         run: python tools/inspect_pages_workbooks.py
 
@@ -122,6 +128,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
+          import os
           auth = Path("docs/saas/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", auth, flags=re.S)
           if len(scripts) != 1:
