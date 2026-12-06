@@ -2383,3 +2383,268 @@ def test_phase4_process_crash_during_materialization_rolls_back_and_recovers(cli
             )
             conn.execute("DROP FUNCTION IF EXISTS phase4_test_pause_occurrence_insert()")
             conn.commit()
+
+
+def test_phase3_worker_fences_stale_generation_and_reclaims_expired_lease(client, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from analytics_service.timeline import (
+        ReconstructionLeaseLost, claim_job, reconstruct_identity_session, run_once,
+    )
+
+    principals = []
+    for _ in range(2):
+        token, principal = actor()
+        _PRINCIPALS[token] = principal
+        opt_in(client, token)
+        _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market")
+        principals.append((token, principal))
+
+    def claim(worker_id):
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            return worker_id, claim_job(conn, worker_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claims = list(pool.map(claim, ("phase3-claim-a", "phase3-claim-b")))
+    assert all(job is not None for _, job in claims)
+    assert claims[0][1]["id"] != claims[1][1]["id"]
+
+    stale_owner, stale_job = claims[0]
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        conn.execute(
+            """UPDATE analytics_reconstruction_jobs
+               SET generation=generation+1,status='pending',available_at=now(),
+                   lease_owner=NULL,lease_expires_at=NULL
+               WHERE id=%s""",
+            (stale_job["id"],),
+        )
+        conn.commit()
+        with pytest.raises(ReconstructionLeaseLost, match="generation_lease_lost"):
+            reconstruct_identity_session(
+                conn, user_id=stale_job["user_id"],
+                identity_session_id=stale_job["identity_session_id"],
+                generation=int(stale_job["generation"]), job_id=stale_job["id"],
+                lease_owner=stale_owner, expected_generation=int(stale_job["generation"]),
+            )
+        assert conn.execute(
+            "SELECT count(*) AS n FROM analytics_timeline_entries WHERE identity_session_id=%s",
+            (stale_job["identity_session_id"],),
+        ).fetchone()["n"] == 0
+
+        assert run_once(conn, "phase3-new-generation-worker") is True
+        rebuilt = conn.execute(
+            "SELECT generation,status,attempts FROM analytics_reconstruction_jobs WHERE id=%s",
+            (stale_job["id"],),
+        ).fetchone()
+        assert rebuilt == {
+            "generation": int(stale_job["generation"]) + 1,
+            "status": "completed", "attempts": 2,
+        }
+
+        expired_owner, expired_job = claims[1]
+        conn.execute(
+            """UPDATE analytics_reconstruction_jobs
+               SET lease_expires_at=now()-interval '1 second'
+               WHERE id=%s""",
+            (expired_job["id"],),
+        )
+        conn.commit()
+        assert run_once(conn, "phase3-expired-lease-recovery") is True
+        recovered = conn.execute(
+            "SELECT status,attempts FROM analytics_reconstruction_jobs WHERE id=%s",
+            (expired_job["id"],),
+        ).fetchone()
+        assert recovered == {"status": "completed", "attempts": 2}
+
+
+def test_phase3_process_crash_during_timeline_rebuild_rolls_back_and_recovers(client, db):
+    """Kill the real PostgreSQL backend during projection writes, then reclaim its lease."""
+    import os
+    import subprocess
+    import sys
+    import time
+    from analytics_service.timeline import run_once
+
+    token, principal = actor()
+    _PRINCIPALS[token] = principal
+    opt_in(client, token)
+    _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market")
+
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        job = conn.execute(
+            "SELECT id FROM analytics_reconstruction_jobs WHERE user_id=%s",
+            (principal["id"],),
+        ).fetchone()
+        assert job is not None
+        conn.execute("""
+            CREATE OR REPLACE FUNCTION phase3_test_pause_timeline_insert()
+            RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_sleep(30); RETURN NEW; END $$;
+        """)
+        conn.execute("""
+            CREATE TRIGGER phase3_test_pause_timeline
+            BEFORE INSERT ON analytics_timeline_entries
+            FOR EACH ROW EXECUTE FUNCTION phase3_test_pause_timeline_insert()
+        """)
+        conn.commit()
+
+    dsn = _DSN + ("&" if "?" in _DSN else "?") + "application_name=phase3_crash_worker"
+    env = dict(os.environ, ANALYTICS_TEST_DATABASE_URL=dsn)
+    child_code = (
+        "import os, psycopg; from psycopg.rows import dict_row; "
+        "from analytics_service.timeline import run_once; "
+        "conn=psycopg.connect(os.environ['ANALYTICS_TEST_DATABASE_URL'], row_factory=dict_row); "
+        "run_once(conn, 'phase3-crash-worker'); conn.close()"
+    )
+    child = subprocess.Popen([sys.executable, "-c", child_code], env=env)
+    backend_pid = None
+    try:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+                backend = conn.execute(
+                    """SELECT pid FROM pg_stat_activity
+                       WHERE application_name='phase3_crash_worker'
+                         AND wait_event='PgSleep' AND state='active'
+                       LIMIT 1"""
+                ).fetchone()
+                if backend:
+                    backend_pid = backend["pid"]
+                    assert conn.execute(
+                        "SELECT pg_terminate_backend(%s) AS terminated", (backend_pid,)
+                    ).fetchone()["terminated"] is True
+                    break
+            if child.poll() is not None:
+                pytest.fail("timeline worker exited before entering projection persistence")
+            time.sleep(0.1)
+        assert backend_pid is not None, "timeline worker never reached the injected transaction pause"
+        child.wait(timeout=15)
+
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            assert conn.execute(
+                "SELECT count(*) AS n FROM analytics_sessions WHERE user_id=%s",
+                (principal["id"],),
+            ).fetchone()["n"] == 0
+            assert conn.execute(
+                "SELECT count(*) AS n FROM analytics_timeline_entries WHERE user_id=%s",
+                (principal["id"],),
+            ).fetchone()["n"] == 0
+            job_state = conn.execute(
+                "SELECT status,attempts FROM analytics_reconstruction_jobs WHERE id=%s",
+                (job["id"],),
+            ).fetchone()
+            assert job_state == {"status": "running", "attempts": 1}
+
+            conn.execute("DROP TRIGGER phase3_test_pause_timeline ON analytics_timeline_entries")
+            conn.execute("DROP FUNCTION phase3_test_pause_timeline_insert()")
+            conn.execute(
+                """UPDATE analytics_reconstruction_jobs
+                   SET lease_expires_at=now()-interval '1 second',available_at=now()
+                   WHERE id=%s""",
+                (job["id"],),
+            )
+            conn.commit()
+            assert run_once(conn, "phase3-replacement-worker") is True
+            recovered = conn.execute(
+                "SELECT status,attempts FROM analytics_reconstruction_jobs WHERE id=%s",
+                (job["id"],),
+            ).fetchone()
+            assert recovered == {"status": "completed", "attempts": 2}
+            session = conn.execute(
+                "SELECT event_count FROM analytics_sessions WHERE user_id=%s",
+                (principal["id"],),
+            ).fetchone()
+            assert session == {"event_count": 1}
+            assert conn.execute(
+                "SELECT count(*) AS n FROM analytics_timeline_entries WHERE user_id=%s",
+                (principal["id"],),
+            ).fetchone()["n"] == 1
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+            conn.execute(
+                "DROP TRIGGER IF EXISTS phase3_test_pause_timeline ON analytics_timeline_entries"
+            )
+            conn.execute("DROP FUNCTION IF EXISTS phase3_test_pause_timeline_insert()")
+            conn.commit()
+
+
+def test_phase4_worker_claims_distinct_jobs_and_rejects_expired_owner(client, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from analytics_service.loop_worker import claim_job, run_once, _persist
+
+    sessions = []
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        for _ in range(2):
+            user_id, identity_session_id, analytics_session_id = uuid4(), uuid4(), uuid4()
+            conn.execute(
+                """INSERT INTO analytics_consents(user_id,essential,product_analytics,consent_version)
+                   VALUES (%s,TRUE,TRUE,'v1')""",
+                (user_id,),
+            )
+            conn.execute(
+                """INSERT INTO analytics_sessions
+                   (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                    session_policy_version,reconstruction_status,reconstruction_version,event_count)
+                   VALUES (%s,%s,%s,now(),now(),'open_unknown',
+                           'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',0)""",
+                (analytics_session_id,user_id,identity_session_id),
+            )
+            conn.execute(
+                """INSERT INTO analytics_reconstruction_checkpoints
+                   (user_id,identity_session_id,processed_generation,reconstruction_version)
+                   VALUES (%s,%s,1,'journey-v1')""",
+                (user_id,identity_session_id),
+            )
+            conn.execute(
+                """INSERT INTO analytics_loop_detection_jobs
+                   (analytics_session_id,source_generation,status)
+                   VALUES (%s,1,'pending')""",
+                (analytics_session_id,),
+            )
+            sessions.append((user_id,identity_session_id,analytics_session_id))
+        conn.commit()
+
+    def claim(worker_id):
+        with psycopg.connect(_DSN, row_factory=dict_row) as connection:
+            return worker_id, claim_job(connection, worker_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claims = list(pool.map(claim, ("phase4-claim-a", "phase4-claim-b")))
+    assert all(job is not None for _, job in claims)
+    assert claims[0][1]["id"] != claims[1][1]["id"]
+
+    expired_owner, expired_job = claims[0]
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        assert claim_job(conn, "phase4-no-free-job") is None
+        conn.execute(
+            """UPDATE analytics_loop_detection_jobs
+               SET lease_expires_at=now()-interval '1 second'
+               WHERE id=%s""",
+            (expired_job["id"],),
+        )
+        conn.commit()
+        old_job = {
+            "id": expired_job["id"],
+            "source_generation": expired_job["source_generation"],
+            "lease_owner": expired_owner,
+        }
+        session = conn.execute(
+            """SELECT s.id,s.user_id,s.identity_session_id,s.reconstruction_version,
+                      c.processed_generation,co.product_analytics
+               FROM analytics_sessions s
+               JOIN analytics_reconstruction_checkpoints c
+                 ON c.user_id=s.user_id AND c.identity_session_id=s.identity_session_id
+               JOIN analytics_consents co ON co.user_id=s.user_id
+               WHERE s.id=%s""",
+            (expired_job["analytics_session_id"],),
+        ).fetchone()
+        assert _persist(conn, old_job, session, [], []) == "stale_generation"
+
+        assert run_once(conn, "phase4-replacement-worker") is True
+        recovered = conn.execute(
+            "SELECT status,attempts FROM analytics_loop_detection_jobs WHERE id=%s",
+            (expired_job["id"],),
+        ).fetchone()
+        assert recovered == {"status": "completed", "attempts": 2}
