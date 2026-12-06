@@ -522,5 +522,9 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
                     )
         if IDENTITY_EXPECTED == "tloomberg_identity_test" and identity_ids:
             with psycopg.connect(IDENTITY_DSN) as conn:
+                conn.execute("DELETE FROM user_roles WHERE user_id = ANY(%s)", (identity_ids,))
+                conn.execute("DELETE FROM user_admin_mfa WHERE user_id = ANY(%s)", (identity_ids,))
                 conn.execute("DELETE FROM sessions WHERE user_id = ANY(%s)", (identity_ids,))
+                conn.execute("DELETE FROM auth_identities WHERE user_id = ANY(%s)", (identity_ids,))
+                conn.execute("DELETE FROM legal_acceptances WHERE user_id = ANY(%s)", (identity_ids,))
                 conn.execute("DELETE FROM users WHERE id = ANY(%s)", (identity_ids,))
