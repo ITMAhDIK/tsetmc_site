@@ -35,9 +35,11 @@ if (!identityUrl || !analyticsUrl || !adminToken) {
       }
 
       let upstreamBase;
+      let dashboardCall = null;
       if (path.startsWith("/analytics/admin/dashboard/")) {
         upstreamBase = analyticsUrl;
-        dashboardCalls.push({ path, period: incoming.searchParams.get("period") });
+        dashboardCall = { path, period: incoming.searchParams.get("period") };
+        dashboardCalls.push(dashboardCall);
       } else {
         upstreamBase = identityUrl;
       }
@@ -49,9 +51,7 @@ if (!identityUrl || !analyticsUrl || !adminToken) {
           authorization: "Bearer " + adminToken,
         },
       });
-      if (path.startsWith("/analytics/admin/dashboard/")) {
-        dashboardCalls[dashboardCalls.length - 1].status = upstream.status();
-      }
+      if (dashboardCall) dashboardCall.status = upstream.status();
       await route.fulfill({ response: upstream });
     });
 
