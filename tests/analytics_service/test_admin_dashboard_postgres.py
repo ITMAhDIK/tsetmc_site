@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+import os
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -480,6 +481,10 @@ def test_all_dashboard_panels_suppress_metadata_and_metrics_below_k5(verify_anal
         conn.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("PHASE7_LIVE_LOAD_TEST") != "1",
+    reason="run only in the dedicated Phase 7 load-acceptance step",
+)
 def test_dashboard_concurrency_pool_contention_and_api_latency(seeded_dashboard_db, monkeypatch):
     """Exercise all dashboard routes concurrently through the real bounded PG pool."""
     from concurrent.futures import ThreadPoolExecutor
