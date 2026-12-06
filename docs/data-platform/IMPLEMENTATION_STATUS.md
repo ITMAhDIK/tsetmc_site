@@ -8,7 +8,7 @@ This file is the operational status register. A phase may be marked ACCEPTED onl
 
 | Phase | Name | Status | Evidence / Notes |
 |---|---|---|---|
-| 0 | Repository & Production Architecture Audit | NOT_STARTED | Read-only audit required |
+| 0 | Repository & Production Architecture Audit | BLOCKED | Partial repository-level audit committed under [docs/data-platform/phase-0/](phase-0/). Starting HEAD: `f50753476c89591b9aeb0dddd8a396fdb242a47c`. Live Market source/Sidecar and six PostgreSQL DBs were not accessible; no tests executed; local clone failed due DNS; `python-tests.yml` push filter excludes `Data_Pipeline`. Phase 1 not authorized. Owner review and live read-only evidence required. |
 | 1 | Data Contracts, Ownership & Canonical Semantics | NOT_STARTED | Depends on Phase 0 acceptance |
 | 2 | Source Registry, Ingestion & Immutable Raw Archive | NOT_STARTED | Depends on Phase 1 acceptance |
 | 3 | Processing Runtime, Workers & Recovery | NOT_STARTED | Depends on Phase 2 acceptance |
@@ -22,6 +22,18 @@ This file is the operational status register. A phase may be marked ACCEPTED onl
 | 11 | Observability, Data Quality Operations & Admin Console | NOT_STARTED | Instrument from early phases; full gate here |
 | 12 | Security, Backup, Disaster Recovery & Production Hardening | NOT_STARTED | Production gate |
 | 13 | Capacity, Performance & Scale Validation | NOT_STARTED | Includes 1,200-file workload |
+
+## Phase 0 evidence and open blockers
+
+- Audit reports: `docs/data-platform/phase-0/`.
+- Starting commit: `f50753476c89591b9aeb0dddd8a396fdb242a47c`.
+- Repository and branch verified; mandatory architecture documents read.
+- Static sector registry measured at 724 instruments / 47 top-level codes / 105 subgroup codes.
+- Live database inventory and quality profiling are blocked by lack of read-only/staging DB access.
+- No test suites were executed. GitHub Actions has no run for the starting commit and the current push filter omits `Data_Pipeline`.
+- No production writes, migrations, data backfills, deployment, merge or branch switch performed.
+- Verification commit SHA: to be added after the audit artifacts are committed and verified.
+- Acceptance owner review: pending.
 
 ## Update protocol
 
