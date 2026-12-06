@@ -53,15 +53,18 @@ def run():
         conn.commit()
         try:
             for size in SIZES:
+                seed_started = time.perf_counter()
                 with conn.transaction():
                     conn.execute(
                         "DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",
                         (user_id,),
                     )
                     conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
+                    conn.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                     conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
+                    conn.execute("SET LOCAL session_replication_role='replica'")
                     conn.execute(
                         """INSERT INTO analytics_sessions
                            (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
@@ -74,24 +77,64 @@ def run():
                         (user_id,size),
                     )
                     conn.execute(
+                        """INSERT INTO analytics_reconstruction_checkpoints
+                           (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version)
+                           SELECT user_id,identity_session_id,1,5,'journey-v1'
+                           FROM analytics_sessions WHERE user_id=%s""",(user_id,),
+                    )
+                    conn.execute(
                         """INSERT INTO analytics_user_feature_contributions
-                           (analytics_session_id,user_id,session_started_at,session_last_activity_at,
+                           (analytics_session_id,user_id,session_started_at,session_last_activity_at,session_start_day,
                             source_timeline_generation,source_friction_generation,event_count,page_keys,
                             tab_keys,panel_keys,feature_view_count,interaction_count,
                             repeated_click_candidate_count,friction_available,quality_status,updated_at)
-                           SELECT id,user_id,started_at,last_activity_at,1,1,5,
-                                  ARRAY['market','stock_detail']::text[],
+                           SELECT id,user_id,started_at,last_activity_at,(started_at AT TIME ZONE 'UTC')::date,
+                                  1,0,5,ARRAY['market','stock_detail']::text[],
                                   ARRAY['overview','holders']::text[],
                                   ARRAY['stock_overview_panel']::text[],
-                                  1,2,1,TRUE,'valid',now()
-                           FROM analytics_sessions WHERE user_id=%s""",
+                                  1,2,0,FALSE,'valid',now()
+                           FROM analytics_sessions WHERE user_id=%s""",(user_id,),
+                    )
+                    conn.execute(
+                        """INSERT INTO analytics_user_feature_rollup_state
+                           (user_id,session_count,event_count,feature_view_count,interaction_count,
+                            repeated_click_candidate_count,friction_covered_session_count,partial_session_count,
+                            max_timeline_generation,max_friction_generation)
+                           SELECT user_id,count(*)::bigint,sum(event_count)::bigint,
+                                  sum(feature_view_count)::bigint,sum(interaction_count)::bigint,
+                                  sum(repeated_click_candidate_count)::bigint,
+                                  count(*) FILTER (WHERE friction_available)::bigint,
+                                  count(*) FILTER (WHERE quality_status<>'valid')::bigint,
+                                  max(source_timeline_generation)::bigint,max(source_friction_generation)::bigint
+                           FROM analytics_user_feature_contributions WHERE user_id=%s GROUP BY user_id""",
                         (user_id,),
                     )
+                    conn.execute(
+                        """INSERT INTO analytics_user_feature_dimension_members
+                           (user_id,dimension,dimension_value,reference_count)
+                           SELECT user_id,dimension,dimension_value,count(*)::bigint
+                           FROM (
+                             SELECT user_id,'page'::varchar AS dimension,value AS dimension_value
+                               FROM analytics_user_feature_contributions c CROSS JOIN LATERAL unnest(c.page_keys) AS x(value)
+                             UNION ALL
+                             SELECT user_id,'tab'::varchar,value FROM analytics_user_feature_contributions c
+                               CROSS JOIN LATERAL unnest(c.tab_keys) AS x(value)
+                             UNION ALL
+                             SELECT user_id,'panel'::varchar,value FROM analytics_user_feature_contributions c
+                               CROSS JOIN LATERAL unnest(c.panel_keys) AS x(value)
+                             UNION ALL
+                             SELECT user_id,'session_start_day'::varchar,session_start_day::text
+                               FROM analytics_user_feature_contributions
+                           ) dimensions WHERE user_id=%s GROUP BY user_id,dimension,dimension_value""",
+                        (user_id,),
+                    )
+                    conn.execute("SET LOCAL session_replication_role='origin'")
                     conn.execute(
                         """INSERT INTO analytics_user_feature_jobs(user_id,requested_generation,status)
                            VALUES (%s,1,'pending')""",
                         (user_id,),
                     )
+                seed_elapsed = time.perf_counter() - seed_started
                 job = claim_user_job(conn, f"phase6-benchmark-{size}")
                 if not job:
                     raise RuntimeError(f"could_not_claim_user_rollup_{size}")
@@ -103,6 +146,7 @@ def run():
                 distinct_plan = _plan(conn, distinct_query, user_id)
                 results.append({
                     "sessions": size,
+                    "seed_elapsed_seconds": round(seed_elapsed, 6),
                     "rollup_elapsed_seconds": round(elapsed, 6),
                     "aggregate_query": aggregate_plan,
                     "distinct_page_query": distinct_plan,
