@@ -37,8 +37,8 @@ jobs:
           css = Path("docs/investor-network.css").read_text(encoding="utf-8")
           required = (
               'id: \'investor-network\'', 'page === \'investor-network\'',
-              'window.TloombergInvestorNetworkPage', 'docs/investor-network.js',
-              'docs/investor-network.css'
+              'window.TloombergInvestorNetworkPage', './investor-network.js',
+              './investor-network.css'
           )
           for token in required:
               if token not in page and token not in js:
