@@ -23,7 +23,6 @@ from uuid import uuid4
 import psycopg
 import pytest
 import uvicorn
-from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
 IDENTITY_DSN = os.getenv("IDENTITY_TEST_DATABASE_URL", "").strip()
@@ -199,6 +198,9 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
     identity_server = None
     identity_thread = None
     identity_url = None
+    analytics_server = None
+    analytics_thread = None
+    analytics_url = None
 
     with psycopg.connect(IDENTITY_DSN, row_factory=dict_row) as conn:
         actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
@@ -219,6 +221,7 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
 
         identity_url, identity_server, identity_thread = _start_http_service(identity_api.app)
         monkeypatch.setenv("IDENTITY_SERVICE_URL", identity_url)
+        analytics_url, analytics_server, analytics_thread = _start_http_service(analytics_api.app)
 
         # The admin is authenticated by a real Identity session and completes
         # the actual TOTP enrollment and session verification endpoints.
@@ -264,7 +267,8 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
         assert principal["principal"]["mfa_enabled"] is True
         assert principal["principal"]["mfa_verified_at"] is not None
 
-        with TestClient(analytics_api.app) as client:
+        import httpx
+        with httpx.Client(base_url=analytics_url, timeout=10) as client:
             assert client.get("/ready").status_code == 200
 
             # First four distinct owners: all dashboard panels must render a
@@ -318,6 +322,21 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
             assert observed["availability_status"] == "available", observed
             assert observed["value"] == 5, observed
             assert observed["distinct_users"] == 5
+
+            # Render the real admin page in Chromium and proxy its API calls to
+            # the two live HTTP services; no dashboard API response is mocked.
+            import subprocess
+            browser_env = os.environ.copy()
+            browser_env.update({
+                "PHASE7_LIVE_IDENTITY_URL": identity_url,
+                "PHASE7_LIVE_ANALYTICS_URL": analytics_url,
+                "PHASE7_LIVE_ADMIN_TOKEN": admin_token,
+            })
+            browser = subprocess.run(
+                ["node", "tests/browser/phase7_admin_dashboard_live.spec.cjs"],
+                env=browser_env, capture_output=True, text=True, timeout=90,
+            )
+            assert browser.returncode == 0, browser.stdout + "\\n" + browser.stderr
 
             # A different overlapping period is denied, preventing a second
             # view of the same population from being differenced against 30d.
@@ -373,6 +392,10 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
             identity_server.should_exit = True
         if identity_thread is not None:
             identity_thread.join(timeout=10)
+        if analytics_server is not None:
+            analytics_server.should_exit = True
+        if analytics_thread is not None:
+            analytics_thread.join(timeout=10)
 
         # Clean only the two explicitly verified disposable databases.
         if ANALYTICS_EXPECTED == "tloomberg_analytics_test":
