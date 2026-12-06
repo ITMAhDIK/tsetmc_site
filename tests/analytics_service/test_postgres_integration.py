@@ -2396,7 +2396,9 @@ def test_phase3_worker_fences_stale_generation_and_reclaims_expired_lease(client
         token, principal = actor()
         _PRINCIPALS[token] = principal
         opt_in(client, token)
-        _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market", navigation_id=str(uuid4()))
+        instance, navigation = uuid4(), uuid4()
+    _phase3_send_v1(client, token, instance, 1, "navigation", page_key="market", navigation_id=str(navigation))
+    _phase3_send_v1(client, token, instance, 2, "page_view", page_key="market", navigation_id=str(navigation))
         principals.append((token, principal))
 
     def claim(worker_id):
@@ -2467,7 +2469,9 @@ def test_phase3_process_crash_during_timeline_rebuild_rolls_back_and_recovers(cl
     token, principal = actor()
     _PRINCIPALS[token] = principal
     opt_in(client, token)
-    _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market", navigation_id=str(uuid4()))
+    instance, navigation = uuid4(), uuid4()
+    _phase3_send_v1(client, token, instance, 1, "navigation", page_key="market", navigation_id=str(navigation))
+    _phase3_send_v1(client, token, instance, 2, "page_view", page_key="market", navigation_id=str(navigation))
 
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         job = conn.execute(
@@ -2553,11 +2557,11 @@ def test_phase3_process_crash_during_timeline_rebuild_rolls_back_and_recovers(cl
                 "SELECT event_count FROM analytics_sessions WHERE user_id=%s",
                 (principal["id"],),
             ).fetchone()
-            assert session == {"event_count": 1}
+            assert session == {"event_count": 2}
             assert conn.execute(
                 "SELECT count(*) AS n FROM analytics_timeline_entries WHERE user_id=%s",
                 (principal["id"],),
-            ).fetchone()["n"] == 1
+            ).fetchone()["n"] == 2
     finally:
         if child.poll() is None:
             child.kill()
