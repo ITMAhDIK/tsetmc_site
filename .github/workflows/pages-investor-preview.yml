@@ -6,6 +6,7 @@ on:
     branches:
       - preview/investor-history-affinity
       - preview/investor-network-47-review
+      - preview/investor-network-final
       - refactor/architecture-stabilization-phase0
       - main
     paths:
