@@ -55,16 +55,21 @@ def run():
             for size in SIZES:
                 seed_started = time.perf_counter()
                 with conn.transaction():
+                    conn.execute("SET LOCAL session_replication_role='replica'")
                     conn.execute(
                         "DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",
                         (user_id,),
                     )
                     conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
+                    conn.execute(
+                        "DELETE FROM analytics_feature_jobs WHERE analytics_session_id IN "
+                        "(SELECT id FROM analytics_sessions WHERE user_id=%s)",(user_id,),
+                    )
+                    conn.execute("DELETE FROM analytics_user_feature_contributions WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                     conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
-                    conn.execute("SET LOCAL session_replication_role='replica'")
                     conn.execute(
                         """INSERT INTO analytics_sessions
                            (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
@@ -154,8 +159,15 @@ def run():
                 conn.commit()
         finally:
             with conn.transaction():
+                conn.execute("SET LOCAL session_replication_role='replica'")
                 conn.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
+                conn.execute(
+                    "DELETE FROM analytics_feature_jobs WHERE analytics_session_id IN "
+                    "(SELECT id FROM analytics_sessions WHERE user_id=%s)",(user_id,),
+                )
+                conn.execute("DELETE FROM analytics_user_feature_contributions WHERE user_id=%s",(user_id,))
+                conn.execute("DELETE FROM analytics_reconstruction_checkpoints WHERE user_id=%s",(user_id,))
                 conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
