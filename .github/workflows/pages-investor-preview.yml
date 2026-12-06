@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - preview/investor-history-affinity
+      - preview/investor-network-47-ui
       - refactor/architecture-stabilization-phase0
       - main
     paths:
@@ -27,6 +28,8 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: github-pages-investor-preview
@@ -94,6 +97,9 @@ jobs:
           parser.parse(html.slice(bodyStart, end), { sourceType: "script", plugins: ["jsx"] });
           console.log("Dashboard JSX syntax OK");
           NODE
+
+      - name: Validate new investor network module syntax
+        run: node --check docs/investor-network.js
 
       - name: Inspect uploaded workbook schemas
         run: python tools/inspect_pages_workbooks.py
@@ -180,7 +186,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'account']
+          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-network', 'investor-history', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
