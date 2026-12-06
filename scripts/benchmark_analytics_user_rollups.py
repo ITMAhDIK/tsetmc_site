@@ -140,7 +140,7 @@ def run():
                         (user_id,),
                     )
                 seed_elapsed = time.perf_counter() - seed_started
-                job = claim_user_job(conn, f"phase6-benchmark-{size}")
+                job = claim_user_job(conn, f"phase6-benchmark-{size}", user_id=user_id)
                 if not job:
                     raise RuntimeError(f"could_not_claim_user_rollup_{size}")
                 claimed_state = conn.execute(
