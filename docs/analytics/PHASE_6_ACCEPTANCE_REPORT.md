@@ -1,27 +1,47 @@
 # Phase 6 — Acceptance Report
 
 ## Status
-BLOCKED — the session/surface Feature Store slice and Phase 0–6 end-to-end CI integration test pass, but multiple critical Phase 6 capabilities and acceptance gates remain incomplete.
 
-## Implemented in this slice
-- Additive migration 007 for definitions, jobs, materializations, values and backfill checkpoint schema.
-- Central versioned registry with supported and explicitly unavailable definitions.
-- Deterministic session and page/tab/panel calculations from Phase 3 only.
-- Generation-aware asynchronous worker, lease heartbeat, consent recheck and transactional publication.
-- Current-generation Phase 5 candidate-only friction aggregation.
-- Self-scoped session read API and feature definition discovery.
-- Production Compose worker service.
-- Bounded operational backfill CLI with dry-run, progress checkpoints, cancellation and current-version job enqueueing; PostgreSQL tests cover dry-run, enqueue and cancellation. Resume/interruption recovery needs more testing.
-- Real event-to-feature pipeline integration test from consent/event ingestion through Phase 3 timeline, Phase 4 loop evidence, Phase 5 friction findings and Phase 6 feature publication.
+**PASS_WITH_LIMITATIONS** — the Phase 6 Feature Store implementation has passed its PostgreSQL integration, operational recovery, performance, monitoring-configuration, and repository regression gates on the `database-optimizer` branch.
 
-## Blocking gaps
-- User-level longitudinal feature computation and incremental rollups remain unimplemented. Consent withdrawal defensively deletes user-scope materializations, but no user-level feature materializer exists.
-- Arbitrary mid-session historical point-in-time checkpoints and complete late-arrival replay semantics; the current API supports conservative complete-session snapshots only.
-- Phase 4 loop values remain unavailable while Phase 4 acceptance is BLOCKED. The end-to-end test verifies this limitation is preserved.
-- Phase 5 remains PASS_WITH_LIMITATIONS; its browser acceptance step passes in CI, but production worker behavior is not established by this Phase 6 run.
-- CI run 47581766871 on commit `aaf9b4785c4ff5e760297d09b37238e74b7d91b9` passed the real Phase 0–6 pipeline integration test, migration and legacy compatibility checks, Analytics PostgreSQL tests, browser telemetry, Phase 4/5 bounded benchmarks, Commerce, Identity, Market Data, Ownership, Portfolio, Screener and cross-platform checks. Full regression: 703 passed, 5 skipped. Concurrent worker, crash/lease-loss, full consent/source race and privileged MFA/API security tests remain unexecuted.
-- Required 100/1k/10k/100k Phase 6 end-to-end session/timeline performance matrix and EXPLAIN plans are not run. Phase 4/5 bounded benchmarks are not substitutes.
-- Operational metrics export and alerting are not integrated.
+This is technical acceptance of the implemented Phase 6 scope. It is **not** a production deployment sign-off.
+
+## Accepted capabilities
+
+- Versioned Feature Definition Registry with explicit availability and data-quality semantics.
+- Session-level materializations derived from Phase 3 timelines and current-generation Phase 5 evidence.
+- Longitudinal user Feature Store with replaceable per-session contributions and generation-aware jobs.
+- Incremental user rollups for session/event totals, distinct registered pages/tabs/panels, session-start days, feature views/interactions, and Phase 5 repeated-click candidates.
+- Reference-counted dimension membership and incremental aggregate state, including correct maximum source-generation maintenance after contribution replacement/deletion.
+- Self-scoped user and session feature read APIs. Stale, unavailable, incomplete, and unknown values are not silently converted to zero.
+- On-demand session point-in-time snapshots using both `as_of` and `known_at`. Delayed events are included only after their receive time is within the knowledge cutoff.
+- Late-arrival replay: Phase 3 reconstruction changes source generations, invalidates downstream user rollups, and waits for matching session contributions before publishing a fresh user materialization.
+- Durable backfill with bounded batches, cursor checkpoints, cancellation, and resume.
+- Concurrency-safe job claims, lease renewal/expiry handling, stale-generation rejection, transactional publication, rollback/recovery tests.
+- Token-protected aggregate-only Feature Store metrics, independent Prometheus scraping of the Analytics API, and dedicated alert rules. The production scrape and alert configuration passes `promtool check config`.
+
+## Verification evidence
+
+CI run [47641018179](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47641018179) on commit `3e2961ddb5c80bc2aea094128e3d0529769acf6b` completed successfully.
+
+- Analytics unit, PostgreSQL integration, and Analytics architecture tests: **163 passed**.
+- Full repository regression suite: **711 passed, 5 skipped**.
+- Independent Analytics migrations, including user-rollup state reconciliation, applied and verified on disposable PostgreSQL.
+- Prometheus scrape configuration and both alert rule files passed `promtool check config`.
+- Phase 0–6 real event-to-feature integration passed, including user rollup publication, source-generation invalidation/replay, and point-in-time late-event cutoff.
+- PostgreSQL user-rollup matrix completed at 100, 1,000, 10,000, and 100,000 synthetic session contributions; query plans were captured with `EXPLAIN (ANALYZE, BUFFERS)`.
+
+## Explicit limitations
+
+1. **User-level historical point-in-time snapshots are not implemented.** The `/features/me` user endpoint returns the current consented-lifetime rollup. Arbitrary `as_of`/`known_at` snapshots are supported at session scope.
+2. **Phase 4 loop-derived features remain unavailable** while the upstream Phase 4 methodology/acceptance gate is blocked. Phase 6 preserves this as unavailable rather than publishing unverified loop counts.
+3. **Phase 5 remains candidate-only and limited in signal coverage.** The current user friction aggregate is a repeated-click candidate count, not a confirmed failure metric; it remains unavailable when session-level Phase 5 coverage is incomplete.
+4. **Active duration and other producer-dependent measures remain unavailable** when reliable source telemetry is absent. Elapsed wall-clock span is not substituted for active time.
+5. The 100k performance matrix measures the user-rollup worker over pre-seeded synthetic contributions. It is not a 100k raw-event, end-to-end ingestion-to-feature throughput benchmark.
+6. Prometheus configuration and rules are validated in CI, but live production scraping/alert delivery has not been exercised. Production requires separately generated `ANALYTICS_METRICS_TOKEN` and `SAAS_METRICS_TOKEN` values and matching mode-0600 secret files.
 
 ## Acceptance decision
-Do not use this as a production release approval. Do not start Phase 7 or enable user-level features until all blocking gates are closed and the acceptance report is updated with actual CI/benchmark evidence.
+
+Phase 6 is **accepted with the limitations above**. The Feature Store is ready for downstream UI work that respects feature availability, provenance, freshness, and upstream Phase 4/5 restrictions. Do not present unavailable values as zero or label Phase 5 candidates as confirmed failures.
+
+Production activation remains a separate operational decision after production secrets, network access, Prometheus scraping, and alert delivery are configured and verified.
