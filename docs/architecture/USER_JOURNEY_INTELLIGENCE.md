@@ -93,3 +93,16 @@ Implementation and acceptance evidence is tracked in `docs/analytics/PHASE_7_*.m
 ### Explicitly out of scope here
 
 Personalization profiles, automatic UI adaptation, financial/market analytics, portfolio/ownership/investor-network features, sector indices, screener and payment workflows are not part of this User Journey Intelligence implementation contract.
+
+
+## Phase 7 implementation status — in progress
+
+Phase 7 now has an initial read-only Admin Analytics Dashboard implementation. It consumes current-generation Phase 6 Feature Store materializations and does not add a new event-ingestion, timeline, loop-detection, friction-detection or user-feature pipeline.
+
+The Analytics API exposes aggregate-only sections for overview, engagement, semantic feature/surface views, navigation, Phase 5 candidate friction, data quality and metric metadata. Each route independently checks the Identity principal, `admin`/`superadmin` role, `analytics.read` permission and recent MFA (15-minute policy). Access, denial and suppression decisions are written to the existing append-only Analytics audit log.
+
+Privacy controls include server-side k=5 distinct-user suppression, complementary suppression, and a global 24-hour overlapping-reporting-window guard. Only supported UTC reporting presets are enabled. Individual timelines, raw events, user/session identifiers and exports are not exposed.
+
+Migration 015 adds a safe preflight for duplicate current session materializations, a partial unique index on the current session/scope/entity/computation-version invariant, and partial reporting-window indexes. Dashboard reads filter to the current Feature Store computation version. Request-local PostgreSQL settings bound query memory and disable per-query parallel workers.
+
+A real Chromium dashboard smoke test verifies six panels, shared reporting periods, suppressed/unavailable states, denied API responses, privacy-safe rendering and a 390x844 viewport using mocked aggregate APIs. Full browser end-to-end from actual consent/event ingestion through the rendered dashboard, deployed Identity/MFA integration, broader privacy/query-composition review and concurrent dashboard load testing remain required. Phase 7 is not accepted yet.
