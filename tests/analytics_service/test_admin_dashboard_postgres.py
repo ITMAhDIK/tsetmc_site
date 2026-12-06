@@ -408,3 +408,72 @@ def test_dashboard_api_blocks_overlapping_windows_against_postgres(seeded_dashbo
     assert first.status_code == 200, first.text
     assert second.status_code == 409, second.text
     assert second.json()["detail"] == "overlapping_reporting_window_temporarily_suppressed"
+
+
+def test_all_dashboard_panels_suppress_metadata_and_metrics_below_k5(verify_analytics_database):
+    """A four-user cohort must not leak through metadata or repeated panels."""
+    from analytics_service.admin_dashboard import (
+        period_bounds, build_data_quality, build_metadata,
+    )
+
+    now = datetime.now(timezone.utc)
+    conn = psycopg.connect(_DSN, row_factory=dict_row)
+    try:
+        with conn.transaction():
+            _ensure_definitions(conn)
+            for _ in range(4):
+                _insert_session_materialization(
+                    conn, user_id=uuid4(), now=now, value=3
+                )
+            start, end = period_bounds("7d", now=now)
+
+            sections = {
+                "overview": build_overview(conn, start=start, end=end, period="7d"),
+                "engagement": build_engagement(conn, start=start, end=end, period="7d"),
+                "features": build_features(conn, start=start, end=end, period="7d"),
+                "navigation": build_navigation(conn, start=start, end=end, period="7d"),
+                "friction": build_friction(conn, start=start, end=end, period="7d"),
+                "data_quality": build_data_quality(conn, start=start, end=end, period="7d"),
+                "metadata": build_metadata(conn, start=start, end=end, period="7d"),
+            }
+
+            for name, section in sections.items():
+                metadata = section["metadata"]
+                assert metadata["availability_status"] == "suppressed", name
+                assert metadata["freshness_status"] == "suppressed", name
+                assert metadata["data_as_of"] is None, name
+                assert metadata["latest_materialization_published_at"] is None, name
+                assert metadata["source_generation"] == {
+                    "phase3_timeline_max": None,
+                    "phase5_friction_max": None,
+                }, name
+
+            assert sections["overview"]["metrics"]["observed_sessions"]["availability_status"] == "suppressed"
+            assert sections["data_quality"]["published_session_materializations_in_period"]["availability_status"] == "suppressed"
+
+            today = now.astimezone(timezone.utc).date().isoformat()
+            today_row = next(
+                item for item in sections["engagement"]["daily_sessions"]
+                if item["date"] == today
+            )
+            assert today_row["availability_status"] == "suppressed"
+            assert today_row["value"] is None
+
+            for panel in ("features", "navigation"):
+                rows = (
+                    sections[panel]["pages"]
+                    if panel == "features"
+                    else sections[panel]["registered_page_views"]
+                )
+                market = next(item for item in rows if item["semantic_id"] == "market")
+                assert market["availability_status"] == "suppressed"
+                assert market["value"] is None
+                assert "distinct_users" not in market
+
+            assert "distinct_users" not in str(sections)
+            raise _RollbackFixture()
+    except _RollbackFixture:
+        pass
+    finally:
+        conn.rollback()
+        conn.close()
