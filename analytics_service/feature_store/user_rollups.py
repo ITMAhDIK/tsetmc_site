@@ -167,7 +167,9 @@ def process_user_job(conn,job,owner):
         if int(locked["requested_generation"])!=int(job["requested_generation"]):
             conn.execute(
                 """UPDATE analytics_user_feature_jobs SET status='pending',lease_owner=NULL,
-                   lease_expires_at=NULL,available_at=now(),updated_at=now() WHERE user_id=%s""",(user_id,)
+                   lease_expires_at=NULL,available_at=now(),
+                   last_error_code='requested_generation_changed_before_rollup',updated_at=now()
+                   WHERE user_id=%s""",(user_id,)
             )
             return False
         missing=conn.execute(
@@ -302,7 +304,9 @@ def process_user_job(conn,job,owner):
         if int(locked["requested_generation"])!=generation:
             conn.execute(
                 """UPDATE analytics_user_feature_jobs SET status='pending',lease_owner=NULL,
-                   lease_expires_at=NULL,available_at=now(),updated_at=now() WHERE user_id=%s""",(user_id,),
+                   lease_expires_at=NULL,available_at=now(),
+                   last_error_code='requested_generation_changed_before_publish',updated_at=now()
+                   WHERE user_id=%s""",(user_id,),
             )
             return False
         now=conn.execute("SELECT now() AS ts").fetchone()["ts"]
