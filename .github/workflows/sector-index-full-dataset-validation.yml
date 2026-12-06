@@ -163,10 +163,14 @@ jobs:
         with:
           name: sector-index-full-dataset-scale-reports
           path: output
-      - name: Install generated static preview into the Pages document root
+      - name: Normalize downloaded full-dataset browser fixtures
         run: |
-          test -f output/docs/sector-indices-preview.js
-          cp output/docs/sector-indices-preview.js docs/sector-indices-preview.js
+          fixture="$(find output -type f -name sector_index_browser_fixture.json -print -quit)"
+          preview="$(find output -type f -name sector-indices-preview.js -print -quit)"
+          test -n "$fixture"
+          test -n "$preview"
+          cp "$fixture" output/sector_index_browser_fixture.json
+          cp "$preview" docs/sector-indices-preview.js
       - name: Install browser test dependencies
         run: |
           npm init -y
