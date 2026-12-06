@@ -68,3 +68,18 @@ The repository audit and documentation set provide a starting contract, but Phas
 ## Final scope statement
 
 Phase 0 documents the observed repository and proposed target. It does not implement event-time fields, new endpoints, SDK changes, workers, feature store, loop detection, personalization, migrations, production deployment or user tracking activation.
+
+## Verification update — 2026-12-06
+
+**Phase 0 remains NEEDS_REVIEW / owner approval required.** The current implementation CI is green, but automated tests cannot approve product, privacy, legal, or operational policy decisions.
+
+The following decisions remain open and must be signed off by the responsible owner before Phase 0 can be closed:
+
+- Event v1 contract, metadata allow-list, and semantic taxonomy.
+- Session inactivity boundary and whether the proposed 30-minute timeout is acceptable.
+- Client clock-skew tolerance and treatment of untrusted timestamps.
+- Consent scope, retention periods, derived-data deletion, and any evidence-retention exception.
+- Performance SLOs, alert thresholds, RPO/RTO, and backup/restore objectives.
+- Durable queue/outbox operating model and feature-flag provider.
+
+The latest implementation verification was run on the database-optimizer branch at commit 79575787e24ab4b2ec41816587a4eab38cc18c61: CI run [47679876794](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794), **772 passed, 7 skipped**. This does not change any NEEDS_REVIEW decision above. No production policy has been inferred or silently approved.
