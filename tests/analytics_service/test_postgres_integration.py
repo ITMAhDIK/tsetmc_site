@@ -2162,18 +2162,24 @@ def test_phase6_incremental_user_rollup_state_tracks_replacements_and_deletes(db
                     session_start_day,source_timeline_generation,source_friction_generation,event_count,
                     page_keys,tab_keys,panel_keys,feature_view_count,interaction_count,
                     repeated_click_candidate_count,friction_available,quality_status)
-                   VALUES (%s,%s,%s,%s,%s,1,0,5,ARRAY['market']::text[],
+                   VALUES (%s,%s,%s,%s,%s,CASE WHEN %s=%s THEN 3 ELSE 5 END,CASE WHEN %s=%s THEN 2 ELSE 4 END,5,ARRAY['market']::text[],
                            ARRAY['overview']::text[],ARRAY['panel-a']::text[],0,1,0,FALSE,'valid')""",
-                (session_id,user_id,now,now,now.date()),
+                (session_id,user_id,now,now,now.date(),session_id,sessions[0][0],session_id,sessions[0][0]),
             )
         state=conn.execute(
             "SELECT session_count,event_count,interaction_count FROM analytics_user_feature_rollup_state WHERE user_id=%s",
             (user_id,),
         ).fetchone()
         assert state=={"session_count":2,"event_count":10,"interaction_count":2}
+        generations=conn.execute(
+            "SELECT max_timeline_generation,max_friction_generation FROM analytics_user_feature_rollup_state WHERE user_id=%s",
+            (user_id,),
+        ).fetchone()
+        assert generations=={"max_timeline_generation":5,"max_friction_generation":4}
         conn.execute(
             """UPDATE analytics_user_feature_contributions
-               SET event_count=6,page_keys=ARRAY['market','portfolio']::text[],
+               SET event_count=6,source_timeline_generation=1,source_friction_generation=0,
+                   page_keys=ARRAY['market','portfolio']::text[],
                    tab_keys=ARRAY['overview','watchlist']::text[],
                    panel_keys=ARRAY['panel-a','panel-b']::text[]
                WHERE analytics_session_id=%s""",
@@ -2189,6 +2195,11 @@ def test_phase6_incremental_user_rollup_state_tracks_replacements_and_deletes(db
             "session_count":1,"event_count":6,"interaction_count":1,
             "partial_session_count":0,"friction_covered_session_count":0,
         }
+        generations=conn.execute(
+            "SELECT max_timeline_generation,max_friction_generation FROM analytics_user_feature_rollup_state WHERE user_id=%s",
+            (user_id,),
+        ).fetchone()
+        assert generations=={"max_timeline_generation":3,"max_friction_generation":2}
         rows=conn.execute(
             """SELECT dimension,count(*)::bigint AS n
                FROM analytics_user_feature_dimension_members WHERE user_id=%s GROUP BY dimension""",
