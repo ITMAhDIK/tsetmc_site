@@ -144,8 +144,37 @@ def run():
                 if not job:
                     raise RuntimeError(f"could_not_claim_user_rollup_{size}")
                 started = time.perf_counter()
-                if not process_user_job(conn, job, f"phase6-benchmark-{size}"):
-                    raise RuntimeError(f"user_rollup_not_published_{size}")
+                owner = f"phase6-benchmark-{size}"
+                if not process_user_job(conn, job, owner):
+                    diagnostics = {
+                        "job": conn.execute(
+                            "SELECT requested_generation,completed_generation,status,lease_owner,lease_expires_at,last_error_code "
+                            "FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,)
+                        ).fetchone(),
+                        "contributions": conn.execute(
+                            "SELECT count(*)::bigint AS n FROM analytics_user_feature_contributions WHERE user_id=%s",
+                            (user_id,),
+                        ).fetchone(),
+                        "checkpoints": conn.execute(
+                            "SELECT count(*)::bigint AS n FROM analytics_reconstruction_checkpoints WHERE user_id=%s",
+                            (user_id,),
+                        ).fetchone(),
+                        "rollup_state": conn.execute(
+                            "SELECT session_count,event_count FROM analytics_user_feature_rollup_state WHERE user_id=%s",
+                            (user_id,),
+                        ).fetchone(),
+                        "consent": conn.execute(
+                            "SELECT product_analytics FROM analytics_consents WHERE user_id=%s", (user_id,)
+                        ).fetchone(),
+                        "pending_reconstruction": conn.execute(
+                            "SELECT EXISTS(SELECT 1 FROM analytics_reconstruction_jobs WHERE user_id=%s "
+                            "AND status IN ('pending','running','failed')) AS pending", (user_id,)
+                        ).fetchone(),
+                    }
+                    raise RuntimeError(
+                        f"user_rollup_not_published_{size}: "
+                        + json.dumps(diagnostics, default=str, sort_keys=True)
+                    )
                 elapsed = time.perf_counter() - started
                 aggregate_plan = _plan(conn, aggregate_query, user_id)
                 distinct_plan = _plan(conn, distinct_query, user_id)
