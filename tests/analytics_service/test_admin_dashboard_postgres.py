@@ -477,3 +477,98 @@ def test_all_dashboard_panels_suppress_metadata_and_metrics_below_k5(verify_anal
     finally:
         conn.rollback()
         conn.close()
+
+
+def test_dashboard_concurrency_pool_contention_and_api_latency(seeded_dashboard_db, monkeypatch):
+    """Exercise all dashboard routes concurrently through the real bounded PG pool."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import ExitStack
+    from statistics import median
+    from time import perf_counter
+    from fastapi.testclient import TestClient
+    from analytics_service.api import app
+    from analytics_service.db import get_conn
+    from analytics_service.identity import current_user
+    import analytics_service.db as analytics_db
+
+    monkeypatch.setenv("ANALYTICS_DATABASE_URL", _DSN)
+    monkeypatch.setenv("ANALYTICS_EXPECTED_DATABASE_NAME", _EXPECTED)
+    monkeypatch.setenv("ANALYTICS_DB_POOL_MIN", "1")
+    monkeypatch.setenv("ANALYTICS_DB_POOL_MAX", "2")
+    monkeypatch.setenv("ANALYTICS_DB_POOL_TIMEOUT_SECONDS", "1")
+
+    principal = _real_dashboard_principal()
+    previous_user = app.dependency_overrides.get(current_user)
+    previous_conn = app.dependency_overrides.get(get_conn)
+    app.dependency_overrides[current_user] = lambda: principal
+    app.dependency_overrides.pop(get_conn, None)
+
+    endpoints = (
+        "overview", "engagement", "features", "navigation",
+        "friction", "data-quality", "metadata",
+    )
+    try:
+        with TestClient(app) as client:
+            pool = analytics_db._POOL
+            assert pool is not None
+            requests = [endpoints[index % len(endpoints)] for index in range(28)]
+
+            def call(endpoint):
+                started = perf_counter()
+                response = client.get(
+                    f"/analytics/admin/dashboard/{endpoint}?period=30d"
+                )
+                return response.status_code, (perf_counter() - started) * 1000, response.text
+
+            with ThreadPoolExecutor(max_workers=12) as executor:
+                results = list(executor.map(call, requests))
+
+            assert all(status == 200 for status, _latency, _body in results), results
+            latencies = sorted(latency for _status, latency, _body in results)
+            p50 = latencies[int((len(latencies) - 1) * 0.50)]
+            p95 = latencies[int((len(latencies) - 1) * 0.95)]
+            p99 = latencies[int((len(latencies) - 1) * 0.99)]
+            assert p95 < 3000, {"p50_ms": p50, "p95_ms": p95, "p99_ms": p99}
+            assert p99 < 5000, {"p50_ms": p50, "p95_ms": p95, "p99_ms": p99}
+
+            stats = pool.get_stats()
+            assert stats.get("requests_waiting", 0) == 0, stats
+            assert stats.get("pool_available") == stats.get("pool_size"), stats
+
+            # Exhaust the two-connection pool deliberately. The API must fail
+            # closed with a bounded 503 rather than hang or open an unpooled DB
+            # connection, then recover after the leases are returned.
+            with ExitStack() as stack:
+                stack.enter_context(pool.connection(timeout=1))
+                stack.enter_context(pool.connection(timeout=1))
+                saturated = client.get(
+                    "/analytics/admin/dashboard/overview?period=30d"
+                )
+                assert saturated.status_code == 503, saturated.text
+                assert saturated.json()["detail"] == "Analytics service is unavailable"
+
+            recovered = client.get(
+                "/analytics/admin/dashboard/overview?period=30d"
+            )
+            assert recovered.status_code == 200, recovered.text
+            final_stats = pool.get_stats()
+            assert final_stats.get("requests_waiting", 0) == 0, final_stats
+            assert final_stats.get("pool_available") == final_stats.get("pool_size"), final_stats
+
+            print({
+                "phase": "phase7_concurrent_dashboard",
+                "requests": len(results),
+                "concurrency": 12,
+                "pool_max": 2,
+                "latency_ms": {"p50": round(p50, 2), "p95": round(p95, 2), "p99": round(p99, 2)},
+                "pool_saturation": "503_then_recovered",
+            })
+    finally:
+        if previous_user is None:
+            app.dependency_overrides.pop(current_user, None)
+        else:
+            app.dependency_overrides[current_user] = previous_user
+        if previous_conn is None:
+            app.dependency_overrides.pop(get_conn, None)
+        else:
+            app.dependency_overrides[get_conn] = previous_conn
