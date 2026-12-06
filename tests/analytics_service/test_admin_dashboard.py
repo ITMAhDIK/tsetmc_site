@@ -211,6 +211,8 @@ class _DashboardFakeConnection:
             return _FakeResult([{"pending": 0, "running": 0, "failed": 0, "expired_leases": 0}])
         if "FROM analytics_feature_materializations" in query and "AS count" in query:
             return _FakeResult([{"count": 0}])
+        if "SELECT (m.observation_window_start AT TIME ZONE 'UTC')::date AS day" in query:
+            return _FakeResult()
         if "WITH current_materializations AS" in query:
             return _FakeResult()
         raise AssertionError("Unexpected dashboard query: " + query[:160])
