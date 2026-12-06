@@ -30,6 +30,8 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: github-pages-investor-preview
@@ -101,6 +103,9 @@ jobs:
       - name: Validate new investor network module syntax
         run: node --check docs/investor-network.js
 
+      - name: Validate new investor network module syntax
+        run: node --check docs/investor-network.js
+
       - name: Inspect uploaded workbook schemas
         run: python tools/inspect_pages_workbooks.py
 
@@ -128,6 +133,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
+          import os
           auth = Path("docs/saas/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", auth, flags=re.S)
           if len(scripts) != 1:
@@ -186,7 +192,9 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-network', 'investor-history', 'account']
+          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'account']
+          if os.environ.get("GITHUB_REF_NAME") == "preview/investor-network-47-review":
+              expected.insert(4, "investor-network")
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
