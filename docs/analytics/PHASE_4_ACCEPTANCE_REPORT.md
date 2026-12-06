@@ -63,3 +63,24 @@ Initial complete successful run (before final benchmark-memory/logging-only refi
 - Synthetic detector benchmark at 100/1k/10k/100k in low/high repetition modes: passed.
 
 Final CI evidence and final branch HEAD will be appended after the final verification run completes.
+
+## Final verification update — 2026-12-06
+
+**Status: PASS_WITH_LIMITATIONS.** The earlier BLOCKED status was due to missing final concurrency/recovery verification. The final implementation verification is now green.
+
+- Verified implementation commit: 79575787e24ab4b2ec41816587a4eab38cc18c61
+- CI: [47679876794 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794)
+- Full repository regression: **772 passed, 7 skipped**.
+- Phase 4 PostgreSQL crash/recovery test passed: test_phase4_process_crash_during_materialization_rolls_back_and_recovers.
+- Concurrent distinct-job claim and expired-owner rejection passed: test_phase4_worker_claims_distinct_jobs_and_rejects_expired_owner.
+- The synthetic detector matrix at 100 / 1k / 10k / 100k entries passed.
+
+### Remaining limitations
+
+- Navigation/page provenance absent from Phase 3 remains ambiguous; it is not promoted to confirmed loop evidence.
+- Multi-client chronology remains partitioned by client and is not interleaved.
+- Dedicated consent-withdrawal-versus-materialization and algorithm-version-rebuild race coverage remains a follow-up verification item.
+- Metrics exporter/alert delivery, production worker deployment, and browser behavior remain unverified outside CI.
+- Cross-session aggregation and admin dashboard remain deferred.
+
+The Phase 4 code/test gate is no longer blocked, but these limitations prevent an unconditional or production-ready PASS.
