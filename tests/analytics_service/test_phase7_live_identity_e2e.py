@@ -150,25 +150,40 @@ def _send_consent_and_event(client, token: str):
     assert consent.status_code == 200, consent.text
 
     now = datetime.now(timezone.utc)
-    event = {
-        "client_event_id": str(uuid4()),
-        "event_schema_version": 1,
-        "client_instance_id": str(uuid4()),
-        "client_sequence": 1,
-        "client_occurred_at": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-        "event_name": "page_view",
-        "page_path": "/market",
-        "page_key": "market",
-        "navigation_id": str(uuid4()),
-    }
+    client_instance_id = str(uuid4())
+    navigation_id = str(uuid4())
+    occurred_at = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    events = [
+        {
+            "client_event_id": str(uuid4()),
+            "event_schema_version": 1,
+            "client_instance_id": client_instance_id,
+            "client_sequence": 1,
+            "client_occurred_at": occurred_at,
+            "event_name": "page_view",
+            "page_path": "/market",
+            "page_key": "market",
+            "navigation_id": navigation_id,
+        },
+        {
+            "client_event_id": str(uuid4()),
+            "event_schema_version": 1,
+            "client_instance_id": client_instance_id,
+            "client_sequence": 2,
+            "client_occurred_at": occurred_at,
+            "event_name": "feature_view",
+            "page_path": "/market",
+            "page_key": "market",
+        },
+    ]
     response = client.post(
         "/analytics/events",
         headers={"Authorization": f"Bearer {token}"},
-        json={"events": [event]},
+        json={"events": events},
     )
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result.get("inserted") == 1, result
+    assert result.get("inserted") == 2, result
 
 
 def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatch):
