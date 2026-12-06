@@ -188,6 +188,8 @@ jobs:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
           expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'account']
+          if os.environ.get("GITHUB_REF_NAME") == "preview/investor-network-47-review":
+              expected.insert(4, "investor-network")
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
