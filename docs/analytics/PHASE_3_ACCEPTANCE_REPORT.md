@@ -104,9 +104,9 @@ The new disposable-database benchmark covers 1k, 10k, and 100k raw events, late-
 
 | Target events | Initial rebuild | Late-arrival replay | SQL execute calls | Python peak |
 |---:|---:|---:|---:|---:|
-| 1,000 | 0.228 s | 0.272 s | 12 | 2.34 MiB |
-| 10,000 | 2.030 s | 2.627 s | 12 | 22.29 MiB |
-| 100,000 | 21.548 s | 27.087 s | 12 | 223.34 MiB |
+| 1,000 | 0.231 s | 0.270 s | 12 | 2.34 MiB |
+| 10,000 | 2.001 s | 2.628 s | 12 | 22.29 MiB |
+| 100,000 | 20.733 s | 27.377 s | 12 | 223.34 MiB |
 
 At 100k, indexed retrieval of 1,000 timeline entries measured p50 3.287 ms, p95 3.707 ms, p99 11.117 ms; EXPLAIN reported a Limit plan with 0 shared read blocks. These are synthetic CI measurements, not production capacity guarantees.
 
