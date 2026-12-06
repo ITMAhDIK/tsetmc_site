@@ -326,3 +326,85 @@ def test_current_session_materialization_invariant_is_enforced_by_unique_index(s
                  row["computation_version"],Jsonb(row["data_quality"]),row["computed_at"],
                  row["published_at"],row["valid_from"]),
             )
+
+
+
+def _call_real_dashboard(endpoint, identity, conn, *, period="7d"):
+    from fastapi.testclient import TestClient
+    from analytics_service.api import app
+    from analytics_service.db import get_conn
+    from analytics_service.identity import current_user
+
+    previous_user = app.dependency_overrides.get(current_user)
+    previous_conn = app.dependency_overrides.get(get_conn)
+    app.dependency_overrides[current_user] = lambda: identity
+    app.dependency_overrides[get_conn] = lambda: conn
+    try:
+        return TestClient(app).get(
+            f"/analytics/admin/dashboard/{endpoint}?period={period}"
+        )
+    finally:
+        if previous_user is None:
+            app.dependency_overrides.pop(current_user, None)
+        else:
+            app.dependency_overrides[current_user] = previous_user
+        if previous_conn is None:
+            app.dependency_overrides.pop(get_conn, None)
+        else:
+            app.dependency_overrides[get_conn] = previous_conn
+
+
+def _real_dashboard_principal(*, roles=None, mfa_verified_at=None):
+    return {
+        "id": uuid4(),
+        "roles": roles or ["superadmin"],
+        "permissions": ["analytics.read"],
+        "mfa_enabled": True,
+        "mfa_verified_at": mfa_verified_at or datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@pytest.mark.parametrize("endpoint", (
+    "overview", "engagement", "features", "navigation",
+    "friction", "data-quality", "metadata",
+))
+def test_dashboard_api_sections_execute_against_postgres(endpoint, seeded_dashboard_db):
+    conn, _ = seeded_dashboard_db
+    response = _call_real_dashboard(
+        endpoint, _real_dashboard_principal(), conn,
+    )
+    assert response.status_code == 200, response.text
+    assert "owner_user_id" not in response.text
+    assert "analytics_session_id" not in response.text
+    assert "source_event_id" not in response.text
+    if endpoint == "overview":
+        assert response.json()["metrics"]["observed_sessions"]["value"] == 5
+
+
+def test_dashboard_api_persists_authorization_denial_to_postgres(seeded_dashboard_db):
+    conn, _ = seeded_dashboard_db
+    actor = _real_dashboard_principal(roles=["user"])
+    response = _call_real_dashboard("overview", actor, conn)
+    assert response.status_code == 403
+    row = conn.execute(
+        """SELECT action,target_type,target_id
+             FROM analytics_audit_logs
+            WHERE actor_user_id=%s AND target_type='admin_analytics_authorization'
+            ORDER BY created_at DESC LIMIT 1""",
+        (actor["id"],),
+    ).fetchone()
+    assert row == {
+        "action": "analytics.dashboard.authorization_denied",
+        "target_type": "admin_analytics_authorization",
+        "target_id": "permission_denied",
+    }
+
+
+def test_dashboard_api_blocks_overlapping_windows_against_postgres(seeded_dashboard_db):
+    conn, _ = seeded_dashboard_db
+    actor = _real_dashboard_principal()
+    first = _call_real_dashboard("overview", actor, conn, period="7d")
+    second = _call_real_dashboard("engagement", actor, conn, period="30d")
+    assert first.status_code == 200, first.text
+    assert second.status_code == 409, second.text
+    assert second.json()["detail"] == "overlapping_reporting_window_temporarily_suppressed"
