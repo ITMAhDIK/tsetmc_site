@@ -122,6 +122,45 @@ def _http_json(url: str, *, method: str = "GET", token: str | None = None,
         raise AssertionError(f"HTTP request failed for {url}: {exc}") from exc
 
 
+class _LiveResponse:
+    def __init__(self, status_code: int, payload: dict):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = json.dumps(payload, ensure_ascii=False)
+
+    def json(self):
+        return self._payload
+
+
+class _LiveAnalyticsClient:
+    """Small urllib client so the live acceptance test has no extra HTTP dependency."""
+    def __init__(self, base_url: str):
+        self.base_url = base_url.rstrip("/")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def _request(self, method: str, path: str, *, headers=None, json_body=None):
+        authorization = (headers or {}).get("Authorization", "")
+        token = authorization.removeprefix("Bearer ").strip() or None
+        status, payload = _http_json(
+            self.base_url + path, method=method, token=token, payload=json_body
+        )
+        return _LiveResponse(status, payload)
+
+    def get(self, path: str, *, headers=None):
+        return self._request("GET", path, headers=headers)
+
+    def put(self, path: str, *, headers=None, json=None):
+        return self._request("PUT", path, headers=headers, json_body=json)
+
+    def post(self, path: str, *, headers=None, json=None):
+        return self._request("POST", path, headers=headers, json_body=json)
+
+
 def _process_analytics_jobs():
     from analytics_service.timeline import run_once as reconstruct_once
     from analytics_service.feature_store.worker import run_once as feature_once
@@ -284,8 +323,7 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
         assert principal["principal"]["mfa_enabled"] is True
         assert principal["principal"]["mfa_verified_at"] is not None
 
-        import httpx
-        with httpx.Client(base_url=analytics_url, timeout=10) as client:
+        with _LiveAnalyticsClient(analytics_url) as client:
             assert client.get("/ready").status_code == 200
 
             # First four distinct owners: all dashboard panels must render a
@@ -468,4 +506,5 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
                     )
         if IDENTITY_EXPECTED == "tloomberg_identity_test" and identity_ids:
             with psycopg.connect(IDENTITY_DSN) as conn:
+                conn.execute("DELETE FROM sessions WHERE user_id = ANY(%s)", (identity_ids,))
                 conn.execute("DELETE FROM users WHERE id = ANY(%s)", (identity_ids,))
