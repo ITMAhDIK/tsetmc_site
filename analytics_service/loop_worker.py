@@ -101,7 +101,8 @@ def _persist(conn, job, session, rows, candidates):
         ).fetchone()
         locked_job = conn.execute(
             """SELECT source_generation FROM analytics_loop_detection_jobs
-               WHERE id=%s AND status='running' AND lease_owner=%s FOR UPDATE""",
+               WHERE id=%s AND status='running' AND lease_owner=%s
+                 AND lease_expires_at > clock_timestamp() FOR UPDATE""",
             (job["id"], job["lease_owner"]),
         ).fetchone()
         if (not checkpoint or not locked_job
@@ -160,13 +161,16 @@ def _persist(conn, job, session, rows, candidates):
                            VALUES (%s,%s,%s)""",
                         (occurrence_id,observation.timeline_entry_id,position),
                     )
-        conn.execute(
+        completed = conn.execute(
             """UPDATE analytics_loop_detection_jobs
                SET status='completed',lease_owner=NULL,lease_expires_at=NULL,
                    last_error_code=NULL,updated_at=now()
-               WHERE id=%s AND source_generation=%s AND status='running' AND lease_owner=%s""",
+               WHERE id=%s AND source_generation=%s AND status='running' AND lease_owner=%s
+                 AND lease_expires_at > clock_timestamp()""",
             (job["id"],job["source_generation"],job["lease_owner"]),
-        )
+        ).rowcount
+        if completed != 1:
+            raise RuntimeError("loop_detection_lease_lost_before_commit")
         # Re-run Phase 5 against the same timeline generation now that a
         # versioned Phase 4 projection has completed. Loop evidence is context only.
         conn.execute(
