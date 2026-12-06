@@ -202,21 +202,56 @@ def reconstruct_identity_session(conn, *, user_id, identity_session_id, generati
                  min(r["occurred_at"] for r in values),completed,primary["event_name"],outcome,
                  "incomplete" if outcome=="incomplete" else ("best_effort" if multi else "trusted"),
                  RECONSTRUCTION_VERSION))
-        for position,(row,status) in enumerate(zip(rows,statuses),1):
-            conn.execute(
-                """INSERT INTO analytics_timeline_entries
-                   (analytics_session_id,source_event_id,user_id,identity_session_id,client_instance_id,
-                    navigation_id,interaction_id,event_name,page_key,tab_key,panel_key,target_id,
-                    scroll_container_id,effective_event_time,received_at,event_order,client_sequence,
-                    timeline_position,chronology_status,sequence_gap_before,description_code,
-                    reconstruction_version,entry_status)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                (sid,row["id"],user_id,identity_session_id,row["client_instance_id"],row["navigation_id"],
-                 row["interaction_id"],row["event_name"],row["page_key"],row["tab_key"],row["panel_key"],
-                 row["target_id"],row["scroll_container_id"],row["occurred_at"],row["received_at"],
-                 row["event_order"],row["client_sequence"],position,status,row["id"] in gaps,
-                 DESCRIPTIONS.get(row["event_name"],"unknown_event"),RECONSTRUCTION_VERSION,
-                 "legacy" if status=="legacy_unavailable" else ("incomplete" if status in {"ambiguous","clock_skew_suspect"} else "observed")))
+        # Bulk materialize the ordered timeline in one PostgreSQL statement.
+        # The previous per-event INSERT loop caused 100k network round trips for
+        # a 100k-event session; typed UNNEST arrays preserve row order and nulls.
+        conn.execute(
+            """INSERT INTO analytics_timeline_entries
+               (analytics_session_id,source_event_id,user_id,identity_session_id,client_instance_id,
+                navigation_id,interaction_id,event_name,page_key,tab_key,panel_key,target_id,
+                scroll_container_id,effective_event_time,received_at,event_order,client_sequence,
+                timeline_position,chronology_status,sequence_gap_before,description_code,
+                reconstruction_version,entry_status)
+               SELECT %s,src.source_event_id,%s,%s,src.client_instance_id,
+                      src.navigation_id,src.interaction_id,src.event_name,src.page_key,src.tab_key,
+                      src.panel_key,src.target_id,src.scroll_container_id,src.effective_event_time,
+                      src.received_at,src.event_order,src.client_sequence,src.timeline_position,
+                      src.chronology_status,src.sequence_gap_before,src.description_code,%s,
+                      src.entry_status
+               FROM unnest(
+                 %s::uuid[],%s::uuid[],%s::uuid[],%s::uuid[],%s::text[],%s::text[],%s::text[],
+                 %s::text[],%s::text[],%s::text[],%s::timestamptz[],%s::timestamptz[],
+                 %s::bigint[],%s::bigint[],%s::integer[],%s::text[],%s::boolean[],%s::text[],
+                 %s::text[]
+               ) AS src(source_event_id,client_instance_id,navigation_id,interaction_id,event_name,
+                       page_key,tab_key,panel_key,target_id,scroll_container_id,effective_event_time,
+                       received_at,event_order,client_sequence,timeline_position,chronology_status,
+                       sequence_gap_before,description_code,entry_status)""",
+            (
+                sid,user_id,identity_session_id,RECONSTRUCTION_VERSION,
+                [row["id"] for row in rows],
+                [row["client_instance_id"] for row in rows],
+                [row["navigation_id"] for row in rows],
+                [row["interaction_id"] for row in rows],
+                [row["event_name"] for row in rows],
+                [row["page_key"] for row in rows],
+                [row["tab_key"] for row in rows],
+                [row["panel_key"] for row in rows],
+                [row["target_id"] for row in rows],
+                [row["scroll_container_id"] for row in rows],
+                [row["occurred_at"] for row in rows],
+                [row["received_at"] for row in rows],
+                [row["event_order"] for row in rows],
+                [row["client_sequence"] for row in rows],
+                list(range(1,len(rows)+1)),
+                statuses,
+                [row["id"] in gaps for row in rows],
+                [DESCRIPTIONS.get(row["event_name"],"unknown_event") for row in rows],
+                ["legacy" if status=="legacy_unavailable"
+                 else ("incomplete" if status in {"ambiguous","clock_skew_suspect"} else "observed")
+                 for status in statuses],
+            ),
+        )
         conn.execute(
             """INSERT INTO analytics_reconstruction_checkpoints
                (user_id,identity_session_id,processed_generation,last_event_order,reconstruction_version,processed_at)
