@@ -13,7 +13,7 @@ All reporting metrics are derived from current, published, fresh Phase 6 Feature
 | Overview | Repeated-click candidates | `session_repeated_click_burst_count` | Phase 5 candidate evidence only |
 | Engagement | Interaction events | `session_feature_interaction_count` | Aggregate count; producer coverage may be partial |
 | Engagement | Navigation path steps | `session_navigation_path_length` | Aggregate count |
-| Engagement | Daily interactions | `session_feature_interaction_count` grouped by UTC day | Each day independently requires k=5; complementary suppression applies |
+| Engagement | Daily sessions | Session materializations grouped by UTC session-start day | Each day independently requires k=5 distinct users; complementary suppression applies. This is a session-start series, not an event-time interaction series |
 | Features | Page views | `page_feature_view_count` | Registered page semantic IDs only |
 | Features | Tab views | `tab_view_count` | Registered tab semantic IDs only |
 | Features | Panel views | `panel_view_count` | Registered panel semantic IDs only |

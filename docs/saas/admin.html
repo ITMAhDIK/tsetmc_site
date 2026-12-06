@@ -357,9 +357,9 @@
       results.append(node('p','منبع: Feature Store فاز ۶ · حداقل گروه آماری: ۵ کاربر · منطقه زمانی: UTC','muted'));
       results.append(metricsPanel('نمای کلی',overview.metrics));
       results.append(metricsPanel('تعامل و مشارکت',engagement.metrics));
-      const daily=panel('روند روزانه تعاملات');
+      const daily=panel('روند روزانه جلسات بر اساس روز شروع');
       const chart=node('div',null,'row');chart.style.alignItems='end';chart.style.minHeight='150px';chart.style.gap='7px';
-      const series=engagement.daily_interactions||[];
+      const series=engagement.daily_sessions||[];
       const max=Math.max(1,...series.filter(x=>x.availability_status==='available').map(x=>Number(x.value)||0));
       series.forEach(item=>{
         const column=node('div',null,'stack');column.style.alignItems='center';column.style.minWidth='18px';
@@ -369,7 +369,7 @@
         column.append(bar,node('small',item.date.slice(5)));
         chart.append(column);
       });
-      daily.append(chart,node('small','روزهای دارای کمتر از ۵ کاربر و روزهای دارای داده مکمل پنهان نمایش داده نمی‌شوند.','muted'));
+      daily.append(chart,node('small','تعداد جلسات بر اساس روز شروع در UTC است؛ روزهای دارای کمتر از ۵ کاربر یا دارای مکمل پنهان، مقدار ندارند.','muted'));
       results.append(daily);
       results.append(dimensionPanel('مشاهده صفحات ثبت‌شده',features.pages));
       results.append(dimensionPanel('مشاهده تب‌ها',features.tabs));

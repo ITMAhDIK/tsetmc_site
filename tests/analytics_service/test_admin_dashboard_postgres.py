@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from analytics_service.admin_dashboard import (
-    aggregate_feature_values, present_metric, register_dashboard_query,
+    aggregate_feature_values, present_metric, register_dashboard_query, _daily_series,
     record_dashboard_denial,
 )
 from analytics_service.feature_store.worker import _ensure_definitions
@@ -145,6 +145,10 @@ def test_feature_store_aggregates_enforce_k5_and_do_not_return_identifiers(verif
                 assert metric["distinct_users"] == 5
                 assert "owner_user_id" not in metric
                 assert "analytics_session_id" not in metric
+                day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                daily = _daily_series(conn, start=day_start, end=day_start + timedelta(days=1))
+                assert daily[0]["availability_status"] == "available"
+                assert daily[0]["value"] == 5
                 raise _RollbackFixture()
         except _RollbackFixture:
             pass

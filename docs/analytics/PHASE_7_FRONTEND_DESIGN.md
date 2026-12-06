@@ -10,7 +10,7 @@ Reuse the existing static admin console in `docs/saas/admin.html`. The existing 
 
 ## Presentation
 - Executive metric cards with availability and quality labels.
-- Engagement metric cards and a daily interaction bar chart.
+- Engagement metric cards and a daily session-start bar chart (not an event-time interaction series).
 - Registered page/tab/panel view tables.
 - Navigation metric cards and semantic surface breakdowns.
 - Candidate-only friction cards and registered target table.
