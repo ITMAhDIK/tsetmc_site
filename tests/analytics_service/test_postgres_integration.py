@@ -2418,7 +2418,7 @@ def test_phase3_worker_fences_stale_generation_and_reclaims_expired_lease(client
             (stale_job["id"],),
         )
         conn.commit()
-        with pytest.raises(ReconstructionLeaseLost, match="generation_lease_lost"):
+        with pytest.raises(ReconstructionLeaseLost, match="reconstruction_job_lease_or_generation_lost"):
             reconstruct_identity_session(
                 conn, user_id=stale_job["user_id"],
                 identity_session_id=stale_job["identity_session_id"],
