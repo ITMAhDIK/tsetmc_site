@@ -56,9 +56,9 @@ All previously accepted Phase 6 limitations remain unchanged and are not classif
 **CI technical gates: PASS. Production acceptance: still IN_PROGRESS.**
 
 - Verified implementation commit: 79575787e24ab4b2ec41816587a4eab38cc18c61
-- CI: [47679876794 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794)
+- CI: [47680876638 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47680876638)
 - Full repository regression: **772 passed, 7 skipped**.
-- Live Identity-to-dashboard E2E: **1 passed in 5.96 s**.
+- Live Identity-to-dashboard E2E: **1 passed in 10.39 s**.
 - Concurrent dashboard test: **1 passed**.
 
 ### Updated dashboard load evidence
