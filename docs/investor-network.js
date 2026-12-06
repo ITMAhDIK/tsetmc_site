@@ -132,7 +132,11 @@
     const edges=[...edgeMap.values()].map(e=>({from:e.from,to:e.to,type:"coholding",shared_instruments:e.families.size,shared_dates:e.dates.size,instrument_examples:[...e.families].slice(0,10),first_date:[...e.dates].sort()[0],last_date:[...e.dates].sort().slice(-1)[0]}));
     const degree={}; edges.forEach(e=>{degree[e.from]=(degree[e.from]||0)+1;degree[e.to]=(degree[e.to]||0)+1;});
     const adj={}; edges.forEach(e=>{(adj[e.from] ||= []).push(e.to);(adj[e.to] ||= []).push(e.from);});
-    Object.keys(investors).forEach(id=>investors[id].network=(adj[id]||[]).sort((a,b)=>(degree[b]||0)-(degree[a]||0)||a.localeCompare(b)));
+    Object.keys(investors).forEach(id=>investors[id].network=(adj[id]||[]).sort((a,b)=>{
+      const ea=edges.find(e=>(e.from===id&&e.to===a)||(e.to===id&&e.from===a))||{};
+      const eb=edges.find(e=>(e.from===id&&e.to===b)||(e.to===id&&e.from===b))||{};
+      return (eb.shared_instruments||0)-(ea.shared_instruments||0) || (eb.shared_dates||0)-(ea.shared_dates||0) || a.localeCompare(b);
+    }));
     const increases=new Map();
     allRows.filter(r=>r.status==="observed" && r.shares_change>0 && r.previous_date && r.previous_date<r.date).forEach(r=>{
       const fam=meta[r.symbol].family;
@@ -252,11 +256,11 @@
         let edges = data.edges;
         let nodes = [];
         if (selectedId && data.investors[selectedId]) {
-          const linked = new Set([selectedId, ...(data.investors[selectedId].network || [])]);
+          const leaderPairs = data.leader_relations.filter(e => e.leader_id === selectedId || e.follower_id === selectedId);
+          const linked = new Set([selectedId, ...(data.investors[selectedId].network || []), ...leaderPairs.map(e => e.leader_id), ...leaderPairs.map(e => e.follower_id)]);
           ids = Array.from(linked);
           edges = data.edges.filter(e => linked.has(e.from) && linked.has(e.to));
-          const leaderEdges = data.leader_relations.filter(e => e.leader_id === selectedId || e.follower_id === selectedId)
-            .map(e => ({from:e.leader_id,to:e.follower_id,type:"leader",shared_instruments:0,shared_dates:0}));
+          const leaderEdges = leaderPairs.map(e => ({from:e.leader_id,to:e.follower_id,type:"leader",shared_instruments:0,shared_dates:0}));
           edges = edges.concat(leaderEdges);
           nodes = ids.map(id => ({
             id, label: id, title: "شناسه سهام‌دار: " + id,
@@ -337,17 +341,12 @@
           }
         });
         networkRef.current.on("click", params => {
-          if (selectedId || view === "sector") {
-            if (params.nodes.length) {
-              const id = String(params.nodes[0]);
-              if (data.investors[id]) { setSelectedId(id); setQuery(id); setView("investor"); }
-            }
-          } else if (showAll && params.nodes.length) {
-            const id = String(params.nodes[0]);
-            if (data.investors[id]) { setSelectedId(id); setQuery(id); setView("investor"); }
-          } else if (params.nodes.length && String(params.nodes[0]).startsWith("sector:")) {
-            setSector(String(params.nodes[0]).slice(7));
-            setView("sector");
+          if (!params.nodes.length) return;
+          const id = String(params.nodes[0]);
+          if (id.startsWith("sector:")) {
+            setSector(id.slice(7)); setSelectedId(""); setView("sector"); setSelectedPosition(null);
+          } else if (data.investors[id]) {
+            setSelectedId(id); setQuery(id); setView("investor"); setSector(""); setSelectedPosition(null);
           }
         });
         networkRef.current.on("doubleClick", params => {
@@ -437,7 +436,7 @@
           searchResults.length > 0 && !selectedId ? h("div", { className: "inw-search-results" }, searchResults.map(id => h("button", { key: id, onClick: () => selectInvestor(id) }, id))) : null
         ),
         h("div", { className: "inw-filter-row" },
-          h("label", { className: "inw-check" }, h("input", { type: "checkbox", checked: showAll, onChange: e => { setShowAll(e.target.checked); if (!selectedId) setView("market"); } }), "نمایش تمام سهامداران به‌صورت گره‌های جداگانه"),
+          h("label", { className: "inw-check" }, h("input", { type: "checkbox", checked: showAll, onChange: e => { setShowAll(e.target.checked); if (!selectedId) setView("market"); } }), "نمایش همهٔ سهامداران و گروه‌ها"),
           h("label", null, "نمایش بر اساس گروه بورسی"),
           h("select", { value: sector, onChange: e => { setSector(e.target.value); setSelectedId(""); setView(e.target.value ? "sector" : "market"); setSelectedPosition(null); } },
             h("option", { value: "" }, "همهٔ گروه‌ها"),
