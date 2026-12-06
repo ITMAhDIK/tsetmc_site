@@ -188,6 +188,10 @@ jobs:
         run: |
           python -m py_compile analytics_service/feature_store/user_rollups.py scripts/benchmark_analytics_user_rollups.py
           PYTHONPATH=. python scripts/benchmark_analytics_user_rollups.py
+      - name: Benchmark Phase 7 admin dashboard aggregation on disposable PostgreSQL
+        run: |
+          python -m py_compile analytics_service/admin_dashboard.py scripts/benchmark_admin_analytics_dashboard.py
+          PYTHONPATH=. python scripts/benchmark_admin_analytics_dashboard.py
       - name: Run Analytics unit and PostgreSQL integration tests
         run: python -m pytest -q tests/analytics_service tests/architecture/test_analytics_microservice.py
       - name: Run Commerce service PostgreSQL/API tests
