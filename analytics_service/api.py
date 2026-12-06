@@ -15,6 +15,7 @@ from analytics_service.db import get_conn, lifespan_pool
 from analytics_service.identity import current_user
 from analytics_service.friction.api import router as friction_router
 from analytics_service.feature_store.api import router as feature_router
+from analytics_service.admin_dashboard_api import router as admin_dashboard_router
 from analytics_service.service import (
     DEFAULT_RETENTION_DAYS, get_consent, heatmap, normalize_page_path,
     funnel, overview, purge_expired_events, retention,
@@ -617,5 +618,6 @@ def ready(conn=Depends(get_conn)):
 from analytics_service.event_time_api import router as event_time_router
 router.include_router(friction_router)
 router.include_router(feature_router)
+router.include_router(admin_dashboard_router)
 app.include_router(event_time_router)
 app.include_router(router)

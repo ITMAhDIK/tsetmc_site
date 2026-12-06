@@ -78,11 +78,17 @@ There is no user-level historical PIT endpoint and no administrative Feature Sto
 
 Phase 6 is technically accepted for downstream UI work that respects feature availability, provenance, freshness and the Phase 4/5 restrictions. This is not production deployment sign-off.
 
-### Phase 7 — Admin Analytics Dashboard
+### Phase 7 — Admin Analytics Dashboard (implementation in progress)
 
-Phase 7 is a separate, read-only aggregate presentation/aggregation layer. Before implementation, its own scope and acceptance prompt must be followed. It must reuse existing Phase 0–6 data and workers rather than creating a duplicate ingestion pipeline, reconstruction engine or Feature Store.
+Phase 7 is a read-only aggregate presentation/aggregation layer. It consumes current, published, fresh Phase 6 Feature Store materializations and existing Feature Store job-health state. It does not create a duplicate ingestion pipeline, reconstruction engine, friction/loop detector, or Feature Store.
 
-The Phase 7 dashboard must not expose individual user timelines, raw events, private identifiers or payloads as aggregate dashboard content. Any privileged user-level inspection remains subject to existing authorization, recent MFA and audit controls. Aggregate cohort suppression and anti-differencing protections must be enforced server-side.
+The current implementation adds admin dashboard endpoints under `/analytics/admin/dashboard/*` and connects the existing Product Analytics tab in `docs/saas/admin.html` to those endpoints. Dashboard authorization is enforced server-side through Identity introspection, `analytics.read`, an admin/superadmin role, and recent privileged MFA. Dashboard reads and denied/suppressed access attempts use the existing append-only Analytics audit log.
+
+Behavioral aggregates require at least five distinct users. Complementary suppression and a serialized 24-hour overlapping-window guard protect against straightforward differencing. The dashboard does not expose individual user timelines, session identifiers, raw events or payloads.
+
+Accepted Phase 6 limitations remain authoritative: user rollups are lifetime-scoped and are not used as historical date-filtered metrics; Phase 4 loop measures and active duration remain unavailable; Phase 5 repeated-click evidence remains candidate-only. Phase 7 must preserve these states rather than fill them with zeros or inferred values.
+
+Implementation and acceptance evidence is tracked in `docs/analytics/PHASE_7_*.md`. Phase 7 is not marked accepted until API, PostgreSQL, security/privacy, browser/end-to-end and performance gates have actual passing evidence.
 
 ### Explicitly out of scope here
 

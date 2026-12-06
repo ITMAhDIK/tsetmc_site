@@ -45,11 +45,14 @@ test('admin console is same-origin, MFA-first and points to real API route famil
     '/admin/subscriptions', '/admin/payments/orders',
     '/admin/withdrawals', '/admin/referrals', '/admin/audit-logs',
     '/support/manage/tickets', '/support/manage/faq',
-    '/analytics/admin/overview', '/analytics/admin/pages',
-    '/analytics/admin/paths',
+    '/analytics/admin/dashboard/overview', '/analytics/admin/dashboard/engagement',
+    '/analytics/admin/dashboard/features', '/analytics/admin/dashboard/navigation',
+    '/analytics/admin/dashboard/friction', '/analytics/admin/dashboard/data-quality',
   ]) {
     assert.ok(html.includes(route), 'admin UI must call ' + route);
   }
+  assert.doesNotMatch(html, /\/analytics\/admin\/(overview|pages|paths)/);
+  assert.match(html, /period='\+encodeURIComponent\(period\.value\)/);
   assert.match(html, /credentials:'include'/);
 });
 

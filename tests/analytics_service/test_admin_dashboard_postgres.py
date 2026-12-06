@@ -1,0 +1,206 @@
+"""PostgreSQL integration coverage for the Phase 7 aggregate dashboard."""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from analytics_service.admin_dashboard import (
+    aggregate_feature_values, present_metric, register_dashboard_query,
+    record_dashboard_denial,
+)
+from analytics_service.feature_store.worker import _ensure_definitions
+
+_DSN = os.getenv("ANALYTICS_TEST_DATABASE_URL", "").strip()
+_EXPECTED = os.getenv("ANALYTICS_TEST_DATABASE_NAME", "").strip()
+pytestmark = pytest.mark.skipif(
+    not _DSN or not _EXPECTED,
+    reason="requires a separately named disposable Analytics PostgreSQL database",
+)
+
+
+class _RollbackFixture(Exception):
+    pass
+
+
+
+@pytest.fixture(autouse=True)
+def verify_analytics_database():
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
+        if actual != _EXPECTED:
+            pytest.fail("refusing Phase 7 integration tests against an unexpected database")
+        required = (
+            "analytics_sessions", "analytics_audit_logs",
+            "analytics_feature_materializations", "analytics_feature_values",
+            "analytics_feature_definitions",
+        )
+        row = conn.execute(
+            "SELECT " + ", ".join(
+                f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in required
+            )
+        ).fetchone()
+        missing = [name for name in required if not row[name]]
+        if missing:
+            pytest.fail("Analytics migrations are incomplete: " + ", ".join(missing))
+
+
+def _insert_session_materialization(conn, *, user_id, now, value):
+    session_id = uuid4()
+    conn.execute(
+        """INSERT INTO analytics_sessions
+           (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+            session_policy_version,reconstruction_status,reconstruction_version,event_count)
+           VALUES (%s,%s,%s,%s,%s,'ended_observed','identity-session-v1','trusted','journey-v1',3)""",
+        (session_id, user_id, uuid4(), now - timedelta(minutes=5), now),
+    )
+    materialization_id = conn.execute(
+        """INSERT INTO analytics_feature_materializations
+           (owner_user_id,analytics_session_id,entity_scope,entity_id,
+            observation_window_start,observation_window_end,knowledge_cutoff,
+            source_generations,source_schema_versions,computation_version,
+            materialization_version,data_quality,publication_status,computed_at,
+            published_at,valid_from)
+           VALUES (%s,%s,'session',%s,%s,%s,%s,%s,%s,'behavioral-features-v1',
+                   1,%s,'published',%s,%s,%s) RETURNING id""",
+        (user_id, session_id, str(session_id), now - timedelta(minutes=5), now,
+         now, Jsonb({"phase3_timeline": 1, "phase5_friction": 0}),
+         Jsonb({"phase3_timeline": "journey-v1"}),
+         Jsonb({"status": "valid"}), now, now, now),
+    ).fetchone()["id"]
+    conn.execute(
+        """INSERT INTO analytics_feature_values
+           (materialization_id,feature_key,definition_version,value,value_type,
+            availability_status,reason_code,quality,source_generation_refs)
+           VALUES (%s,'session_navigation_count',1,%s,'integer','available',NULL,%s,%s)""",
+        (materialization_id, Jsonb(value), Jsonb({"status": "valid"}),
+         Jsonb({"phase3_timeline": 1})),
+    )
+    page_materialization_id = conn.execute(
+        """INSERT INTO analytics_feature_materializations
+           (owner_user_id,analytics_session_id,entity_scope,entity_id,
+            observation_window_start,observation_window_end,knowledge_cutoff,
+            source_generations,source_schema_versions,computation_version,
+            materialization_version,data_quality,publication_status,computed_at,
+            published_at,valid_from)
+           VALUES (%s,%s,'page',%s,%s,%s,%s,%s,%s,'behavioral-features-v1',
+                   1,%s,'published',%s,%s,%s) RETURNING id""",
+        (user_id, session_id, f"{session_id}:market", now - timedelta(minutes=5), now,
+         now, Jsonb({"phase3_timeline": 1}),
+         Jsonb({"phase3_timeline": "journey-v1"}),
+         Jsonb({"status": "partial"}), now, now, now),
+    ).fetchone()["id"]
+    conn.execute(
+        """INSERT INTO analytics_feature_values
+           (materialization_id,feature_key,definition_version,value,value_type,
+            availability_status,reason_code,quality,source_generation_refs)
+           VALUES (%s,'page_feature_view_count',1,%s,'integer','available',NULL,%s,%s)""",
+        (page_materialization_id, Jsonb(2), Jsonb({"status": "partial"}),
+         Jsonb({"phase3_timeline": 1})),
+    )
+
+
+def test_feature_store_aggregates_enforce_k5_and_do_not_return_identifiers(verify_analytics_database):
+    now = datetime.now(timezone.utc)
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
+        if actual != _EXPECTED:
+            pytest.fail("refusing Phase 7 integration test against an unexpected database")
+        try:
+            with conn.transaction():
+                _ensure_definitions(conn)
+                small_users = []
+                for _ in range(4):
+                    user_id = uuid4()
+                    small_users.append(user_id)
+                    _insert_session_materialization(conn, user_id=user_id, now=now, value=3)
+                suppressed_rows = aggregate_feature_values(
+                    conn, scope="session", feature_keys=("session_navigation_count",),
+                    start=now - timedelta(days=1), end=now + timedelta(seconds=1),
+                )
+                suppressed = present_metric(
+                    suppressed_rows.get("session_navigation_count"),
+                    feature_key="session_navigation_count",
+                )
+                assert suppressed["availability_status"] == "suppressed"
+                assert suppressed["value"] is None
+                assert "distinct_users" not in suppressed
+
+                conn.execute("DELETE FROM analytics_sessions WHERE user_id = ANY(%s)", (small_users,))
+                for _ in range(5):
+                    _insert_session_materialization(conn, user_id=uuid4(), now=now, value=3)
+                rows = aggregate_feature_values(
+                    conn, scope="session", feature_keys=("session_navigation_count",),
+                    start=now - timedelta(days=1), end=now + timedelta(seconds=1),
+                )
+                metric = present_metric(rows["session_navigation_count"],
+                                        feature_key="session_navigation_count")
+                assert metric["availability_status"] == "available"
+                assert metric["value"] == 15
+                assert metric["distinct_users"] == 5
+                assert "owner_user_id" not in metric
+                assert "analytics_session_id" not in metric
+                raise _RollbackFixture()
+        except _RollbackFixture:
+            pass
+        finally:
+            conn.rollback()
+
+
+def test_dashboard_query_ledger_allows_same_window_and_blocks_overlapping_window(verify_analytics_database):
+    actor_id = uuid4()
+    start = datetime(2098, 4, 1, tzinfo=timezone.utc)
+    end = start + timedelta(days=7)
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        try:
+            with conn.transaction():
+                assert register_dashboard_query(
+                    conn, actor_id=actor_id, start=start, end=end, section="overview"
+                )
+                assert register_dashboard_query(
+                    conn, actor_id=actor_id, start=start, end=end, section="features"
+                )
+                assert not register_dashboard_query(
+                    conn, actor_id=actor_id, start=start + timedelta(days=2),
+                    end=end + timedelta(days=5), section="overview"
+                )
+                raise _RollbackFixture()
+        except _RollbackFixture:
+            pass
+        finally:
+            conn.rollback()
+
+
+
+def test_dashboard_authorization_denial_is_audited_without_behavioral_payload(verify_analytics_database):
+    actor_id = uuid4()
+    with psycopg.connect(_DSN, row_factory=dict_row) as conn:
+        try:
+            with conn.transaction():
+                record_dashboard_denial(
+                    conn, actor_id=actor_id, reason="recent_mfa_required",
+                    request_id="phase7-test-request",
+                )
+                row = conn.execute(
+                    """SELECT action,target_type,target_id,request_id
+                       FROM analytics_audit_logs
+                       WHERE actor_user_id=%s AND target_type='admin_analytics_authorization'
+                       ORDER BY created_at DESC LIMIT 1""",
+                    (actor_id,),
+                ).fetchone()
+                assert row == {
+                    "action": "analytics.dashboard.authorization_denied",
+                    "target_type": "admin_analytics_authorization",
+                    "target_id": "recent_mfa_required",
+                    "request_id": "phase7-test-request",
+                }
+                raise _RollbackFixture()
+        except _RollbackFixture:
+            pass
+        finally:
+            conn.rollback()

@@ -285,16 +285,116 @@
     p.append(table(['شناسه','سؤال','وضعیت','ترتیب','عملیات'],rows));show(p);
   }
   async function loadAnalytics(){
-    const [overview,pages,paths]=await Promise.all([
-      api('/analytics/admin/overview?days=30'),
-      api('/analytics/admin/pages?days=30&limit=20'),
-      api('/analytics/admin/paths?days=30&limit=20')
-    ]);
-    const p=panel('گزارش تحلیل محصول');
-    p.append(node('h2','نمای کلی ۳۰ روزه'),node('pre',JSON.stringify(overview.overview||overview,null,2)));
-    p.append(node('h2','صفحات پرتردد'),table(['مسیر','بازدید'],(pages.pages||[]).map(x=>[x.page_path,x.views])));
-    p.append(node('h2','مسیرهای تکرارشونده'),table(['مسیر','تعداد تکرار'],(paths.paths||[]).map(x=>[x.path_sequence||JSON.stringify(x),x.repetitions])));
-    show(p);
+    const p=panel('داشبورد تحلیل رفتاری');
+    const toolbar=node('div',null,'toolbar'),period=node('select'),results=node('div',null,'stack');
+    [['۷ روز اخیر','7d'],['۳۰ روز اخیر','30d'],['۹۰ روز اخیر','90d']].forEach(([label,value])=>{
+      const option=node('option',label);option.value=value;period.append(option);
+    });
+    period.value='30d';
+    const labels={
+      observed_sessions:'جلسات مشاهده‌شده',
+      navigation_events:'رویدادهای ناوبری',
+      observed_navigation_steps:'گام‌های ناوبری',
+      navigation_transitions:'تغییر وضعیت‌های ناوبری',
+      feature_view_events:'مشاهده قابلیت‌ها',
+      meaningful_interaction_events:'تعاملات ثبت‌شده',
+      repeated_click_candidates:'نامزدهای کلیک تکراری',
+      active_duration_seconds:'مدت فعالیت واقعی',
+      confirmed_loop_count:'حلقه‌های تأییدشده',
+      interaction_events:'تعاملات ثبت‌شده',
+      navigation_path_steps:'گام‌های مسیر ناوبری',
+      session_navigation_count:'رویدادهای ناوبری',
+      session_navigation_path_length:'طول مسیر ناوبری',
+      session_navigation_transition_count:'تغییر وضعیت ناوبری',
+      session_unique_page_count:'تعداد صفحات یکتای هر جلسه',
+      session_unique_tab_count:'تعداد تب‌های یکتای هر جلسه',
+      session_unique_panel_count:'تعداد پنل‌های یکتای هر جلسه',
+      candidate_findings:'یافته‌های نامزد',
+      candidate_click_occurrences:'تکرار کلیک در نامزدها',
+      candidate_targets_per_session:'هدف‌های نامزد در هر جلسه'
+    };
+    const number = value => new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}).format(value);
+    function metricText(metric){
+      if(!metric)return '—';
+      if(metric.availability_status==='available')return number(metric.value);
+      if(metric.availability_status==='suppressed')return 'به‌دلیل حریم خصوصی پنهان شده';
+      if(metric.availability_status==='unavailable')return 'در دسترس نیست';
+      if(metric.availability_status==='no_data')return 'داده‌ای ثبت نشده';
+      return 'داده ناکافی یا نامعتبر';
+    }
+    function metricsPanel(title,metrics){
+      const section=panel(title),grid=node('div',null,'grid');
+      Object.entries(metrics||{}).forEach(([key,value])=>{
+        const card=node('div',null,'metric');
+        card.append(node('span',labels[key]||key),node('strong',metricText(value)));
+        if(value?.quality_status==='partial')card.append(node('small','پوشش داده ناقص است'));
+        else if(value?.reason_code)card.append(node('small',value.reason_code));
+        grid.append(card);
+      });
+      section.append(grid);return section;
+    }
+    function dimensionPanel(title,items){
+      const section=panel(title);
+      const rows=(items||[]).map(item=>[
+        item.semantic_id,
+        metricText(item),
+        item.availability_status==='available'?(item.quality_status==='partial'?'ناقص':'معتبر'):
+          item.availability_status==='suppressed'?'پنهان‌شده':item.availability_status==='unavailable'?'غیرقابل‌دسترس':'بدون داده'
+      ]);
+      section.append(table(['شناسه معنایی','مقدار','وضعیت'],rows));return section;
+    }
+    async function refresh(){
+      const query='?period='+encodeURIComponent(period.value);
+      const [overview,engagement,features,navigation,friction,quality]=await Promise.all([
+        api('/analytics/admin/dashboard/overview'+query),
+        api('/analytics/admin/dashboard/engagement'+query),
+        api('/analytics/admin/dashboard/features'+query),
+        api('/analytics/admin/dashboard/navigation'+query),
+        api('/analytics/admin/dashboard/friction'+query),
+        api('/analytics/admin/dashboard/data-quality'+query)
+      ]);
+      results.replaceChildren();
+      results.append(node('p','منبع: Feature Store فاز ۶ · حداقل گروه آماری: ۵ کاربر · منطقه زمانی: UTC','muted'));
+      results.append(metricsPanel('نمای کلی',overview.metrics));
+      results.append(metricsPanel('تعامل و مشارکت',engagement.metrics));
+      const daily=panel('روند روزانه تعاملات');
+      const chart=node('div',null,'row');chart.style.alignItems='end';chart.style.minHeight='150px';chart.style.gap='7px';
+      const series=engagement.daily_interactions||[];
+      const max=Math.max(1,...series.filter(x=>x.availability_status==='available').map(x=>Number(x.value)||0));
+      series.forEach(item=>{
+        const column=node('div',null,'stack');column.style.alignItems='center';column.style.minWidth='18px';
+        const bar=node('div');bar.style.width='16px';bar.style.height=(item.availability_status==='available'?Math.max(3,Number(item.value)/max*105):3)+'px';
+        bar.style.borderRadius='4px';bar.style.background=item.availability_status==='available'?'#7dd3fc':'#475569';
+        bar.title=item.date+' · '+metricText(item);
+        column.append(bar,node('small',item.date.slice(5)));
+        chart.append(column);
+      });
+      daily.append(chart,node('small','روزهای دارای کمتر از ۵ کاربر و روزهای دارای داده مکمل پنهان نمایش داده نمی‌شوند.','muted'));
+      results.append(daily);
+      results.append(dimensionPanel('مشاهده صفحات ثبت‌شده',features.pages));
+      results.append(dimensionPanel('مشاهده تب‌ها',features.tabs));
+      results.append(dimensionPanel('مشاهده پنل‌ها',features.panels));
+      results.append(metricsPanel('ناوبری',navigation.metrics));
+      results.append(dimensionPanel('هدف‌های مرتبط با نامزدهای اصطکاک',friction.targets));
+      results.append(metricsPanel('اصطکاک تجربه کاربری · فقط نامزد',friction.metrics));
+      const health=panel('سلامت پردازش و کیفیت داده');
+      health.append(node('h3','Jobهای ویژگی جلسه‌ای'),table(['در انتظار','در حال اجرا','ناموفق','Lease منقضی'],[[
+        quality.session_feature_jobs?.pending,quality.session_feature_jobs?.running,
+        quality.session_feature_jobs?.failed,quality.session_feature_jobs?.expired_leases
+      ]]));
+      health.append(node('h3','Jobهای Rollup کاربر'),table(['در انتظار','در حال اجرا','ناموفق','Lease منقضی'],[[
+        quality.user_rollup_jobs?.pending,quality.user_rollup_jobs?.running,
+        quality.user_rollup_jobs?.failed,quality.user_rollup_jobs?.expired_leases
+      ]]));
+      health.append(node('p','Materializationهای stale یا invalid: '+number(quality.stale_or_invalidated_materializations)));
+      (quality.limitations||[]).forEach(item=>health.append(node('small',item,'muted')));
+      results.append(health);
+      const meta=overview.metadata||{};
+      results.append(node('small','بازه: '+(meta.reporting_period?.start||'—')+' تا '+(meta.reporting_period?.end_exclusive||'—')+
+        ' · آخرین داده: '+(meta.data_as_of||'نامشخص')+' · وضعیت تازگی: '+(meta.freshness_status||'نامشخص'),'muted'));
+    }
+    toolbar.append(period,button('به‌روزرسانی',refresh,'primary'));
+    p.append(toolbar,results);show(p);await refresh();
   }
   async function loadAudit(){
     const d=await api('/admin/audit-logs'),p=panel('گزارش حسابرسی');
