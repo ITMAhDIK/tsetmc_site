@@ -108,7 +108,7 @@ The new disposable-database benchmark covers 1k, 10k, and 100k raw events, late-
 | 10,000 | 2.001 s | 2.628 s | 12 | 22.29 MiB |
 | 100,000 | 20.733 s | 27.377 s | 12 | 223.34 MiB |
 
-At 100k, indexed retrieval of 1,000 timeline entries measured p50 3.287 ms, p95 3.707 ms, p99 11.117 ms; EXPLAIN reported a Limit plan with 0 shared read blocks. These are synthetic CI measurements, not production capacity guarantees.
+At 100k, indexed retrieval of 1,000 timeline entries measured p50 3.128 ms, p95 3.641 ms, p99 8.666 ms; EXPLAIN reported a Limit plan (0.636 ms actual) with 0 shared read blocks. The full suite and matrix were rerun in CI 47680876638, SUCCESS. These are synthetic CI measurements, not production capacity guarantees.
 
 Timeline persistence now uses typed PostgreSQL UNNEST arrays. The measured SQL execute count is 12 for each tested size, replacing the former per-event insert loop.
 
