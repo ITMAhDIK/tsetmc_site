@@ -16,7 +16,9 @@ For the selected UTC period, only current materializations are eligible:
 - freshness status is `fresh`;
 - `valid_to IS NULL`;
 - observation-window end is inside the reporting window;
-- the newest materialization per session/scope/entity is selected.
+- the current `COMPUTATION_VERSION` is selected;
+- `valid_to IS NULL` and published/fresh status are required;
+- migration 015 enforces one current published row per session/scope/entity/computation version, so the dashboard does not run a query-time `DISTINCT ON` sort.
 
 Feature values are joined by materialization ID and filtered by registered feature key. Numeric aggregation is parameterized and limited to the supported feature registry.
 
@@ -37,4 +39,4 @@ Feature values are joined by materialization ID and filtered by registered featu
 Responses include latest materialization time, observation-window data-as-of and maximum source-generation values where available. Feature definition and algorithm versions are returned with each available metric. Partial producer coverage remains marked partial.
 
 ## Performance
-The initial design uses existing indexes on materialization entity/scope and feature-value key/materialization. No new aggregation table or migration is introduced. PostgreSQL integration and EXPLAIN evidence are required before final acceptance; no production capacity claim is made from the Phase 6 benchmark.
+Migration 015 adds a partial unique index for the current session/scope/entity/computation-version invariant and partial reporting-window indexes on observation-window end and start. No new aggregation table is introduced. The migration fails safely if pre-existing duplicate current rows are found; it does not silently delete or rewrite data. PostgreSQL integration and EXPLAIN evidence are required before final acceptance; no production capacity claim is made from the Phase 6 benchmark.

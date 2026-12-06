@@ -197,7 +197,7 @@ class _DashboardFakeConnection:
             return _FakeResult([{"blocked": self.blocked}])
         if "INSERT INTO analytics_audit_logs" in query:
             return _FakeResult()
-        if "COUNT(DISTINCT analytics_session_id)" in query and "MAX(published_at)" in query:
+        if "WITH per_user AS (" in query and "FROM analytics_feature_materializations" in query:
             return _FakeResult([{
                 "sessions": 0, "users": 0, "latest_published_at": None,
                 "data_as_of": None, "max_timeline_generation": None,

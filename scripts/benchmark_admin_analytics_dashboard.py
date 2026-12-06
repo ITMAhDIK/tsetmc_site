@@ -12,11 +12,12 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from analytics_service.admin_dashboard import (
-    _current_materializations_cte,
+    _aggregate_feature_values_sql,
+    _base_population,
     aggregate_feature_values,
     present_metric,
 )
-from analytics_service.feature_store.worker import _ensure_definitions
+from analytics_service.feature_store.worker import COMPUTATION_VERSION, _ensure_definitions
 
 SIZES = (1_000, 10_000, 100_000)
 FEATURE_KEY = "session_navigation_count"
@@ -27,29 +28,7 @@ class _RollbackBenchmark(Exception):
 
 
 def _query_sql():
-    return _current_materializations_cte() + """
-        SELECT v.feature_key,
-               COUNT(DISTINCT m.owner_user_id) FILTER (
-                   WHERE v.availability_status='available' AND v.value IS NOT NULL
-               )::bigint AS eligible_users,
-               COUNT(DISTINCT m.analytics_session_id) FILTER (
-                   WHERE v.availability_status='available' AND v.value IS NOT NULL
-               )::bigint AS eligible_sessions,
-               SUM(CASE WHEN v.availability_status='available' AND v.value IS NOT NULL
-                        THEN (v.value #>> '{}')::numeric ELSE 0 END) AS total_value,
-               AVG(CASE WHEN v.availability_status='available' AND v.value IS NOT NULL
-                        THEN (v.value #>> '{}')::numeric END) AS average_value,
-               COUNT(*) FILTER (WHERE v.quality->>'status'='partial')::bigint AS partial_values,
-               COUNT(*) FILTER (WHERE v.availability_status<>'available')::bigint AS unavailable_values,
-               (array_agg(v.reason_code) FILTER (WHERE v.availability_status<>'available'))[1] AS unavailable_reason,
-               MAX(m.published_at) AS latest_published_at,
-               MAX((m.source_generations->>'phase3_timeline')::bigint) AS max_timeline_generation,
-               MAX((m.source_generations->>'phase5_friction')::bigint) AS max_friction_generation
-          FROM current_materializations m
-          JOIN analytics_feature_values v ON v.materialization_id=m.id
-         WHERE v.feature_key = ANY(%s)
-         GROUP BY v.feature_key
-    """
+    return _aggregate_feature_values_sql(group_by_entity=False)
 
 
 def _plan_summary(plan):
@@ -115,7 +94,7 @@ def _seed_size(conn, *, size: int, period_start: datetime):
                 published_at,valid_from)
              SELECT user_id,session_id,'session',session_id::text,period_start,
                     period_end,period_end,
-                    %s,%s,'phase7-dashboard-benchmark-v1',1,%s,'published',
+                    %s,%s,%s,1,%s,'published',
                     now(),now(),period_start
                FROM phase7_dashboard_bench_sessions
              RETURNING id
@@ -128,6 +107,7 @@ def _seed_size(conn, *, size: int, period_start: datetime):
         (
             Jsonb({"phase3_timeline": 1, "phase5_friction": 0}),
             Jsonb({"phase3_timeline": "phase7-dashboard-benchmark-v1"}),
+            COMPUTATION_VERSION,
             Jsonb({"status": "valid"}),
             FEATURE_KEY,
             Jsonb({"status": "valid"}),
@@ -158,7 +138,7 @@ def run():
                     conn.execute("ANALYZE analytics_feature_materializations")
                     conn.execute("ANALYZE analytics_feature_values")
 
-                    params = ("session", start, end, [FEATURE_KEY])
+                    params = ("session", COMPUTATION_VERSION, start, end, [FEATURE_KEY])
                     explain = conn.execute(
                         "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + _query_sql(),
                         params,
@@ -171,11 +151,17 @@ def run():
                     )
                     elapsed_ms = (time.perf_counter() - started) * 1000
                     metric = present_metric(rows.get(FEATURE_KEY), feature_key=FEATURE_KEY)
+                    population_started = time.perf_counter()
+                    population = _base_population(conn, start=start, end=end)
+                    population_elapsed_ms = (time.perf_counter() - population_started) * 1000
                     results.append({
                         "sessions_seeded": size,
                         "distinct_users": metric.get("distinct_users"),
                         "aggregate_value": metric.get("value"),
                         "query_elapsed_ms": round(elapsed_ms, 3),
+                        "population_query_ms": round(population_elapsed_ms, 3),
+                        "population_sessions": population.get("sessions"),
+                        "population_users": population.get("users"),
                         "explain": _plan_summary(explain),
                     })
                 raise _RollbackBenchmark()

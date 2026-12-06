@@ -16,7 +16,7 @@ from analytics_service.admin_dashboard import (
     build_friction, build_data_quality, build_metadata,
     record_dashboard_denial,
 )
-from analytics_service.feature_store.worker import _ensure_definitions
+from analytics_service.feature_store.worker import COMPUTATION_VERSION, _ensure_definitions
 
 _DSN = os.getenv("ANALYTICS_TEST_DATABASE_URL", "").strip()
 _EXPECTED = os.getenv("ANALYTICS_TEST_DATABASE_NAME", "").strip()
@@ -68,12 +68,12 @@ def _insert_session_materialization(conn, *, user_id, now, value):
             source_generations,source_schema_versions,computation_version,
             materialization_version,data_quality,publication_status,computed_at,
             published_at,valid_from)
-           VALUES (%s,%s,'session',%s,%s,%s,%s,%s,%s,'behavioral-features-v1',
+           VALUES (%s,%s,'session',%s,%s,%s,%s,%s,%s,%s,
                    1,%s,'published',%s,%s,%s) RETURNING id""",
         (user_id, session_id, str(session_id), now - timedelta(minutes=5), now,
          now, Jsonb({"phase3_timeline": 1, "phase5_friction": 0}),
          Jsonb({"phase3_timeline": "journey-v1"}),
-         Jsonb({"status": "valid"}), now, now, now),
+         COMPUTATION_VERSION, Jsonb({"status": "valid"}), now, now, now),
     ).fetchone()["id"]
     conn.execute(
         """INSERT INTO analytics_feature_values
@@ -90,12 +90,12 @@ def _insert_session_materialization(conn, *, user_id, now, value):
             source_generations,source_schema_versions,computation_version,
             materialization_version,data_quality,publication_status,computed_at,
             published_at,valid_from)
-           VALUES (%s,%s,'page',%s,%s,%s,%s,%s,%s,'behavioral-features-v1',
+           VALUES (%s,%s,'page',%s,%s,%s,%s,%s,%s,%s,
                    1,%s,'published',%s,%s,%s) RETURNING id""",
         (user_id, session_id, f"{session_id}:market", now - timedelta(minutes=5), now,
          now, Jsonb({"phase3_timeline": 1}),
          Jsonb({"phase3_timeline": "journey-v1"}),
-         Jsonb({"status": "partial"}), now, now, now),
+         COMPUTATION_VERSION, Jsonb({"status": "partial"}), now, now, now),
     ).fetchone()["id"]
     conn.execute(
         """INSERT INTO analytics_feature_values
@@ -296,3 +296,33 @@ def test_metadata_section_lists_unavailable_definitions_without_filling_them_wit
     assert active["dashboard_support"] == "unavailable"
     assert loop["dashboard_support"] == "unavailable"
     assert result["minimum_cohort"] == 5
+
+
+
+def test_current_session_materialization_invariant_is_enforced_by_unique_index(seeded_dashboard_db):
+    conn, _ = seeded_dashboard_db
+    row = conn.execute(
+        """SELECT owner_user_id,analytics_session_id,entity_scope,entity_id,
+                  observation_window_start,observation_window_end,knowledge_cutoff,
+                  source_generations,source_schema_versions,computation_version,
+                  data_quality,computed_at,published_at,valid_from
+           FROM analytics_feature_materializations
+           WHERE entity_scope='session' AND publication_status='published'
+             AND valid_to IS NULL LIMIT 1"""
+    ).fetchone()
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with conn.transaction():
+            conn.execute(
+                """INSERT INTO analytics_feature_materializations
+                   (owner_user_id,analytics_session_id,entity_scope,entity_id,
+                    observation_window_start,observation_window_end,knowledge_cutoff,
+                    source_generations,source_schema_versions,computation_version,
+                    materialization_version,data_quality,publication_status,computed_at,
+                    published_at,valid_from)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,99,%s,'published',%s,%s,%s)""",
+                (row["owner_user_id"],row["analytics_session_id"],row["entity_scope"],
+                 row["entity_id"],row["observation_window_start"],row["observation_window_end"],
+                 row["knowledge_cutoff"],row["source_generations"],row["source_schema_versions"],
+                 row["computation_version"],row["data_quality"],row["computed_at"],
+                 row["published_at"],row["valid_from"]),
+            )

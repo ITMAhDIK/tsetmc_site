@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from analytics_service.feature_store.registry import FEATURE_DEFINITIONS, list_definitions
+from analytics_service.feature_store.worker import COMPUTATION_VERSION
 from analytics_service.semantic_registry import PAGE_KEYS, TAB_KEYS_BY_PAGE, PANEL_KEYS_BY_PAGE, TARGET_IDS
 
 MIN_COHORT = 5
@@ -190,20 +191,63 @@ def _number(value):
 
 def _current_materializations_cte():
     return """WITH current_materializations AS (
-        SELECT DISTINCT ON (m.analytics_session_id,m.entity_scope,m.entity_id)
-               m.id,m.owner_user_id,m.analytics_session_id,m.entity_scope,m.entity_id,
+        SELECT m.id,m.owner_user_id,m.analytics_session_id,m.entity_scope,m.entity_id,
                m.observation_window_start,m.observation_window_end,m.source_generations,
                m.published_at,m.data_quality
           FROM analytics_feature_materializations m
          WHERE m.entity_scope=%s
+           AND m.computation_version=%s
            AND m.publication_status='published'
            AND m.freshness_status='fresh'
            AND m.valid_to IS NULL
            AND m.observation_window_end >= %s
            AND m.observation_window_end < %s
-         ORDER BY m.analytics_session_id,m.entity_scope,m.entity_id,
-                  m.materialization_version DESC,m.published_at DESC,m.id DESC
     )"""
+
+
+def _aggregate_feature_values_sql(*, group_by_entity: bool = False) -> str:
+    semantic_select = ", split_part(m.entity_id,':',2) AS semantic_key" if group_by_entity else ""
+    per_user_group = (
+        "v.feature_key,split_part(m.entity_id,':',2),m.owner_user_id"
+        if group_by_entity else "v.feature_key,m.owner_user_id"
+    )
+    semantic_outer = ",semantic_key" if group_by_entity else ""
+    outer_group = "GROUP BY feature_key,semantic_key" if group_by_entity else "GROUP BY feature_key"
+    return _current_materializations_cte() + f"""
+        , per_user AS (
+            SELECT v.feature_key{semantic_select},m.owner_user_id,
+                   SUM(CASE WHEN v.availability_status='available' AND v.value IS NOT NULL
+                            THEN (v.value #>> '{{}}')::numeric ELSE 0 END) AS user_total,
+                   COUNT(*) FILTER (
+                       WHERE v.availability_status='available' AND v.value IS NOT NULL
+                   )::bigint AS available_sessions,
+                   COUNT(*) FILTER (WHERE v.quality->>'status'='partial')::bigint AS partial_values,
+                   COUNT(*) FILTER (WHERE v.availability_status<>'available')::bigint AS unavailable_values,
+                   MIN(v.reason_code) FILTER (
+                       WHERE v.availability_status<>'available'
+                   ) AS unavailable_reason,
+                   MAX(m.published_at) AS latest_published_at,
+                   MAX((m.source_generations->>'phase3_timeline')::bigint) AS max_timeline_generation,
+                   MAX((m.source_generations->>'phase5_friction')::bigint) AS max_friction_generation
+              FROM current_materializations m
+              JOIN analytics_feature_values v ON v.materialization_id=m.id
+             WHERE v.feature_key = ANY(%s)
+             GROUP BY {per_user_group}
+        )
+        SELECT feature_key{semantic_outer},
+               COUNT(*) FILTER (WHERE available_sessions>0)::bigint AS eligible_users,
+               COALESCE(SUM(available_sessions),0)::bigint AS eligible_sessions,
+               SUM(user_total) AS total_value,
+               SUM(user_total) / NULLIF(SUM(available_sessions),0) AS average_value,
+               COALESCE(SUM(partial_values),0)::bigint AS partial_values,
+               COALESCE(SUM(unavailable_values),0)::bigint AS unavailable_values,
+               MIN(unavailable_reason) AS unavailable_reason,
+               MAX(latest_published_at) AS latest_published_at,
+               MAX(max_timeline_generation) AS max_timeline_generation,
+               MAX(max_friction_generation) AS max_friction_generation
+          FROM per_user
+         {outer_group}
+    """
 
 
 def aggregate_feature_values(conn, *, scope: str, feature_keys: tuple[str, ...],
@@ -212,32 +256,10 @@ def aggregate_feature_values(conn, *, scope: str, feature_keys: tuple[str, ...],
         raise ValueError("unsupported_feature_scope")
     if not feature_keys:
         return {}
-    group_expr = ", split_part(m.entity_id,':',2) AS semantic_key" if group_by_entity else ""
-    group_by = "GROUP BY v.feature_key,split_part(m.entity_id,':',2)" if group_by_entity else "GROUP BY v.feature_key"
-    sql = _current_materializations_cte() + f"""
-        SELECT v.feature_key{group_expr},
-               COUNT(DISTINCT m.owner_user_id) FILTER (
-                   WHERE v.availability_status='available' AND v.value IS NOT NULL
-               )::bigint AS eligible_users,
-               COUNT(DISTINCT m.analytics_session_id) FILTER (
-                   WHERE v.availability_status='available' AND v.value IS NOT NULL
-               )::bigint AS eligible_sessions,
-               SUM(CASE WHEN v.availability_status='available' AND v.value IS NOT NULL
-                        THEN (v.value #>> '{{}}')::numeric ELSE 0 END) AS total_value,
-               AVG(CASE WHEN v.availability_status='available' AND v.value IS NOT NULL
-                        THEN (v.value #>> '{{}}')::numeric END) AS average_value,
-               COUNT(*) FILTER (WHERE v.quality->>'status'='partial')::bigint AS partial_values,
-               COUNT(*) FILTER (WHERE v.availability_status<>'available')::bigint AS unavailable_values,
-               (array_agg(v.reason_code) FILTER (WHERE v.availability_status<>'available'))[1] AS unavailable_reason,
-               MAX(m.published_at) AS latest_published_at,
-               MAX((m.source_generations->>'phase3_timeline')::bigint) AS max_timeline_generation,
-               MAX((m.source_generations->>'phase5_friction')::bigint) AS max_friction_generation
-          FROM current_materializations m
-          JOIN analytics_feature_values v ON v.materialization_id=m.id
-         WHERE v.feature_key = ANY(%s)
-         {group_by}
-    """
-    rows = conn.execute(sql, (scope, start, end, list(feature_keys))).fetchall()
+    sql = _aggregate_feature_values_sql(group_by_entity=group_by_entity)
+    rows = conn.execute(
+        sql, (scope, COMPUTATION_VERSION, start, end, list(feature_keys))
+    ).fetchall()
     result = {}
     for row in rows:
         key = row["feature_key"]
@@ -287,20 +309,31 @@ def present_metric(row: dict | None, *, feature_key: str, value_kind: str = "tot
 
 
 def _base_population(conn, *, start: datetime, end: datetime) -> dict:
-    rows = conn.execute(
-        """SELECT COUNT(DISTINCT analytics_session_id)::bigint AS sessions,
-                  COUNT(DISTINCT owner_user_id)::bigint AS users,
-                  MAX(published_at) AS latest_published_at,
-                  MAX(observation_window_end) AS data_as_of,
-                  MAX((source_generations->>'phase3_timeline')::bigint) AS max_timeline_generation,
-                  MAX((source_generations->>'phase5_friction')::bigint) AS max_friction_generation
-           FROM analytics_feature_materializations
-          WHERE entity_scope='session' AND publication_status='published'
-            AND freshness_status='fresh' AND valid_to IS NULL
-            AND observation_window_end >= %s AND observation_window_end < %s""",
-        (start, end),
+    row = conn.execute(
+        """WITH per_user AS (
+             SELECT owner_user_id,
+                    COUNT(*)::bigint AS sessions,
+                    MAX(published_at) AS latest_published_at,
+                    MAX(observation_window_end) AS data_as_of,
+                    MAX((source_generations->>'phase3_timeline')::bigint) AS max_timeline_generation,
+                    MAX((source_generations->>'phase5_friction')::bigint) AS max_friction_generation
+               FROM analytics_feature_materializations
+              WHERE entity_scope='session' AND computation_version=%s
+                AND publication_status='published'
+                AND freshness_status='fresh' AND valid_to IS NULL
+                AND observation_window_end >= %s AND observation_window_end < %s
+              GROUP BY owner_user_id
+           )
+           SELECT COALESCE(SUM(sessions),0)::bigint AS sessions,
+                  COUNT(*)::bigint AS users,
+                  MAX(latest_published_at) AS latest_published_at,
+                  MAX(data_as_of) AS data_as_of,
+                  MAX(max_timeline_generation) AS max_timeline_generation,
+                  MAX(max_friction_generation) AS max_friction_generation
+             FROM per_user""",
+        (COMPUTATION_VERSION, start, end),
     ).fetchone()
-    return dict(rows)
+    return dict(row)
 
 
 def _population_metric(population: dict) -> dict:
@@ -362,25 +395,19 @@ def build_overview(conn, *, start, end, period):
 def _daily_series(conn, *, start, end):
     """Count sessions by observed session-start day, not event-time activity."""
     rows = conn.execute(
-        """WITH current_materializations AS (
-             SELECT DISTINCT ON (m.analytics_session_id,m.entity_scope,m.entity_id)
-                    m.id,m.owner_user_id,m.analytics_session_id,m.observation_window_start
-               FROM analytics_feature_materializations m
-              WHERE m.entity_scope='session'
-                AND m.publication_status='published'
-                AND m.freshness_status='fresh'
-                AND m.valid_to IS NULL
-                AND m.observation_window_start >= %s
-                AND m.observation_window_start < %s
-              ORDER BY m.analytics_session_id,m.entity_scope,m.entity_id,
-                       m.materialization_version DESC,m.published_at DESC,m.id DESC
-           )
-           SELECT (observation_window_start AT TIME ZONE 'UTC')::date AS day,
-                  COUNT(DISTINCT owner_user_id)::bigint AS users,
-                  COUNT(DISTINCT analytics_session_id)::bigint AS sessions
-             FROM current_materializations
+        """SELECT (m.observation_window_start AT TIME ZONE 'UTC')::date AS day,
+                  COUNT(DISTINCT m.owner_user_id)::bigint AS users,
+                  COUNT(DISTINCT m.analytics_session_id)::bigint AS sessions
+             FROM analytics_feature_materializations m
+            WHERE m.entity_scope='session'
+              AND m.computation_version=%s
+              AND m.publication_status='published'
+              AND m.freshness_status='fresh'
+              AND m.valid_to IS NULL
+              AND m.observation_window_start >= %s
+              AND m.observation_window_start < %s
             GROUP BY day ORDER BY day""",
-        (start, end),
+        (COMPUTATION_VERSION, start, end),
     ).fetchall()
     by_day = {row["day"]: row for row in rows}
     result = []
