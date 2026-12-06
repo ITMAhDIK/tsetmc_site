@@ -45,3 +45,36 @@ CI run [47641018179](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/476410
 Phase 6 is **accepted with the limitations above**. The Feature Store is ready for downstream UI work that respects feature availability, provenance, freshness, and upstream Phase 4/5 restrictions. Do not present unavailable values as zero or label Phase 5 candidates as confirmed failures.
 
 Production activation remains a separate operational decision after production secrets, network access, Prometheus scraping, and alert delivery are configured and verified.
+
+## Final verification update — 2026-12-06
+
+The Phase 6 user-level historical point-in-time gap has been closed for **completed-session rollup snapshots**.
+
+### User-level bitemporal reads
+
+GET /analytics/features/me now accepts as_of and known_at together:
+
+- as_of selects snapshots whose observation_window_end is no later than the observation cutoff.
+- known_at selects the materialization version whose valid_from / valid_to, published_at, and knowledge_cutoff show it was available and valid at that Feature Store time.
+- A gap between invalidation of the old materialization and publication of the replacement returns 404 rather than exposing stale or future values.
+- The two timestamps must be timezone-aware and supplied together; known_at cannot precede as_of.
+- enqueue_user_rollup closes the previous materialization validity interval at first invalidation; later publication does not extend it.
+
+**Scope boundary:** user-level known_at means Feature Store publication/invalidation time, not raw-event received_at. User-level snapshots are complete-session snapshots; an as_of inside an active session is not split into partial event-level user features. Session-level event-time/known-time filtering remains available through the session API.
+
+PostgreSQL coverage verifies the previous version before invalidation, the 404 rebuild gap, the new version after publication, current reads, and invalid timestamp-pair rejection.
+
+### Final verification
+
+- Implementation commit: 79575787e24ab4b2ec41816587a4eab38cc18c61
+- CI: [47679876794 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794)
+- Full repository regression: **772 passed, 7 skipped**.
+- PostgreSQL user-rollup benchmark at 100 / 1k / 10k / 100k contributions passed.
+- The benchmark worker claim can be scoped to a specific user for deterministic isolation; production queue claiming remains global when no user filter is supplied.
+
+### Remaining limitations
+
+- Phase 4 loop-derived features remain unavailable until their upstream signal and acceptance conditions are satisfied.
+- Phase 5 user friction remains candidate-only and subject to source coverage.
+- Active duration remains unavailable where trusted telemetry is absent.
+- Prometheus configuration validation is not proof of live production scraping or alert delivery; production secrets and monitoring still require deployment verification.
