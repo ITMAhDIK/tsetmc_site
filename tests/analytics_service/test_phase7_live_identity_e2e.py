@@ -243,11 +243,12 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
         )
         assert status == 200 and confirmed["enabled"] is True, confirmed
 
-        verify_counter = current_counter + 1
-        verify_code = _totp(secret, verify_counter)
-        if verify_code == confirm_code:
-            verify_counter += 1
+        while True:
+            verify_counter = int(time.time() // 30)
             verify_code = _totp(secret, verify_counter)
+            if verify_counter > current_counter and verify_code != confirm_code:
+                break
+            time.sleep(0.1)
         status, verified = _http_json(
             identity_url + "/auth/mfa/verify",
             method="POST",
