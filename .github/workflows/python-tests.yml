@@ -172,11 +172,12 @@ jobs:
       - name: Validate Prometheus scrape and alert configuration
         run: |
           docker run --rm \
+            --entrypoint=/bin/promtool \
             -v "$PWD/deploy/monitoring/prometheus.saas.yml:/etc/prometheus/prometheus.yml:ro" \
             -v "$PWD/deploy/monitoring/alerts.saas.yml:/etc/prometheus/alerts.yml:ro" \
             -v "$PWD/deploy/prometheus/analytics-feature-store-alerts.yml:/etc/prometheus/analytics-feature-store-alerts.yml:ro" \
             prom/prometheus:v3.2.1 \
-            promtool check config /etc/prometheus/prometheus.yml
+            check config /etc/prometheus/prometheus.yml
       - name: Benchmark Phase 6 user rollups on disposable PostgreSQL
         run: |
           python -m py_compile analytics_service/feature_store/user_rollups.py scripts/benchmark_analytics_user_rollups.py
