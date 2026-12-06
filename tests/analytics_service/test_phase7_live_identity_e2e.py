@@ -31,8 +31,9 @@ ANALYTICS_DSN = os.getenv("ANALYTICS_TEST_DATABASE_URL", "").strip()
 ANALYTICS_EXPECTED = os.getenv("ANALYTICS_TEST_DATABASE_NAME", "").strip()
 
 pytestmark = pytest.mark.skipif(
-    not all((IDENTITY_DSN, IDENTITY_EXPECTED, ANALYTICS_DSN, ANALYTICS_EXPECTED)),
-    reason="requires separate disposable Identity and Analytics PostgreSQL databases",
+    os.getenv("PHASE7_LIVE_E2E") != "1"
+    or not all((IDENTITY_DSN, IDENTITY_EXPECTED, ANALYTICS_DSN, ANALYTICS_EXPECTED)),
+    reason="run only in the dedicated live Identity/Analytics acceptance step",
 )
 
 
@@ -456,10 +457,6 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
         if ANALYTICS_EXPECTED == "tloomberg_analytics_test":
             with psycopg.connect(ANALYTICS_DSN, row_factory=dict_row) as conn:
                 if analytics_user_ids:
-                    conn.execute(
-                        "DELETE FROM analytics_audit_logs WHERE actor_user_id = ANY(%s)",
-                        (identity_ids,),
-                    )
                     conn.execute(
                         "DELETE FROM analytics_feature_materializations WHERE owner_user_id = ANY(%s)",
                         (analytics_user_ids,),
