@@ -349,23 +349,34 @@ def _population_metric(population: dict) -> dict:
 
 def _response_metadata(conn, *, start: datetime, end: datetime, period: str) -> dict:
     population = _base_population(conn, start=start, end=end)
-    data_as_of = population.get("data_as_of")
-    latest = population.get("latest_published_at")
-    freshness = "unknown" if data_as_of is None else "source_materializations_fresh"
+    users = int(population.get("users") or 0)
+    # Metadata is part of the aggregate response surface too. Returning a
+    # timestamp or a simple available/no-data bit for a sub-k cohort would
+    # disclose that a small population exists even when every metric is hidden.
+    visible = users >= MIN_COHORT
+    data_as_of = population.get("data_as_of") if visible else None
+    latest = population.get("latest_published_at") if visible else None
+    freshness = (
+        "source_materializations_fresh" if visible
+        else "suppressed" if users
+        else "unknown"
+    )
+    availability = "available" if visible else "suppressed" if users else "no_data"
+    source_generation = {
+        "phase3_timeline_max": population.get("max_timeline_generation") if visible else None,
+        "phase5_friction_max": population.get("max_friction_generation") if visible else None,
+    }
     return {
         "reporting_period": period_metadata(start, end, period=period),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "data_as_of": data_as_of.isoformat() if data_as_of else None,
         "latest_materialization_published_at": latest.isoformat() if latest else None,
         "freshness_status": freshness,
-        "availability_status": "available" if data_as_of else "no_data",
+        "availability_status": availability,
         "coverage_status": "partial_or_unknown",
         "suppression_status": "server_side_k_5",
         "feature_definition_version": 1,
-        "source_generation": {
-            "phase3_timeline_max": population.get("max_timeline_generation"),
-            "phase5_friction_max": population.get("max_friction_generation"),
-        },
+        "source_generation": source_generation,
     }
 
 
