@@ -3,15 +3,15 @@
 ## Status
 **IN_PROGRESS — not accepted.**
 
-The initial admin analytics dashboard has been implemented on `database-optimizer`. Unit, API, PostgreSQL integration, browser-contract and bounded query benchmark coverage now exists. This does not constitute production sign-off.
+The initial admin analytics dashboard has been implemented on `database-optimizer`. Unit, API, PostgreSQL route integration, browser-contract and bounded query benchmark coverage now exists. This does not constitute production sign-off.
 
 ## Latest implementation and verification
 - Branch: `database-optimizer`
-- Latest test commit: `21c1620e3079f3bf0977da63424388bb69aa4de4`
+- Latest test commit: `80f67bc2468d6d4200f38e1fb3cedb30c658c17f`
 - Backend and database optimization commit: `b6d2bca97302e7b8c4c4f526ea6a175bdd367278`
-- Latest CI: [47656069654](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47656069654) — **success**.
-- Analytics unit + PostgreSQL integration + architecture: **208 passed**.
-- Full repository suite: **756 passed, 5 skipped**.
+- Latest CI: [47657009212](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47656069654) — **success**.
+- Analytics unit + PostgreSQL integration + architecture: **217 passed**.
+- Full repository suite: **765 passed, 5 skipped**.
 - Phase 7 Playwright browser-contract test: **passed**.
 
 ## Implemented
@@ -23,7 +23,7 @@ The initial admin analytics dashboard has been implemented on `database-optimize
 - Initial responsive admin-console integration with shared UTC reporting periods.
 - Migration 015 current-materialization uniqueness and bounded-window indexes.
 - Transaction-local query memory limits and no per-query parallel workers.
-- Unit, API security, PostgreSQL aggregation, browser-contract and repository regression coverage.
+- Unit, API security, PostgreSQL aggregation and route integration, browser-contract and repository regression coverage.
 - Dashboard-specific 1k/10k/100k PostgreSQL benchmark using the production aggregate SQL builder.
 
 ## Performance evidence

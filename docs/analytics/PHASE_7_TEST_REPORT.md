@@ -2,11 +2,11 @@
 
 ## Latest CI evidence
 
-- Latest workflow: [47656069654](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47656069654)
-- Commit: `21c1620e3079f3bf0977da63424388bb69aa4de4`
+- Latest workflow: [47657009212](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47656069654)
+- Commit: `80f67bc2468d6d4200f38e1fb3cedb30c658c17f`
 - Workflow conclusion: **success**; no failed steps.
-- Analytics unit + PostgreSQL integration + Analytics architecture: **208 passed**.
-- Full repository suite: **756 passed, 5 skipped**.
+- Analytics unit + PostgreSQL integration + Analytics architecture: **217 passed**.
+- Full repository suite: **765 passed, 5 skipped**.
 - Commerce: 33 passed.
 - Identity: 11 passed.
 - Market Data + Phases 1–3 integration: 33 passed.
@@ -40,6 +40,8 @@ All seven dashboard routes are exercised independently:
 Each route is tested for aggregate-only success, non-admin denial, and expired-MFA denial. Tests also cover overlapping-window suppression (HTTP 409), authorization-denial audit records, and absence of user/session/source-event identifiers in responses.
 
 ### PostgreSQL integration tests
+- All seven dashboard API routes execute through FastAPI against real disposable PostgreSQL, not only direct builder calls.
+- API-level denial auditing and overlapping-window HTTP 409 behavior are verified against PostgreSQL.
 - Real Feature Store session and page-scope materialization reads.
 - k=5 enforcement using distinct owner users, not session count.
 - Aggregate values and semantic page grouping.
