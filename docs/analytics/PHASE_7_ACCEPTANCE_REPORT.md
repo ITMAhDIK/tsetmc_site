@@ -68,9 +68,9 @@ All previously accepted Phase 6 limitations remain unchanged and are not classif
 | Requests | 28 |
 | Concurrency | 12 |
 | Connection pool max | 2 |
-| p50 | 85.00 ms |
-| p95 | 114.36 ms |
-| p99 | 125.41 ms |
+| p50 | 79.75 ms |
+| p95 | 121.54 ms |
+| p99 | 122.34 ms |
 | Deliberate pool exhaustion | 503, then recovered |
 
 The E2E uses the real Identity and Analytics applications, disposable PostgreSQL databases, actual MFA endpoints, consent/event ingestion, workers, and a live Chromium dashboard. It is not a deployed staging/production test.
