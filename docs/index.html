@@ -58,6 +58,7 @@
   </style>
   <link rel="stylesheet" href="./ui-refresh.css" />
   <link rel="stylesheet" href="./analytics.css" />
+  <link rel="stylesheet" href="./investor-network.css" />
   <link rel="icon" type="image/png" href="./assets/tloomberg-favicon.png" />
   <link rel="apple-touch-icon" href="./assets/tloomberg-favicon.png" />
   <link rel="stylesheet" href="./brand-assets.css" />
@@ -71,8 +72,11 @@
 
   <script src="./analytics-config.js"></script>
   <script src="./analytics.js"></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <script type="text/babel" data-presets="react" src="./investor-network.js"></script>
   <script type="text/babel" data-presets="react">
     const { useState, useEffect, useMemo, useRef, useCallback, useContext } = React;
+    const InvestorNetworkPage = window.TloombergInvestorNetworkPage;
     const ChartAccessContext = React.createContext({ allowed: false, onUpgrade: () => {} });
 
     // --- 1. API Client ---
@@ -2908,6 +2912,7 @@
       { id: 'stock', label: 'صفحهٔ نماد' },
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
+      { id: 'investor-network', label: 'شبکه سرمایه‌گذاران' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
       { id: 'account', label: 'خرید اشتراک' },
     ];
@@ -3161,6 +3166,7 @@
             {page === 'stock' && <StockDetailPage symbol={activeSymbol} currency={currency} theme={theme} dateMode={dateMode} onOpenInvestor={openInvestor} />}
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
+            {page === 'investor-network' && <InvestorNetworkPage />}
             {page === 'investor-history' && <InvestorHistoryPage />}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
             {page === 'account' && <AccountAndPlansPage />}
