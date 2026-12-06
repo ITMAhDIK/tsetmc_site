@@ -16,6 +16,7 @@ import struct
 import threading
 import time
 from datetime import datetime, timezone
+from http.cookies import SimpleCookie
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -45,17 +46,19 @@ def _totp(secret: str, counter: int) -> str:
     return f"{value % 1_000_000:06d}"
 
 
-def _identity_user(conn, role: str, label: str) -> tuple[object, str]:
-    from saas_core.auth.service import hash_password, hash_session_token
+def _identity_user(conn, role: str, label: str) -> tuple[object, str, str]:
+    from saas_core.auth.service import hash_password
 
+    username = "p7_" + label + "_" + uuid4().hex[:10]
+    password = "Phase7-live-stack-test-password"
     user_id = conn.execute(
         """INSERT INTO users(public_id,username,display_name,password_hash)
            VALUES (%s,%s,%s,%s) RETURNING id""",
         (
             "usr_" + uuid4().hex[:24],
-            "p7_" + label + "_" + uuid4().hex[:10],
+            username,
             "Phase 7 live acceptance",
-            hash_password("Phase7-live-stack-test-password"),
+            hash_password(password),
         ),
     ).fetchone()["id"]
     conn.execute(
@@ -63,13 +66,7 @@ def _identity_user(conn, role: str, label: str) -> tuple[object, str]:
            SELECT %s,id FROM roles WHERE code=%s""",
         (user_id, role),
     )
-    token = "phase7-live-session-" + uuid4().hex
-    conn.execute(
-        """INSERT INTO sessions(user_id,token_hash,expires_at)
-           VALUES (%s,%s,now()+interval '1 hour')""",
-        (user_id, hash_session_token(token)),
-    )
-    return user_id, token
+    return user_id, username, password
 
 
 def _start_http_service(app):
@@ -101,7 +98,8 @@ def _start_http_service(app):
 
 
 def _http_json(url: str, *, method: str = "GET", token: str | None = None,
-               service_token: str | None = None, payload: dict | None = None):
+               service_token: str | None = None, payload: dict | None = None,
+               capture_headers: bool = False):
     headers = {"Accept": "application/json"}
     data = None
     if payload is not None:
@@ -115,12 +113,28 @@ def _http_json(url: str, *, method: str = "GET", token: str | None = None,
     try:
         with urlopen(request, timeout=5) as response:
             raw = response.read(64 * 1024)
-            return response.status, json.loads(raw) if raw else {}
+            result = (response.status, json.loads(raw) if raw else {})
+            return (*result, response.headers) if capture_headers else result
     except HTTPError as exc:
         raw = exc.read(64 * 1024)
-        return exc.code, json.loads(raw) if raw else {}
+        result = (exc.code, json.loads(raw) if raw else {})
+        return (*result, exc.headers) if capture_headers else result
     except (URLError, TimeoutError) as exc:
         raise AssertionError(f"HTTP request failed for {url}: {exc}") from exc
+
+
+def _login_identity_user(identity_url: str, username: str, password: str) -> str:
+    status, payload, headers = _http_json(
+        identity_url + "/auth/login",
+        method="POST",
+        payload={"username": username, "password": password},
+        capture_headers=True,
+    )
+    assert status == 200 and payload.get("authenticated") is True, payload
+    cookie = SimpleCookie()
+    cookie.load(headers.get("Set-Cookie", ""))
+    assert "tloomberg_session" in cookie, "Identity login did not issue its session cookie"
+    return cookie["tloomberg_session"].value
 
 
 class _LiveResponse:
@@ -261,14 +275,14 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
     with psycopg.connect(IDENTITY_DSN, row_factory=dict_row) as conn:
         actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
         assert actual == IDENTITY_EXPECTED
-        admin_id, admin_token = _identity_user(conn, "superadmin", "admin")
+        admin_id, admin_username, admin_password = _identity_user(conn, "superadmin", "admin")
         identity_ids.append(admin_id)
         users = []
         for index in range(5):
-            user_id, token = _identity_user(conn, "user", f"visitor{index}")
+            user_id, username, password = _identity_user(conn, "user", f"visitor{index}")
             identity_ids.append(user_id)
             analytics_user_ids.append(user_id)
-            users.append((user_id, token))
+            users.append((user_id, username, password))
         conn.commit()
 
     try:
@@ -277,6 +291,11 @@ def test_phase7_live_identity_consent_ingestion_workers_and_dashboard(monkeypatc
 
         identity_url, identity_server, identity_thread = _start_http_service(identity_api.app)
         monkeypatch.setenv("IDENTITY_SERVICE_URL", identity_url)
+        admin_token = _login_identity_user(identity_url, admin_username, admin_password)
+        users = [
+            (user_id, _login_identity_user(identity_url, username, password))
+            for user_id, username, password in users
+        ]
         analytics_url, analytics_server, analytics_thread = _start_http_service(analytics_api.app)
 
         # The admin is authenticated by a real Identity session and completes
