@@ -12,7 +12,7 @@
       if (d) return String(d.y).padStart(4,"0")+"-"+String(d.m).padStart(2,"0")+"-"+String(d.d).padStart(2,"0");
     }
     const s = String(v || "").trim();
-    const m = s.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if (m && Number(m[1]) >= 1600) return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
     const d = new Date(s);
     return !isNaN(d.getTime()) && d.getUTCFullYear() >= 1600 ? d.toISOString().slice(0,10) : "";
