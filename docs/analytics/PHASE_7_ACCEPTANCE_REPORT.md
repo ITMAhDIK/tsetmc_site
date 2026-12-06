@@ -1,46 +1,52 @@
 # Phase 7 — Acceptance Report
 
 ## Status
-**IN_PROGRESS — not accepted.**
 
-The initial admin analytics dashboard has been implemented on `database-optimizer`. Unit, API, PostgreSQL route integration, browser-contract and bounded query benchmark coverage now exists. This does not constitute production sign-off.
+**IN_PROGRESS — not accepted for production.**
+
+The five technical acceptance gates have now passed in the isolated CI environment using real Identity and Analytics service applications, real disposable PostgreSQL databases, actual MFA endpoints, a live browser and concurrent API requests. A deployed staging/production Identity/MFA validation and production-capacity sign-off remain outstanding.
 
 ## Latest implementation and verification
-- Branch: `database-optimizer`
-- Latest test commit: `80f67bc2468d6d4200f38e1fb3cedb30c658c17f`
-- Backend and database optimization commit: `b6d2bca97302e7b8c4c4f526ea6a175bdd367278`
-- Latest CI: [47657009212](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47656069654) — **success**.
-- Analytics unit + PostgreSQL integration + architecture: **217 passed**.
-- Full repository suite: **765 passed, 5 skipped**.
-- Phase 7 Playwright browser-contract test: **passed**.
+
+- Branch: database-optimizer
+- Latest CI commit: 5524ae0db577b7bcf79f6ad4d18c7753062bd4c8
+- Latest CI: [47666961589](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47666961589) — **success**.
+- Analytics unit + PostgreSQL integration + architecture: **219 passed, 2 skipped**.
+- Full repository suite: **767 passed, 7 skipped**.
+- Dedicated concurrent API/pool acceptance: **1 passed**.
+- Live Identity-to-dashboard end-to-end acceptance: **1 passed in 16.42s**.
+
+## Acceptance gates
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Consent/event to rendered dashboard using real Identity and Analytics services | **PASS — CI environment** | Actual HTTP services, real consent/event APIs, timeline and Feature Store workers, seven API sections and Chromium dashboard |
+| Concurrent dashboard requests and Connection Pool contention | **PASS — tested envelope** | 28 requests, 12 concurrent workers, pool max 2; 503 on deliberate exhaustion and successful recovery |
+| Small-cohort privacy and cross-panel differencing | **PASS — tested dimensions** | k=5 distinct-user suppression, metadata side-channel suppression, complementary suppression for page/tab/panel/target, overlapping-window HTTP 409 |
+| API p50/p95/p99 under concurrent requests | **PASS — CI measurement** | 44.64 / 58.08 / 61.15 ms |
+| Admin session and MFA validation | **PASS — CI service integration** | Real Identity login, TOTP enrollment/confirmation/verification, introspection permission checks, stale-MFA 403 and revoked-session 401 |
+
+The CI integration starts the real service applications against disposable local PostgreSQL databases. It is not a test against the deployed staging or production Identity service.
 
 ## Implemented
-- Read-only dashboard API sections for overview, engagement, registered surface views, navigation, candidate-only friction, data quality and metadata.
+
+- Read-only dashboard API sections for overview, engagement, features, navigation, candidate-only friction, data quality and metadata.
 - Feature Store materialization reads; no duplicate ingestion or Phase 3–6 computation.
 - Identity-backed admin permission/role and recent-MFA checks on every route.
-- Server-side k=5 distinct-user suppression, complementary suppression and overlapping-window query guard.
+- Server-side k=5 distinct-user suppression, complementary suppression across semantic dimensions, metadata side-channel suppression and overlapping-window query guard.
 - Append-only access, authorization-denial and suppression audit records.
-- Initial responsive admin-console integration with shared UTC reporting periods.
+- Responsive admin-console integration with shared UTC reporting periods.
 - Migration 015 current-materialization uniqueness and bounded-window indexes.
 - Transaction-local query memory limits and no per-query parallel workers.
-- Unit, API security, PostgreSQL aggregation and route integration, browser-contract and repository regression coverage.
-- Dashboard-specific 1k/10k/100k PostgreSQL benchmark using the production aggregate SQL builder.
+- Unit, API security, PostgreSQL integration, live HTTP end-to-end, live browser, concurrency and full repository regression coverage.
 
-## Performance evidence
-Dashboard benchmark: [47655575655](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47655575655):
-- 1k sessions: aggregate 2.880 ms; population 1.322 ms.
-- 10k sessions: aggregate 23.900 ms; population 9.210 ms.
-- 100k sessions: aggregate 308.225 ms; population 102.438 ms.
-- No temporary blocks were read or written in the measured aggregate query.
-- These are individual query timings on a disposable CI PostgreSQL instance, not concurrent-load or production guarantees.
+## Remaining production gates
 
-## Mandatory acceptance work still open
-1. Complete full Phase 0–7 browser end-to-end coverage against real local Identity and Analytics services, from synthetic consent/event ingestion to the rendered dashboard.
-2. Run concurrent dashboard-section load and connection-pool contention tests.
-3. Complete cross-panel/repeated-query privacy and differencing review across all dashboard dimensions.
-4. Validate API p50/p95/p99 latency under concurrent admin requests.
-5. Verify the deployed Identity/MFA contract in a production-like environment.
-6. Resolve any critical/high security or performance findings.
-7. Refresh this report with final CI evidence and explicit approval after all mandatory gates pass.
+1. Run the same Identity/MFA integration against a deployed staging environment using its actual production-like configuration and secure secret management.
+2. Repeat API load and database benchmarks at higher concurrency and representative production data cardinalities.
+3. Review findings from the deployed security/performance environment and resolve any critical/high severity issue.
+4. Verify production monitoring, scrape targets and alert delivery.
 
-Phase 6 limitations remain authoritative and are not Phase 7 bugs. Phase 7 must not be marked PASS until every mandatory criterion has actual evidence.
+## Phase 6 boundary
+
+All previously accepted Phase 6 limitations remain unchanged and are not classified as Phase 7 bugs. Phase 7 does not reimplement or weaken Phase 3–6 behavior. The Phase 7 status remains IN_PROGRESS until deployed-environment and production-capacity gates are evidenced and explicitly approved.
