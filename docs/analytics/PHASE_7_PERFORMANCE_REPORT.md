@@ -13,7 +13,7 @@ The first dashboard-specific PostgreSQL benchmark completed on CI run [476538827
 At 100k, the initial plan included sequential scans, a sort/unique step for query-time materialization deduplication, and substantial temporary-file activity. This is a demonstrated optimization target, not a production-capacity guarantee.
 
 ## Optimization status
-Migration 015 and a revised aggregate query are being added to enforce the Phase 6 current-materialization invariant, remove query-time `DISTINCT ON`, and use partial reporting-window indexes. A second benchmark run is required before deciding whether the optimization is sufficient.
+Migration 015 and a revised aggregate query have been added to enforce the Phase 6 current-materialization invariant, remove query-time `DISTINCT ON`, and use partial reporting-window indexes. The current API/benchmark applies transaction-local `work_mem=24MB` and disables per-query parallel workers to bound memory use across concurrent dashboard sections. A second benchmark run is required before deciding whether the optimization is sufficient.
 
 ## Benchmark method
 `scripts/benchmark_admin_analytics_dashboard.py` runs the same session Feature Store aggregate query used by the dashboard against disposable PostgreSQL at:

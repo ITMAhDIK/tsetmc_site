@@ -322,7 +322,7 @@ def test_current_session_materialization_invariant_is_enforced_by_unique_index(s
                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,99,%s,'published',%s,%s,%s)""",
                 (row["owner_user_id"],row["analytics_session_id"],row["entity_scope"],
                  row["entity_id"],row["observation_window_start"],row["observation_window_end"],
-                 row["knowledge_cutoff"],row["source_generations"],row["source_schema_versions"],
-                 row["computation_version"],row["data_quality"],row["computed_at"],
+                 row["knowledge_cutoff"],Jsonb(row["source_generations"]),Jsonb(row["source_schema_versions"]),
+                 row["computation_version"],Jsonb(row["data_quality"]),row["computed_at"],
                  row["published_at"],row["valid_from"]),
             )

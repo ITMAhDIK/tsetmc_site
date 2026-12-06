@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from analytics_service.db import get_conn
 from analytics_service.identity import current_user
@@ -16,6 +16,15 @@ from analytics_service.admin_dashboard import (
 
 router = APIRouter(prefix="/admin/dashboard", tags=["analytics-admin-dashboard"])
 Period = Literal["7d", "30d", "90d"]
+
+
+def _run_section(conn, builder, *, start, end, period):
+    # Bound memory per dashboard request and avoid multiplying parallel worker
+    # memory across the seven independently requested dashboard sections.
+    with conn.transaction():
+        conn.execute("SET LOCAL work_mem = '24MB'")
+        conn.execute("SET LOCAL max_parallel_workers_per_gather = 0")
+        return builder(conn, start=start, end=end, period=period)
 
 
 def _context(section: str, period: Period, request: Request, user: dict, conn):
@@ -54,7 +63,7 @@ def overview(
     conn=Depends(get_conn),
 ):
     start, end = _context("overview", period, request, user, conn)
-    return build_overview(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_overview, start=start, end=end, period=period)
 
 
 @router.get("/engagement")
@@ -65,7 +74,7 @@ def engagement(
     conn=Depends(get_conn),
 ):
     start, end = _context("engagement", period, request, user, conn)
-    return build_engagement(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_engagement, start=start, end=end, period=period)
 
 
 @router.get("/features")
@@ -76,7 +85,7 @@ def features(
     conn=Depends(get_conn),
 ):
     start, end = _context("features", period, request, user, conn)
-    return build_features(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_features, start=start, end=end, period=period)
 
 
 @router.get("/navigation")
@@ -87,7 +96,7 @@ def navigation(
     conn=Depends(get_conn),
 ):
     start, end = _context("navigation", period, request, user, conn)
-    return build_navigation(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_navigation, start=start, end=end, period=period)
 
 
 @router.get("/friction")
@@ -98,7 +107,7 @@ def friction(
     conn=Depends(get_conn),
 ):
     start, end = _context("friction", period, request, user, conn)
-    return build_friction(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_friction, start=start, end=end, period=period)
 
 
 @router.get("/data-quality")
@@ -109,7 +118,7 @@ def data_quality(
     conn=Depends(get_conn),
 ):
     start, end = _context("data_quality", period, request, user, conn)
-    return build_data_quality(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_data_quality, start=start, end=end, period=period)
 
 
 @router.get("/metadata")
@@ -120,4 +129,4 @@ def metadata(
     conn=Depends(get_conn),
 ):
     start, end = _context("metadata", period, request, user, conn)
-    return build_metadata(conn, start=start, end=end, period=period)
+    return _run_section(conn, build_metadata, start=start, end=end, period=period)

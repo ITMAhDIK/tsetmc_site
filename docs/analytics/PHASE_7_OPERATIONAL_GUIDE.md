@@ -34,7 +34,7 @@ Behavioral results require at least five distinct users. Small cohorts and compl
 - No individual user/session drill-down or exports are provided.
 
 ## Data quality
-The dashboard's operational panel reports aggregate session/user rollup job states and stale/invalidated materialization counts. It does not expose job IDs, user IDs, session IDs, payloads, secrets or database credentials.
+Each dashboard section runs in its own transaction with transaction-local `work_mem=24MB` and `max_parallel_workers_per_gather=0`; both settings reset automatically when the request transaction ends. This bounds sort/hash memory and avoids multiplying PostgreSQL parallel-worker memory across the seven independently requested sections. The dashboard's operational panel reports aggregate session/user rollup job states and stale/invalidated materialization counts. It does not expose job IDs, user IDs, session IDs, payloads, secrets or database credentials.
 
 ## Production prerequisites
 - Keep the Analytics-to-Identity service token and existing service network configuration managed by the current deployment process.

@@ -131,6 +131,8 @@ def run():
         server_version = conn.execute("SHOW server_version").fetchone()["server_version"]
         try:
             with conn.transaction():
+                conn.execute("SET LOCAL work_mem = '24MB'")
+                conn.execute("SET LOCAL max_parallel_workers_per_gather = 0")
                 _ensure_definitions(conn)
                 for index, size in enumerate(SIZES):
                     period_start = datetime(2090, 1, 1, tzinfo=timezone.utc) + timedelta(days=index)

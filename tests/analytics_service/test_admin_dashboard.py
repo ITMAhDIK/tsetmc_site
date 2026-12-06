@@ -191,6 +191,8 @@ class _DashboardFakeConnection:
         return nullcontext()
 
     def execute(self, query, params=None):
+        if query.startswith("SET LOCAL"):
+            return _FakeResult()
         if "pg_advisory_xact_lock" in query:
             return _FakeResult()
         if "SELECT EXISTS(" in query:
