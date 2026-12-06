@@ -80,12 +80,20 @@ let offlinePreview = false;
   try {
     const page = await browser.newPage();
     const pageErrors = [];
-    page.on("pageerror", error => pageErrors.push(error.message));
+    const consoleErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.stack || error.message));
+    page.on("console", message => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    page.on("requestfailed", request => consoleErrors.push(`REQUEST FAILED ${request.url()}: ${request.failure()?.errorText || "unknown"}`));
     await page.goto("http://127.0.0.1:8000/", {waitUntil:"domcontentloaded"});
     const nav = page.getByRole("button", {name:"شاخص‌ها"});
     await nav.waitFor({state:"visible", timeout:45000});
     await nav.click();
-    await page.getByRole("heading", {name:"شاخص‌های گروه‌های بورسی"}).waitFor({state:"visible", timeout:45000});
+    try {
+      await page.getByRole("heading", {name:"شاخص‌های گروه‌های بورسی"}).waitFor({state:"visible", timeout:45000});
+    } catch (error) {
+      const diagnostics = await page.evaluate(() => ({title:document.title, rootText:document.querySelector("#root")?.innerText?.slice(0,5000), rootHtml:document.querySelector("#root")?.innerHTML?.slice(0,5000), scripts:[...document.scripts].map(s=>({src:s.src,type:s.type}))}));
+      throw new Error(`Sector indices page did not render. pageErrors=${JSON.stringify(pageErrors)} consoleErrors=${JSON.stringify(consoleErrors)} diagnostics=${JSON.stringify(diagnostics)} original=${error.message}`);
+    }
     await page.locator("#sector-index-test-only-banner").waitFor({state:"visible"});
     if (apiFixture.list.total > 0) {
       await page.locator(".si-kpis").waitFor({state:"visible", timeout:20000});
