@@ -168,3 +168,106 @@ def test_dashboard_api_routes_are_mounted_and_reject_non_admin_or_stale_mfa():
             app.dependency_overrides.pop(get_conn, None)
         else:
             app.dependency_overrides[get_conn] = previous_conn
+
+
+
+class _FakeResult:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+
+class _DashboardFakeConnection:
+    def __init__(self, *, blocked=False):
+        self.blocked = blocked
+
+    def transaction(self):
+        from contextlib import nullcontext
+        return nullcontext()
+
+    def execute(self, query, params=None):
+        if "pg_advisory_xact_lock" in query:
+            return _FakeResult()
+        if "SELECT EXISTS(" in query:
+            return _FakeResult([{"blocked": self.blocked}])
+        if "INSERT INTO analytics_audit_logs" in query:
+            return _FakeResult()
+        if "COUNT(DISTINCT analytics_session_id)" in query and "MAX(published_at)" in query:
+            return _FakeResult([{
+                "sessions": 0, "users": 0, "latest_published_at": None,
+                "data_as_of": None, "max_timeline_generation": None,
+                "max_friction_generation": None,
+            }])
+        if "FROM analytics_feature_jobs" in query:
+            return _FakeResult([{"pending": 0, "running": 0, "failed": 0, "expired_leases": 0}])
+        if "FROM analytics_user_feature_jobs" in query:
+            return _FakeResult([{"pending": 0, "running": 0, "failed": 0, "expired_leases": 0}])
+        if "FROM analytics_feature_materializations" in query and "AS count" in query:
+            return _FakeResult([{"count": 0}])
+        if "WITH current_materializations AS" in query:
+            return _FakeResult()
+        raise AssertionError("Unexpected dashboard query: " + query[:160])
+
+
+_DASHBOARD_ENDPOINTS = (
+    "overview", "engagement", "features", "navigation",
+    "friction", "data-quality", "metadata",
+)
+
+
+def _call_dashboard(endpoint, identity, connection=None):
+    from fastapi.testclient import TestClient
+    from analytics_service.api import app
+    from analytics_service.db import get_conn
+    from analytics_service.identity import current_user
+
+    previous_user = app.dependency_overrides.get(current_user)
+    previous_conn = app.dependency_overrides.get(get_conn)
+    app.dependency_overrides[current_user] = lambda: identity
+    app.dependency_overrides[get_conn] = lambda: connection or _DashboardFakeConnection()
+    try:
+        return TestClient(app).get(f"/analytics/admin/dashboard/{endpoint}?period=30d")
+    finally:
+        if previous_user is None:
+            app.dependency_overrides.pop(current_user, None)
+        else:
+            app.dependency_overrides[current_user] = previous_user
+        if previous_conn is None:
+            app.dependency_overrides.pop(get_conn, None)
+        else:
+            app.dependency_overrides[get_conn] = previous_conn
+
+
+@pytest.mark.parametrize("endpoint", _DASHBOARD_ENDPOINTS)
+def test_each_dashboard_api_section_returns_aggregate_only_response(endpoint):
+    identity = principal(mfa_verified_at=datetime.now(timezone.utc).isoformat())
+    response = _call_dashboard(endpoint, identity)
+    assert response.status_code == 200, response.text
+    assert "owner_user_id" not in response.text
+    assert "analytics_session_id" not in response.text
+    assert "source_event_id" not in response.text
+
+
+@pytest.mark.parametrize("endpoint", _DASHBOARD_ENDPOINTS)
+def test_each_dashboard_api_section_denies_non_admin_role(endpoint):
+    identity = principal(roles=["user"], mfa_verified_at=datetime.now(timezone.utc).isoformat())
+    response = _call_dashboard(endpoint, identity)
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("endpoint", _DASHBOARD_ENDPOINTS)
+def test_each_dashboard_api_section_denies_expired_mfa(endpoint):
+    identity = principal(mfa_verified_at=(datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat())
+    response = _call_dashboard(endpoint, identity)
+    assert response.status_code == 403
+
+
+def test_dashboard_api_rejects_overlapping_reporting_window():
+    identity = principal(mfa_verified_at=datetime.now(timezone.utc).isoformat())
+    response = _call_dashboard("overview", identity, _DashboardFakeConnection(blocked=True))
+    assert response.status_code == 409

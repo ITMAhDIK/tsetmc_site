@@ -12,6 +12,8 @@ from psycopg.types.json import Jsonb
 
 from analytics_service.admin_dashboard import (
     aggregate_feature_values, present_metric, register_dashboard_query, _daily_series,
+    build_overview, build_engagement, build_features, build_navigation,
+    build_friction, build_data_quality, build_metadata,
     record_dashboard_denial,
 )
 from analytics_service.feature_store.worker import _ensure_definitions
@@ -208,3 +210,89 @@ def test_dashboard_authorization_denial_is_audited_without_behavioral_payload(ve
             pass
         finally:
             conn.rollback()
+
+
+
+@pytest.fixture()
+def seeded_dashboard_db(verify_analytics_database):
+    conn = psycopg.connect(_DSN, row_factory=dict_row)
+    now = datetime.now(timezone.utc)
+    try:
+        _ensure_definitions(conn)
+        for _ in range(5):
+            _insert_session_materialization(conn, user_id=uuid4(), now=now, value=3)
+        yield conn, now
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+def _window(now):
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start, start + timedelta(days=1)
+
+
+def test_overview_section_reads_supported_feature_store_metrics(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_overview(conn, start=start, end=end, period="7d")
+    assert result["metrics"]["observed_sessions"]["availability_status"] == "available"
+    assert result["metrics"]["observed_sessions"]["value"] == 5
+    assert result["metrics"]["navigation_events"]["value"] == 15
+    assert result["metrics"]["active_duration_seconds"]["availability_status"] == "unavailable"
+
+
+def test_engagement_section_uses_session_start_days_and_preserves_unavailable_duration(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_engagement(conn, start=start, end=end, period="7d")
+    assert result["daily_sessions"][0]["availability_status"] == "available"
+    assert result["daily_sessions"][0]["value"] == 5
+    assert result["metrics"]["active_duration_seconds"]["availability_status"] == "unavailable"
+
+
+def test_feature_section_aggregates_registered_page_views_only(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_features(conn, start=start, end=end, period="7d")
+    market = next(item for item in result["pages"] if item["semantic_id"] == "market")
+    assert market["availability_status"] == "available"
+    assert market["value"] == 10
+    assert "owner_user_id" not in str(result)
+
+
+def test_navigation_section_preserves_phase4_unavailable_state(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_navigation(conn, start=start, end=end, period="7d")
+    assert result["metrics"]["session_navigation_count"]["value"] == 15
+    assert result["loop_evidence"]["availability_status"] == "unavailable"
+
+
+def test_friction_section_labels_phase5_signal_as_candidate_only(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_friction(conn, start=start, end=end, period="7d")
+    assert result["classification"] == "candidate_only"
+    assert "not confirmed failures" in result["interpretation"]
+
+
+def test_data_quality_section_exposes_only_aggregate_worker_state(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_data_quality(conn, start=start, end=end, period="7d")
+    assert result["session_feature_jobs"]["pending"] == 0
+    assert result["user_rollup_jobs"]["failed"] == 0
+    assert result["published_session_materializations_in_period"]["value"] == 5
+    assert "analytics_session_id" not in str(result)
+
+
+def test_metadata_section_lists_unavailable_definitions_without_filling_them_with_zero(seeded_dashboard_db):
+    conn, now = seeded_dashboard_db
+    start, end = _window(now)
+    result = build_metadata(conn, start=start, end=end, period="7d")
+    active = next(item for item in result["features"] if item["feature_key"] == "session_active_duration_seconds")
+    loop = next(item for item in result["features"] if item["feature_key"] == "session_confirmed_loop_count")
+    assert active["dashboard_support"] == "unavailable"
+    assert loop["dashboard_support"] == "unavailable"
+    assert result["minimum_cohort"] == 5
