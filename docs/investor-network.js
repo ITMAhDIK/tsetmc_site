@@ -413,6 +413,9 @@
     const groupPrevious = sectorData ? sectorData.investor_ids.flatMap(id =>
       data.investors[id].previous_positions.map(p => ({ ...p, investor_id: id }))
     ) : [];
+    const groupUncertain = sectorData ? sectorData.investor_ids.flatMap(id =>
+      data.investors[id].uncertain_positions.map(p => ({ ...p, investor_id: id }))
+    ) : [];
     const allOpen = data.sectors.flatMap(s => s.positions.map(p => ({ ...p, sector: s.id, status: "open_over_1pct" })));
     const allPrevious = Object.values(data.investors).flatMap(inv => inv.previous_positions.map(p => ({ ...p, investor_id: inv.id })));
 
@@ -514,7 +517,12 @@
           h("div", { className: "inw-investor-pills" }, sectorData.investor_ids.map(id => h("button", { key: id, onClick: () => selectInvestor(id) }, id)))
         ),
         h("section", { className: "inw-panel" }, h("h2", null, "موقعیت‌های باز تمام سرمایه‌گذاران گروه · بالای ۱٪"), table(groupOpen, false, true)),
-        h("section", { className: "inw-panel" }, h("h2", null, "موقعیت‌های قبلی سرمایه‌گذاران گروه"), table(groupPrevious, true, true))
+        h("section", { className: "inw-panel" },
+          h("h2", null, "موقعیت‌های قبلی سرمایه‌گذاران گروه"),
+          table(groupPrevious, true, true),
+          groupUncertain.length ? h("details", { className: "inw-details" }, h("summary", null, "موقعیت‌های نامشخص / عدم افشا · " + fa(groupUncertain.length)), table(groupUncertain, true, true)) : null,
+          selectedPosition ? h(MiniPositionChart, { position: selectedPosition }) : h("p", { className: "inw-empty" }, "برای نمودار تغییرات، روی نماد در یکی از جدول‌ها کلیک کنید.")
+        )
       ) : h(React.Fragment, null,
         h("section", { className: "inw-panel" },
           h("h2", null, "موقعیت‌های باز در گروه‌های منتخب"),
