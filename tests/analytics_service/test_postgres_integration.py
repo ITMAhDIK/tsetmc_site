@@ -2397,8 +2397,8 @@ def test_phase3_worker_fences_stale_generation_and_reclaims_expired_lease(client
         _PRINCIPALS[token] = principal
         opt_in(client, token)
         instance, navigation = uuid4(), uuid4()
-    _phase3_send_v1(client, token, instance, 1, "navigation", page_key="market", navigation_id=str(navigation))
-    _phase3_send_v1(client, token, instance, 2, "page_view", page_key="market", navigation_id=str(navigation))
+        _phase3_send_v1(client, token, instance, 1, "navigation", page_key="market", navigation_id=str(navigation))
+        _phase3_send_v1(client, token, instance, 2, "page_view", page_key="market", navigation_id=str(navigation))
         principals.append((token, principal))
 
     def claim(worker_id):
