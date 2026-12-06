@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - preview/investor-history-affinity
-      - preview/investor-network-47-ui
+      - preview/investor-network-47-review
       - refactor/architecture-stabilization-phase0
       - main
     paths:
@@ -28,8 +28,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
   pages: write
   id-token: write
 
@@ -99,9 +97,6 @@ jobs:
           parser.parse(html.slice(bodyStart, end), { sourceType: "script", plugins: ["jsx"] });
           console.log("Dashboard JSX syntax OK");
           NODE
-
-      - name: Validate new investor network module syntax
-        run: node --check docs/investor-network.js
 
       - name: Validate new investor network module syntax
         run: node --check docs/investor-network.js
