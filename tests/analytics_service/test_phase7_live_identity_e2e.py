@@ -159,6 +159,7 @@ def _send_consent_and_event(client, token: str):
         "event_name": "page_view",
         "page_path": "/market",
         "page_key": "market",
+        "navigation_id": str(uuid4()),
     }
     response = client.post(
         "/analytics/events",
