@@ -2183,9 +2183,14 @@ def test_phase6_incremental_user_rollup_state_tracks_replacements_and_deletes(db
                    tab_keys=ARRAY['overview','watchlist']::text[],
                    panel_keys=ARRAY['panel-a','panel-b']::text[]
                WHERE analytics_session_id=%s""",
-            (sessions[0][0],),
+            (sessions[1][0],),
         )
-        conn.execute("DELETE FROM analytics_user_feature_contributions WHERE analytics_session_id=%s",(sessions[1][0],))
+        generations=conn.execute(
+            "SELECT max_timeline_generation,max_friction_generation FROM analytics_user_feature_rollup_state WHERE user_id=%s",
+            (user_id,),
+        ).fetchone()
+        assert generations=={"max_timeline_generation":3,"max_friction_generation":2}
+        conn.execute("DELETE FROM analytics_user_feature_contributions WHERE analytics_session_id=%s",(sessions[0][0],))
         state=conn.execute(
             """SELECT session_count,event_count,interaction_count,partial_session_count,
                       friction_covered_session_count
@@ -2199,7 +2204,7 @@ def test_phase6_incremental_user_rollup_state_tracks_replacements_and_deletes(db
             "SELECT max_timeline_generation,max_friction_generation FROM analytics_user_feature_rollup_state WHERE user_id=%s",
             (user_id,),
         ).fetchone()
-        assert generations=={"max_timeline_generation":3,"max_friction_generation":2}
+        assert generations=={"max_timeline_generation":1,"max_friction_generation":0}
         rows=conn.execute(
             """SELECT dimension,count(*)::bigint AS n
                FROM analytics_user_feature_dimension_members WHERE user_id=%s GROUP BY dimension""",
