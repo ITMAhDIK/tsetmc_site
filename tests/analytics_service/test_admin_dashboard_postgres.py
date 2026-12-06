@@ -573,3 +573,121 @@ def test_dashboard_concurrency_pool_contention_and_api_latency(seeded_dashboard_
             app.dependency_overrides.pop(get_conn, None)
         else:
             app.dependency_overrides[get_conn] = previous_conn
+
+
+def _insert_dimension_materialization(
+    conn, *, user_id, session_id, now, scope, semantic_id, feature_key, value=1
+):
+    materialization_id = conn.execute(
+        """INSERT INTO analytics_feature_materializations
+           (owner_user_id,analytics_session_id,entity_scope,entity_id,
+            observation_window_start,observation_window_end,knowledge_cutoff,
+            source_generations,source_schema_versions,computation_version,
+            materialization_version,data_quality,publication_status,computed_at,
+            published_at,valid_from)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                   1,%s,'published',%s,%s,%s) RETURNING id""",
+        (
+            user_id, session_id, scope, f"{session_id}:{semantic_id}",
+            now - timedelta(minutes=5), now, now,
+            Jsonb({"phase3_timeline": 1, "phase5_friction": 0}),
+            Jsonb({"phase3_timeline": "journey-v1"}),
+            COMPUTATION_VERSION, Jsonb({"status": "partial"}), now, now, now,
+        ),
+    ).fetchone()["id"]
+    conn.execute(
+        """INSERT INTO analytics_feature_values
+           (materialization_id,feature_key,definition_version,value,value_type,
+            availability_status,reason_code,quality,source_generation_refs)
+           VALUES (%s,%s,1,%s,'integer','available',NULL,%s,%s)""",
+        (
+            materialization_id, feature_key, Jsonb(value),
+            Jsonb({"status": "partial"}), Jsonb({"phase3_timeline": 1}),
+        ),
+    )
+
+
+def test_complementary_suppression_covers_page_tab_panel_and_target_dimensions(
+    verify_analytics_database,
+):
+    """One small semantic group must also hide its sole otherwise-visible peer."""
+    from analytics_service.admin_dashboard import (
+        period_bounds, build_features, build_navigation, build_friction,
+    )
+
+    now = datetime.now(timezone.utc)
+    conn = psycopg.connect(_DSN, row_factory=dict_row)
+    try:
+        with conn.transaction():
+            _ensure_definitions(conn)
+            for index in range(5):
+                user_id = uuid4()
+                session_id = _insert_session_materialization(
+                    conn, user_id=user_id, now=now, value=2
+                )
+                _insert_dimension_materialization(
+                    conn, user_id=user_id, session_id=session_id, now=now,
+                    scope="tab", semantic_id="holders",
+                    feature_key="tab_view_count",
+                )
+                _insert_dimension_materialization(
+                    conn, user_id=user_id, session_id=session_id, now=now,
+                    scope="panel", semantic_id="stock_holders_panel",
+                    feature_key="panel_view_count",
+                )
+                _insert_dimension_materialization(
+                    conn, user_id=user_id, session_id=session_id, now=now,
+                    scope="target", semantic_id="market_search",
+                    feature_key="target_repeated_click_burst_count",
+                )
+                if index < 4:
+                    _insert_dimension_materialization(
+                        conn, user_id=user_id, session_id=session_id, now=now,
+                        scope="page", semantic_id="stock_detail",
+                        feature_key="page_feature_view_count",
+                    )
+                    _insert_dimension_materialization(
+                        conn, user_id=user_id, session_id=session_id, now=now,
+                        scope="tab", semantic_id="overview",
+                        feature_key="tab_view_count",
+                    )
+                    _insert_dimension_materialization(
+                        conn, user_id=user_id, session_id=session_id, now=now,
+                        scope="panel", semantic_id="stock_overview_panel",
+                        feature_key="panel_view_count",
+                    )
+                    _insert_dimension_materialization(
+                        conn, user_id=user_id, session_id=session_id, now=now,
+                        scope="target", semantic_id="market_page_next",
+                        feature_key="target_repeated_click_burst_count",
+                    )
+
+            start, end = period_bounds("7d", now=now)
+            features = build_features(conn, start=start, end=end, period="7d")
+            navigation = build_navigation(conn, start=start, end=end, period="7d")
+            friction = build_friction(conn, start=start, end=end, period="7d")
+
+            def assert_hidden_pair(items, small_id, otherwise_visible_id):
+                by_id = {item["semantic_id"]: item for item in items}
+                small = by_id[small_id]
+                large = by_id[otherwise_visible_id]
+                assert small["availability_status"] == "suppressed"
+                assert small["value"] is None
+                assert large["availability_status"] == "suppressed"
+                assert large["value"] is None
+                assert large["reason_code"] == "complementary_suppression"
+                assert "distinct_users" not in small
+                assert "distinct_users" not in large
+
+            assert_hidden_pair(features["pages"], "stock_detail", "market")
+            assert_hidden_pair(features["tabs"], "overview", "holders")
+            assert_hidden_pair(features["panels"], "stock_overview_panel", "stock_holders_panel")
+            assert_hidden_pair(navigation["registered_tab_views"], "overview", "holders")
+            assert_hidden_pair(navigation["registered_panel_views"], "stock_overview_panel", "stock_holders_panel")
+            assert_hidden_pair(friction["targets"], "market_page_next", "market_search")
+            raise _RollbackFixture()
+    except _RollbackFixture:
+        pass
+    finally:
+        conn.rollback()
+        conn.close()
