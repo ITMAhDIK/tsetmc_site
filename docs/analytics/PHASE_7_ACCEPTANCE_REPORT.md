@@ -50,3 +50,36 @@ The CI integration starts the real service applications against disposable local
 ## Phase 6 boundary
 
 All previously accepted Phase 6 limitations remain unchanged and are not classified as Phase 7 bugs. Phase 7 does not reimplement or weaken Phase 3–6 behavior. The Phase 7 status remains IN_PROGRESS until deployed-environment and production-capacity gates are evidenced and explicitly approved.
+
+## Final verification update — 2026-12-06
+
+**CI technical gates: PASS. Production acceptance: still IN_PROGRESS.**
+
+- Verified implementation commit: 79575787e24ab4b2ec41816587a4eab38cc18c61
+- CI: [47679876794 — SUCCESS](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47679876794)
+- Full repository regression: **772 passed, 7 skipped**.
+- Live Identity-to-dashboard E2E: **1 passed in 5.96 s**.
+- Concurrent dashboard test: **1 passed**.
+
+### Updated dashboard load evidence
+
+| Measure | Result |
+|---|---:|
+| Requests | 28 |
+| Concurrency | 12 |
+| Connection pool max | 2 |
+| p50 | 85.00 ms |
+| p95 | 114.36 ms |
+| p99 | 125.41 ms |
+| Deliberate pool exhaustion | 503, then recovered |
+
+The E2E uses the real Identity and Analytics applications, disposable PostgreSQL databases, actual MFA endpoints, consent/event ingestion, workers, and a live Chromium dashboard. It is not a deployed staging/production test.
+
+### Remaining production gates
+
+1. Run Identity/MFA and the full event-to-dashboard flow against deployed staging using production-like configuration and secure secret management.
+2. Repeat load tests with representative production cardinalities and higher concurrency.
+3. Verify deployed Prometheus scrape targets, alert delivery, secrets, and operational dashboards.
+4. Review deployed security/performance findings and resolve critical/high-severity issues.
+
+Phase 7 remains **IN_PROGRESS for production release** until those deployed-environment gates are evidenced and explicitly approved. This does not invalidate the passing CI technical gates.
