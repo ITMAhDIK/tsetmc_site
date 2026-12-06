@@ -171,7 +171,7 @@ def feature_store_metrics(authorization: str | None = Header(default=None), conn
         "analytics_user_feature_worker_oldest_pending_seconds":user_age,
         "analytics_feature_materializations_stale":stale,
     }
-    lines=["# TYPE analytics_feature_worker_pending_jobs gauge"]
+    lines=[f"# TYPE {name} gauge" for name in metrics]
     lines.extend(f"{name} {float(value):.6f}" for name,value in metrics.items())
     return Response("\n".join(lines)+"\n",media_type="text/plain; version=0.0.4; charset=utf-8")
 

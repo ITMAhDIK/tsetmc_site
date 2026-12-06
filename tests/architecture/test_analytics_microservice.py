@@ -109,3 +109,27 @@ def test_phase5_friction_worker_is_separately_supervised_and_scoped():
     assert "FOR UPDATE SKIP LOCKED" in worker_source
     assert "source_loop_generation" in worker_source
     assert "d.detection_algorithm_version='behavioral-loop-v1'" in worker_source
+
+
+
+def test_phase6_metrics_are_scraped_and_alert_rules_are_loaded():
+    compose = read("docker-compose.saas.production.yml")
+    prometheus = read("deploy/monitoring/prometheus.saas.yml")
+    metrics = read("analytics_service/api.py")
+    assert "ANALYTICS_METRICS_TOKEN:" in compose
+    assert "ANALYTICS_METRICS_TOKEN_FILE" in compose
+    assert "/run/secrets/analytics_metrics_token:ro" in compose
+    assert "analytics-feature-store-alerts.yml:/etc/prometheus/analytics-feature-store-alerts.yml:ro" in compose
+    assert "- /etc/prometheus/analytics-feature-store-alerts.yml" in prometheus
+    assert "job_name: tloomberg-analytics-api" in prometheus
+    assert "analytics-api:8000" in prometheus
+    assert "credentials_file: /run/secrets/analytics_metrics_token" in prometheus
+    for alert in (
+        "AnalyticsFeatureJobBacklog",
+        "AnalyticsUserFeatureJobBacklog",
+        "AnalyticsFeatureJobsFailed",
+        "AnalyticsFeatureWorkerLeaseLoss",
+        "AnalyticsFeatureMaterializationsStale",
+    ):
+        assert alert in read("deploy/prometheus/analytics-feature-store-alerts.yml")
+    assert 'lines=[f"# TYPE {name} gauge" for name in metrics]' in metrics

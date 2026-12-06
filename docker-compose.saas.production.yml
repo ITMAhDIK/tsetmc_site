@@ -575,7 +575,9 @@ services:
     volumes:
       - ./deploy/monitoring/prometheus.saas.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/monitoring/alerts.saas.yml:/etc/prometheus/alerts.yml:ro
+      - ./deploy/prometheus/analytics-feature-store-alerts.yml:/etc/prometheus/analytics-feature-store-alerts.yml:ro
       - ${SAAS_METRICS_TOKEN_FILE:-/etc/tloomberg-saas/secrets/prometheus_token}:/run/secrets/saas_metrics_token:ro
+      - ${ANALYTICS_METRICS_TOKEN_FILE:-/etc/tloomberg-analytics/secrets/prometheus_token}:/run/secrets/analytics_metrics_token:ro
       - prometheus_data:/prometheus
     expose:
       - "9090"
