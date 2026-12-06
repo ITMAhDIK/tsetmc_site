@@ -561,7 +561,8 @@ def ready(conn=Depends(get_conn)):
                     "analytics_feature_definitions", "analytics_feature_jobs",
                     "analytics_feature_materializations", "analytics_feature_values",
                     "analytics_feature_backfills", "analytics_feature_backfill_checkpoints",
-                    "analytics_user_feature_jobs", "analytics_user_feature_contributions")
+                    "analytics_user_feature_jobs", "analytics_user_feature_contributions",
+                    "analytics_user_feature_rollup_state", "analytics_user_feature_dimension_members")
         row = conn.execute("SELECT " + ", ".join(
             f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in required)).fetchone()
         if not all(row.values()):
@@ -598,7 +599,7 @@ def ready(conn=Depends(get_conn)):
             raise HTTPException(status_code=503, detail="Analytics Phase 5 migration is not ready")
         for migration_version in (
             "007_behavioral_feature_store","008_user_feature_rollups",
-            "009_user_feature_job_completion","010_feature_store_metrics_indexes",
+            "009_user_feature_job_completion","010_feature_store_metrics_indexes","011_incremental_user_feature_rollups",
         ):
             applied=conn.execute(
                 "SELECT 1 FROM analytics_schema_migrations WHERE version=%s",(migration_version,)

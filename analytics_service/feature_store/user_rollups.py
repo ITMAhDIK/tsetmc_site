@@ -82,14 +82,15 @@ def upsert_session_contribution(conn, *, session, job, session_values, source_ge
     quality=(session_values.get("session_navigation_count") or {}).get("quality") or {}
     conn.execute(
         """INSERT INTO analytics_user_feature_contributions
-           (analytics_session_id,user_id,session_started_at,session_last_activity_at,
+           (analytics_session_id,user_id,session_started_at,session_last_activity_at,session_start_day,
             source_timeline_generation,source_friction_generation,event_count,page_keys,tab_keys,
             panel_keys,feature_view_count,interaction_count,repeated_click_candidate_count,
             friction_available,quality_status,updated_at)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now())
+           VALUES (%s,%s,%s,%s,(%s AT TIME ZONE 'UTC')::date,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now())
            ON CONFLICT (analytics_session_id) DO UPDATE SET
              user_id=EXCLUDED.user_id,session_started_at=EXCLUDED.session_started_at,
              session_last_activity_at=EXCLUDED.session_last_activity_at,
+             session_start_day=EXCLUDED.session_start_day,
              source_timeline_generation=EXCLUDED.source_timeline_generation,
              source_friction_generation=EXCLUDED.source_friction_generation,
              event_count=EXCLUDED.event_count,page_keys=EXCLUDED.page_keys,
@@ -100,8 +101,9 @@ def upsert_session_contribution(conn, *, session, job, session_values, source_ge
              friction_available=EXCLUDED.friction_available,
              quality_status=EXCLUDED.quality_status,updated_at=now()""",
         (session["id"],session["user_id"],session["started_at"],session["last_activity_at"],
-         int(job["source_timeline_generation"]),int(source_generations.get("phase5_friction",0)),
-         int(session["event_count"]),dimensions["page_keys"],dimensions["tab_keys"],dimensions["panel_keys"],
+         session["started_at"],int(job["source_timeline_generation"]),
+         int(source_generations.get("phase5_friction",0)),int(session["event_count"]),
+         dimensions["page_keys"],dimensions["tab_keys"],dimensions["panel_keys"],
          int(value("session_feature_view_count") or 0),int(value("session_feature_interaction_count") or 0),
          int(friction_count or 0),friction_count is not None,quality.get("status","unknown")),
     )
@@ -205,28 +207,48 @@ def process_user_job(conn,job,owner):
                    WHERE user_id=%s AND lease_owner=%s""",(user_id,owner)
             )
             return False
-    aggregate=conn.execute(
-        """SELECT count(*)::bigint AS session_count,
-                  COALESCE(sum(event_count),0)::bigint AS event_count,
-                  COALESCE(sum(feature_view_count),0)::bigint AS feature_view_count,
-                  COALESCE(sum(interaction_count),0)::bigint AS interaction_count,
-                  COALESCE(sum(repeated_click_candidate_count),0)::bigint AS repeated_click_count,
-                  count(*) FILTER (WHERE friction_available)::bigint AS friction_covered,
-                  count(*) FILTER (WHERE quality_status <> 'valid')::bigint AS partial_sessions,
-                  count(DISTINCT (session_started_at AT TIME ZONE 'UTC')::date)::bigint AS session_start_days,
-                  min(session_started_at) AS window_start,max(session_last_activity_at) AS window_end,
-                  max(source_timeline_generation)::bigint AS max_timeline_generation,
-                  max(source_friction_generation)::bigint AS max_friction_generation
-           FROM analytics_user_feature_contributions WHERE user_id=%s""",(user_id,),
+    state=conn.execute(
+        """SELECT session_count,event_count,feature_view_count,interaction_count,
+                  repeated_click_candidate_count,friction_covered_session_count,
+                  partial_session_count,max_timeline_generation,max_friction_generation
+           FROM analytics_user_feature_rollup_state WHERE user_id=%s""",(user_id,),
     ).fetchone()
-    count=int(aggregate["session_count"])
+    dimension_counts=conn.execute(
+        """SELECT count(*) FILTER (WHERE dimension='page')::bigint AS pages,
+                  count(*) FILTER (WHERE dimension='tab')::bigint AS tabs,
+                  count(*) FILTER (WHERE dimension='panel')::bigint AS panels,
+                  count(*) FILTER (WHERE dimension='session_start_day')::bigint AS session_start_days
+           FROM analytics_user_feature_dimension_members WHERE user_id=%s""",(user_id,),
+    ).fetchone()
+    window=conn.execute(
+        """SELECT
+             (SELECT session_started_at FROM analytics_user_feature_contributions
+              WHERE user_id=%s ORDER BY session_started_at ASC LIMIT 1) AS window_start,
+             (SELECT session_last_activity_at FROM analytics_user_feature_contributions
+              WHERE user_id=%s ORDER BY session_last_activity_at DESC LIMIT 1) AS window_end""",
+        (user_id,user_id),
+    ).fetchone()
+    aggregate={
+        "session_count":int(state["session_count"]) if state else 0,
+        "event_count":int(state["event_count"]) if state else 0,
+        "feature_view_count":int(state["feature_view_count"]) if state else 0,
+        "interaction_count":int(state["interaction_count"]) if state else 0,
+        "repeated_click_count":int(state["repeated_click_candidate_count"]) if state else 0,
+        "friction_covered":int(state["friction_covered_session_count"]) if state else 0,
+        "partial_sessions":int(state["partial_session_count"]) if state else 0,
+        "session_start_days":int(dimension_counts["session_start_days"]),
+        "window_start":window["window_start"],"window_end":window["window_end"],
+        "max_timeline_generation":int(state["max_timeline_generation"]) if state else 0,
+        "max_friction_generation":int(state["max_friction_generation"]) if state else 0,
+    }
+    count=aggregate["session_count"]
     if count>MAX_USER_ROLLUP_SESSIONS:
         raise ValueError("user_rollup_session_limit_exceeded")
     dims={
-        "user_unique_page_count":_count_distinct_dimension(conn,user_id,"page_keys"),
-        "user_unique_tab_count":_count_distinct_dimension(conn,user_id,"tab_keys"),
-        "user_unique_panel_count":_count_distinct_dimension(conn,user_id,"panel_keys"),
-    } if count else {"user_unique_page_count":0,"user_unique_tab_count":0,"user_unique_panel_count":0}
+        "user_unique_page_count":int(dimension_counts["pages"]),
+        "user_unique_tab_count":int(dimension_counts["tabs"]),
+        "user_unique_panel_count":int(dimension_counts["panels"]),
+    }
     partial=int(aggregate["partial_sessions"])>0
     generation=int(job["requested_generation"])
     base={

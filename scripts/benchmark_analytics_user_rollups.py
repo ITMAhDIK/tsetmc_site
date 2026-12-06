@@ -34,16 +34,13 @@ def run():
         raise SystemExit("ANALYTICS_TEST_DATABASE_URL and ANALYTICS_TEST_DATABASE_NAME are required")
     user_id = uuid4()
     results = []
-    aggregate_query = """SELECT count(*)::bigint,
-                                COALESCE(sum(event_count),0)::bigint,
-                                COALESCE(sum(feature_view_count),0)::bigint,
-                                COALESCE(sum(interaction_count),0)::bigint,
-                                count(DISTINCT (session_started_at AT TIME ZONE 'UTC')::date)::bigint
-                         FROM analytics_user_feature_contributions WHERE user_id=%s"""
-    distinct_query = """SELECT count(DISTINCT item)::bigint
-                        FROM analytics_user_feature_contributions c
-                        CROSS JOIN LATERAL unnest(c.page_keys) AS valueset(item)
-                        WHERE c.user_id=%s"""
+    aggregate_query = """SELECT session_count,event_count,feature_view_count,interaction_count,
+                                repeated_click_candidate_count,friction_covered_session_count,
+                                partial_session_count
+                         FROM analytics_user_feature_rollup_state WHERE user_id=%s"""
+    distinct_query = """SELECT count(*)::bigint
+                        FROM analytics_user_feature_dimension_members
+                        WHERE user_id=%s AND dimension='page'"""
     with psycopg.connect(dsn, row_factory=dict_row) as conn:
         actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
         if actual != expected:
@@ -61,6 +58,8 @@ def run():
                         "DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s AND entity_scope='user'",
                         (user_id,),
                     )
+                    conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
+                    conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
                     conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
                     conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                     conn.execute(
@@ -113,6 +112,8 @@ def run():
             with conn.transaction():
                 conn.execute("DELETE FROM analytics_feature_materializations WHERE owner_user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,))
+                conn.execute("DELETE FROM analytics_user_feature_rollup_state WHERE user_id=%s",(user_id,))
+                conn.execute("DELETE FROM analytics_user_feature_dimension_members WHERE user_id=%s",(user_id,))
                 conn.execute("DELETE FROM analytics_sessions WHERE user_id=%s", (user_id,))
                 conn.execute("DELETE FROM analytics_consents WHERE user_id=%s", (user_id,))
     print(json.dumps({

@@ -48,7 +48,8 @@ def verify_analytics_database():
                  "analytics_feature_jobs", "analytics_feature_materializations",
                  "analytics_feature_values", "analytics_feature_backfills",
                  "analytics_feature_backfill_checkpoints", "analytics_user_feature_jobs",
-                 "analytics_user_feature_contributions")
+                 "analytics_user_feature_contributions", "analytics_user_feature_rollup_state",
+                 "analytics_user_feature_dimension_members")
         row = conn.execute(
             "SELECT " + ", ".join(
                 f"to_regclass('public.{name}') IS NOT NULL AS {name}" for name in names
@@ -65,6 +66,7 @@ def db(verify_analytics_database):
         conn.execute(
             "TRUNCATE TABLE analytics_audit_logs, analytics_ingestion_limits, analytics_events, "
             "analytics_consent_history, analytics_consents, analytics_reconstruction_jobs, "
+            "analytics_user_feature_rollup_state, analytics_user_feature_dimension_members, "
             "analytics_user_feature_jobs, analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
         )
         conn.commit()
@@ -73,6 +75,7 @@ def db(verify_analytics_database):
         conn.execute(
             "TRUNCATE TABLE analytics_audit_logs, analytics_ingestion_limits, analytics_events, "
             "analytics_consent_history, analytics_consents, analytics_reconstruction_jobs, "
+            "analytics_user_feature_rollup_state, analytics_user_feature_dimension_members, "
             "analytics_user_feature_jobs, analytics_reconstruction_checkpoints, analytics_sessions CASCADE"
         )
         conn.commit()
@@ -2133,3 +2136,63 @@ def test_phase6_metrics_endpoint_is_token_protected_and_exports_only_aggregates(
     assert "analytics_feature_materializations_stale 0.000000" in response.text
     assert "user_id" not in response.text
     assert "session_id" not in response.text
+
+
+def test_phase6_incremental_user_rollup_state_tracks_replacements_and_deletes(db):
+    user_id=uuid4()
+    now=datetime.now(timezone.utc)
+    sessions=[(uuid4(),uuid4()) for _ in range(2)]
+    with psycopg.connect(_DSN,row_factory=dict_row) as conn:
+        conn.execute(
+            "INSERT INTO analytics_consents(user_id,product_analytics,consent_version) VALUES (%s,TRUE,'v1')",
+            (user_id,),
+        )
+        for session_id,identity_session_id in sessions:
+            conn.execute(
+                """INSERT INTO analytics_sessions
+                   (id,user_id,identity_session_id,started_at,last_activity_at,session_status,
+                    session_policy_version,reconstruction_status,reconstruction_version,event_count)
+                   VALUES (%s,%s,%s,%s,%s,'ended_observed',
+                           'identity-session-v1/no-inactivity-timeout','trusted','journey-v1',5)""",
+                (session_id,user_id,identity_session_id,now,now),
+            )
+            conn.execute(
+                """INSERT INTO analytics_user_feature_contributions
+                   (analytics_session_id,user_id,session_started_at,session_last_activity_at,
+                    session_start_day,source_timeline_generation,source_friction_generation,event_count,
+                    page_keys,tab_keys,panel_keys,feature_view_count,interaction_count,
+                    repeated_click_candidate_count,friction_available,quality_status)
+                   VALUES (%s,%s,%s,%s,%s,1,0,5,ARRAY['market']::text[],
+                           ARRAY['overview']::text[],ARRAY['panel-a']::text[],0,1,0,FALSE,'valid')""",
+                (session_id,user_id,now,now,now.date()),
+            )
+        state=conn.execute(
+            "SELECT session_count,event_count,interaction_count FROM analytics_user_feature_rollup_state WHERE user_id=%s",
+            (user_id,),
+        ).fetchone()
+        assert state=={"session_count":2,"event_count":10,"interaction_count":2}
+        conn.execute(
+            """UPDATE analytics_user_feature_contributions
+               SET event_count=6,page_keys=ARRAY['market','portfolio']::text[],
+                   tab_keys=ARRAY['overview','watchlist']::text[],
+                   panel_keys=ARRAY['panel-a','panel-b']::text[]
+               WHERE analytics_session_id=%s""",
+            (sessions[0][0],),
+        )
+        conn.execute("DELETE FROM analytics_user_feature_contributions WHERE analytics_session_id=%s",(sessions[1][0],))
+        state=conn.execute(
+            """SELECT session_count,event_count,interaction_count,partial_session_count,
+                      friction_covered_session_count
+               FROM analytics_user_feature_rollup_state WHERE user_id=%s""",(user_id,),
+        ).fetchone()
+        assert state=={
+            "session_count":1,"event_count":6,"interaction_count":1,
+            "partial_session_count":0,"friction_covered_session_count":0,
+        }
+        rows=conn.execute(
+            """SELECT dimension,count(*)::bigint AS n
+               FROM analytics_user_feature_dimension_members WHERE user_id=%s GROUP BY dimension""",
+            (user_id,),
+        ).fetchall()
+        counts={row["dimension"]:row["n"] for row in rows}
+        assert counts=={"page":2,"tab":2,"panel":2,"session_start_day":1}
