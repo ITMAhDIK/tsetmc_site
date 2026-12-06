@@ -47,7 +47,8 @@ def _ensure_user_definitions(conn):
 
 def enqueue_user_rollup(conn, user_id):
     conn.execute(
-        """UPDATE analytics_feature_materializations SET freshness_status='stale'
+        """UPDATE analytics_feature_materializations
+           SET freshness_status='stale',valid_to=COALESCE(valid_to,now())
            WHERE owner_user_id=%s AND entity_scope='user' AND publication_status='published'""",
         (user_id,),
     )
@@ -325,7 +326,8 @@ def process_user_job(conn,job,owner):
         _ensure_user_definitions(conn)
         conn.execute(
             """UPDATE analytics_feature_materializations
-               SET publication_status='superseded',valid_to=GREATEST(%s,valid_from)
+               SET publication_status='superseded',
+                   valid_to=COALESCE(valid_to,GREATEST(%s,valid_from))
                WHERE owner_user_id=%s AND entity_scope='user' AND computation_version=%s
                  AND publication_status='published'""",(now,user_id,USER_ROLLUP_VERSION),
         )
