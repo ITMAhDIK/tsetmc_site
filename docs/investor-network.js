@@ -100,14 +100,14 @@
       investors[id].positions.push(p);
       if (open) {
         investors[id].open_positions.push(p);
+        const sb = investors[id].sectors[m.sector] ||= {sector:m.sector,positions:0,market_value:0,observed_days:0};
+        sb.positions++; sb.market_value += Number(latest.market_value||0); sb.observed_days += series.length;
         if (!sectorMembers.has(m.sector)) sectorMembers.set(m.sector,new Set());
         sectorMembers.get(m.sector).add(id);
         if (!sectorPositions.has(m.sector)) sectorPositions.set(m.sector,[]);
         sectorPositions.get(m.sector).push({investor_id:id,...p});
       } else if (["not_disclosed","stale_or_not_latest","uncertain"].includes(status)) investors[id].uncertain_positions.push(p);
       else investors[id].previous_positions.push(p);
-      const sb = investors[id].sectors[m.sector] ||= {sector:m.sector,positions:0,market_value:0,observed_days:0};
-      sb.positions++; sb.market_value += latest.status === "observed" ? Number(latest.market_value||0) : 0; sb.observed_days += series.length;
     }
     Object.values(investors).forEach(inv => {
       inv.positions.sort((a,b)=>(a.status==="open_over_1pct"?-1:1)-(b.status==="open_over_1pct"?-1:1) || (b.latest_market_value||0)-(a.latest_market_value||0));
@@ -430,7 +430,7 @@
         h("div", { className: "inw-search" },
           h("label", null, "جستجوی شناسهٔ سهام‌دار"),
           h("div", { className: "inw-search-row" },
-            h("input", { value: query, onChange: e => setQuery(e.target.value), onKeyDown: e => { if (e.key === "Enter" && searchResults.length) selectInvestor(searchResults[0]); }, placeholder: "شناسه را وارد کنید؛ مثلاً ۱۲۳۴۵۶" }),
+            h("input", { value: query, onChange: e => { setQuery(e.target.value); setSelectedId(""); setSelectedPosition(null); setSector(""); setView("market"); }, onKeyDown: e => { if (e.key === "Enter" && searchResults.length) selectInvestor(searchResults[0]); }, placeholder: "شناسه را وارد کنید؛ مثلاً ۱۲۳۴۵۶" }),
             h("button", { className: "inw-primary", onClick: () => searchResults.length && selectInvestor(searchResults[0]) }, "جستجو")
           ),
           searchResults.length > 0 && !selectedId ? h("div", { className: "inw-search-results" }, searchResults.map(id => h("button", { key: id, onClick: () => selectInvestor(id) }, id))) : null
