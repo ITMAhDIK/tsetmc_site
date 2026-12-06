@@ -64,6 +64,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Exercise Phase 5 telemetry against real browser controls
         run: node tests/browser/phase5_friction.spec.cjs
+      - name: Exercise Phase 7 admin dashboard in a real browser
+        run: node tests/browser/phase7_admin_dashboard.spec.cjs
       - name: Apply all SaaS migrations with checksums and lock
         run: python scripts/manage_saas_migrations.py --apply
       - name: Verify migration history is current
