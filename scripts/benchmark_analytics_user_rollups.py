@@ -147,6 +147,12 @@ def run():
                 owner = f"phase6-benchmark-{size}"
                 if not process_user_job(conn, job, owner):
                     diagnostics = {
+                        "claimed_job": {
+                            "requested_generation": job["requested_generation"],
+                            "status": job["status"],
+                            "lease_owner": job["lease_owner"],
+                            "owner_argument": owner,
+                        },
                         "job": conn.execute(
                             "SELECT requested_generation,completed_generation,status,lease_owner,lease_expires_at,last_error_code "
                             "FROM analytics_user_feature_jobs WHERE user_id=%s", (user_id,)
