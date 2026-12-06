@@ -2396,7 +2396,7 @@ def test_phase3_worker_fences_stale_generation_and_reclaims_expired_lease(client
         token, principal = actor()
         _PRINCIPALS[token] = principal
         opt_in(client, token)
-        _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market")
+        _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market", navigation_id=str(uuid4()))
         principals.append((token, principal))
 
     def claim(worker_id):
@@ -2467,7 +2467,7 @@ def test_phase3_process_crash_during_timeline_rebuild_rolls_back_and_recovers(cl
     token, principal = actor()
     _PRINCIPALS[token] = principal
     opt_in(client, token)
-    _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market")
+    _phase3_send_v1(client, token, uuid4(), 1, "page_view", page_key="market", navigation_id=str(uuid4()))
 
     with psycopg.connect(_DSN, row_factory=dict_row) as conn:
         job = conn.execute(
