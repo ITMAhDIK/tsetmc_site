@@ -200,10 +200,6 @@ jobs:
         run: python -m pytest -q tests/commerce
       - name: Run Identity service PostgreSQL/API tests
         run: python -m pytest -q tests/identity/test_identity_service.py
-      - name: Exercise Phase 7 live Identity-to-dashboard end-to-end path
-        env:
-          PHASE7_LIVE_E2E: "1"
-        run: python -m pytest -q tests/analytics_service/test_phase7_live_identity_e2e.py -s
       - name: Verify Market Data microservice and Phases 1-3 integration
         run: python -m pytest -q tests/market_data tests/architecture/test_market_data_microservice.py tests/architecture/test_phase_1_2_3_integration.py
       - name: Verify Ownership microservice and shareholder contracts
@@ -223,4 +219,8 @@ jobs:
             tests/test_portfolio_service.py::test_phase_10_crm_runs_alongside_market_without_cross_database_access
       - name: Run complete test suite (including PostgreSQL integration tests)
         run: python -m pytest -q
+      - name: Exercise Phase 7 live Identity-to-dashboard end-to-end path
+        env:
+          PHASE7_LIVE_E2E: "1"
+        run: python -m pytest -q tests/analytics_service/test_phase7_live_identity_e2e.py -s
 
