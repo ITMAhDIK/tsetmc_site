@@ -19,6 +19,7 @@ on:
       - "tests/test_sector_index_performance.py"
       - "tests/pages/sector_indices.test.cjs"
       - "tests/pages/sector_indices_browser_smoke.cjs"
+      - "docs/index.html"
       - ".github/workflows/sector-index-full-dataset-validation.yml"
 
 permissions:
