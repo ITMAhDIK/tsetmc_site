@@ -48,7 +48,7 @@ No Docker runtime changes were necessary; this phase adds regression coverage fo
 
 - Removed obsolete workbook inspection, sample generation and workbook-specific audit steps.
 - Kept dashboard JSX, authentication/navigation, SaaS, schema and screener XLSX contract checks.
-- Enabled GitHub Pages setup through the workflow's explicit `enablement: true` setting, addressing the previous `Get Pages site failed / Not Found` configuration error when Pages had not yet been enabled.
+- Separated static build/validation from deployment. The build and artifact upload run independently; the deploy job runs only when the repository variable `GITHUB_PAGES_ENABLED=true` is set, after the operator enables Pages with the GitHub Actions source. This avoids treating an unconfigured repository Pages site as a code/test failure.
 - The complete Python suite continues to run on pushes to `main`; it now includes the repository-cleanup and read-only data-contract regression tests.
 
 ## Validation gates
@@ -59,6 +59,10 @@ No Docker runtime changes were necessary; this phase adds regression coverage fo
 - Docker Compose and the Portfolio image preserve the read-only source boundary.
 - Pages deployment no longer invokes a static workbook pipeline.
 - Full Python/PostgreSQL integration suite and SaaS security/Docker workflow must pass on the resulting commit.
+
+## One-time Pages deployment setup
+
+To enable the optional deploy job, set **Settings → Pages → Build and deployment → Source = GitHub Actions**, then add the repository Actions variable `GITHUB_PAGES_ENABLED` with value `true`. Until both settings are present, validation and artifact generation still run, while the deploy job is intentionally skipped.
 
 ## Operational boundary
 

@@ -197,11 +197,6 @@ jobs:
           PY
           node --check /tmp/tloomberg-auth.js
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
       - name: Upload static investor preview
         uses: actions/upload-pages-artifact@v4
         with:
@@ -209,6 +204,7 @@ jobs:
 
   deploy:
     needs: build
+    if: vars.GITHUB_PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -217,6 +213,9 @@ jobs:
       name: github-pages-investor-preview
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
