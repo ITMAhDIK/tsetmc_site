@@ -22,7 +22,7 @@ This is a **modular-monolith candidate, not a microservice system**. The first m
 | Sector-affinity calculation | `sector_affinity.py` | Stateful portfolio-to-sector aggregation |
 | Source database | externally supplied `tsetmc_holdings.sqlite` | Pipeline-owned market and ownership records |
 | Derived site database | `site_data.sqlite` beside `server.py` | Rebuildable materialized summaries plus legacy watchlist/filter state |
-| Static data and samples | `docs/data/` | Public JSON and sample investor workbooks |
+| Static reference data | `docs/data/` | Public sector registry and category JSON consumed by market/portfolio calculations |
 | Tests | `tests/` | Domain, ownership, portfolio, sector, export and Pages checks |
 | CI | `.github/workflows/python-tests.yml` | Python 3.12 + pytest on pushes and pull requests |
 

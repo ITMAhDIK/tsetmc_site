@@ -1,0 +1,55 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_investor_workbook_samples_are_not_committed():
+    workbook_dir = ROOT / "docs" / "data" / "workbooks"
+    assert not list(workbook_dir.rglob("*.xlsx")) if workbook_dir.exists() else True
+    assert not (ROOT / "docs" / "investor-network.js").exists()
+    assert not (ROOT / "docs" / "investor-network.css").exists()
+
+
+def test_dashboard_uses_live_portfolio_contract_not_workbook_demo():
+    page = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    for marker in (
+        "investor-network.js",
+        "investor-network.css",
+        "vis-network",
+        "tsetmc-affinity-test-data",
+        "SELECTED_47",
+    ):
+        assert marker not in page
+    assert "investor-history" in page
+    assert "PortfolioReconstructionPage" in page
+
+
+def test_portfolio_runtime_consumes_upstream_stores_read_only():
+    runtime = (ROOT / "portfolio_service" / "runtime.py").read_text(encoding="utf-8")
+    assert "mode=ro" in runtime
+    assert "PRAGMA query_only = ON" in runtime
+
+    compose = (ROOT / "docker-compose.market.production.yml").read_text(encoding="utf-8")
+    start = compose.index("  portfolio-api:")
+    end = compose.index("\n  screener-api:", start)
+    service = compose[start:end]
+    assert ":/data/source/market.sqlite:ro" in service
+    assert "market_sidecar:/var/lib/tloomberg" in service
+
+    dockerfile = (ROOT / "Dockerfile.portfolio").read_text(encoding="utf-8")
+    assert "COPY portfolio_service /app/portfolio_service" in dockerfile
+    assert "COPY server.py sector_affinity.py /app/" in dockerfile
+    assert "openpyxl" not in dockerfile
+
+
+def test_pages_workflow_has_no_static_workbook_build_and_can_enable_pages():
+    workflow = (ROOT / ".github" / "workflows" / "pages-investor-preview.yml").read_text(encoding="utf-8")
+    for marker in (
+        "tools/build_static_investor_demo.py",
+        "tools/inspect_pages_workbooks.py",
+        "tools/audit_manjiil_identity.py",
+        "docs/investor-preview.html",
+        "tsetmc-affinity-test-data",
+    ):
+        assert marker not in workflow
+    assert "enablement: true" in workflow

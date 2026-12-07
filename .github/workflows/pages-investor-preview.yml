@@ -1,14 +1,9 @@
-name: Deploy investor history and affinity preview to GitHub Pages
+name: Deploy Tloomberg dashboard to GitHub Pages
 # Includes the current Tloomberg dashboard UI/UX refresh.
 
 on:
   push:
     branches:
-      - preview/investor-history-affinity
-      - preview/investor-network-47-review
-      - preview/investor-network-final
-      - preview/investor-network-final2
-      - refactor/architecture-stabilization-phase0
       - main
     paths:
       - "docs/**"
@@ -19,9 +14,6 @@ on:
       - "tests/saas/**"
       - "ui-refresh.css"
       - ".github/workflows/pages-investor-preview.yml"
-      - "tools/inspect_pages_workbooks.py"
-      - "tools/build_static_investor_demo.py"
-      - "tools/audit_manjiil_identity.py"
       - "sector_affinity.py"
       - "docs/investor-preview.html"
       - "docs/data/instrument_sectors.json"
@@ -43,7 +35,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout investor preview branch
+      - name: Checkout dashboard source
         uses: actions/checkout@v4
 
       - name: Set up Python
@@ -54,7 +46,7 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-saas.txt openpyxl
 
-      - name: Test SaaS wallet, schema and XLSX contracts
+      - name: Test SaaS, schema and screener XLSX contracts
         run: python -m pytest tests/saas tests/test_screener_export_xlsx.py -q
 
       - name: Parse all SaaS and microservice PostgreSQL schemas
@@ -98,31 +90,6 @@ jobs:
           parser.parse(html.slice(bodyStart, end), { sourceType: "script", plugins: ["jsx"] });
           console.log("Dashboard JSX syntax OK");
           NODE
-
-      - name: Validate new investor network module syntax
-        run: node --check docs/investor-network.js
-
-      - name: Inspect uploaded workbook schemas
-        run: python tools/inspect_pages_workbooks.py
-
-      - name: Audit repeated Manjil shareholder IDs
-        run: python tools/audit_manjiil_identity.py
-
-      - name: Validate investor preview JavaScript syntax
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import re
-          html = Path("docs/investor-preview.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
-          if len(scripts) != 1:
-              raise SystemExit(f"Expected one inline script, found {len(scripts)}")
-          Path("/tmp/investor-preview.js").write_text(scripts[0], encoding="utf-8")
-          PY
-          node --check /tmp/investor-preview.js
-
-      - name: Build static investor history and affinity data
-        run: python tools/build_static_investor_demo.py
 
       - name: Validate login demo, shareholder screener merge and navigation
         run: |
@@ -189,8 +156,6 @@ jobs:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
           expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'account']
-          if "id: 'investor-network'" in page:
-              expected.insert(4, "investor-network")
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
@@ -220,12 +185,6 @@ jobs:
               raise SystemExit("Linked terms page is missing")
           if 'tloomberg-auth-api' not in page or 'authUser={authUser}' not in page:
               raise SystemExit("Dashboard is not wired to authenticated user profile")
-          preview = Path("docs/investor-preview.html").read_text(encoding="utf-8")
-          for visible_group_id in ('<span class="heat-code">', '${safe(group.code)}</span>',
-                                   '<span>کد گروه</span>', 'بر اساس کد گروه TSETMC',
-                                   'کد رسمی گروه TSETMC'):
-              if visible_group_id in preview:
-                  raise SystemExit(f"Investor history preview still displays a group code: {visible_group_id}")
           if "{ id: 'screener'" in page:
               raise SystemExit("Old standalone screener tab still exists")
           if "ذخیره در دیتابیس" in page or "saved-filters" in page:
@@ -240,6 +199,8 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload static investor preview
         uses: actions/upload-pages-artifact@v4

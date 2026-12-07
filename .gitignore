@@ -12,3 +12,6 @@ __pycache__/
 .venv/
 venv/
 node_modules/
+
+# Investor data is supplied by the upstream SQLite/Sidecar producer; do not commit workbook samples.
+docs/data/workbooks/*.xlsx
