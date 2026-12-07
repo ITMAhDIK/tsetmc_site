@@ -15,7 +15,6 @@ on:
       - "ui-refresh.css"
       - ".github/workflows/pages-investor-preview.yml"
       - "sector_affinity.py"
-      - "docs/investor-preview.html"
       - "docs/data/instrument_sectors.json"
       - "docs/data/dashboard_sector_categories.json"
   workflow_dispatch:
