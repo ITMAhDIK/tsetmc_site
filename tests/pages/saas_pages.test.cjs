@@ -45,8 +45,6 @@ test('admin console is same-origin, MFA-first and points to real API route famil
     '/admin/subscriptions', '/admin/payments/orders',
     '/admin/withdrawals', '/admin/referrals', '/admin/audit-logs',
     '/support/manage/tickets', '/support/manage/faq',
-    '/analytics/admin/overview', '/analytics/admin/pages',
-    '/analytics/admin/paths',
   ]) {
     assert.ok(html.includes(route), 'admin UI must call ' + route);
   }

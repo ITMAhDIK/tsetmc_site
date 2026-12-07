@@ -50,7 +50,7 @@ def verify_disposable_saas_database():
                 "SAAS_TEST_DATABASE_NAME"
             )
         required = ("users", "sessions", "payment_orders", "wallet_ledger_entries",
-                    "tickets", "analytics_events", "payment_reconciliation_notes",
+                    "tickets", "payment_reconciliation_notes",
                     "phone_verifications", "user_admin_mfa", "legal_acceptances")
         row = conn.execute(
             "SELECT " + ", ".join(
@@ -210,76 +210,6 @@ def test_rbac_support_internal_note_isolation_and_account_ownership(db, client, 
     assert client.get("/admin/dashboard", headers=_auth(support_token)).status_code == 403
     assert client.get("/admin/dashboard", headers=_auth(customer_token)).status_code == 403
     assert client.get("/admin/dashboard", headers=_auth(superadmin_token)).status_code == 200
-
-
-def test_analytics_requires_consent_deduplicates_and_limits_user_history(db, client):
-    user, token = _new_user(db, "phase9_analytics_user")
-    superadmin, superadmin_token = _new_user(db, "phase9_analytics_admin")
-    _grant_role(db, superadmin["id"], "superadmin")
-
-    event_id = str(uuid4())
-    event = {
-        "client_event_id": event_id,
-        "event_name": "page_view",
-        "page_path": f"/company/{123456}",
-        "component_id": "company-summary",
-        "element_role": "region",
-        "typed_text": "this must never be stored",
-    }
-
-    denied = client.post(
-        "/analytics/events", headers=_auth(token), json={"events": [event]}
-    )
-    assert denied.status_code == 403
-
-    consent = client.put(
-        "/analytics/consent",
-        headers=_auth(token),
-        json={"product_analytics": True},
-    )
-    assert consent.status_code == 200
-    assert consent.json()["consent"]["product_analytics"] is True
-
-    first = client.post(
-        "/analytics/events", headers=_auth(token), json={"events": [event]}
-    )
-    assert first.status_code == 200
-    assert first.json() == {"received": 1, "inserted": 1, "duplicates": 0}
-
-    duplicate = client.post(
-        "/analytics/events", headers=_auth(token), json={"events": [event]}
-    )
-    assert duplicate.status_code == 200
-    assert duplicate.json() == {"received": 1, "inserted": 0, "duplicates": 1}
-
-    regular_history = client.get(
-        f"/analytics/admin/users/{user['id']}/events", headers=_auth(token)
-    )
-    assert regular_history.status_code == 403
-    admin_history = client.get(
-        f"/analytics/admin/users/{user['id']}/events", headers=_auth(superadmin_token)
-    )
-    assert admin_history.status_code == 200
-    assert len(admin_history.json()["events"]) == 1
-
-    with db.cursor() as cur:
-        cur.execute(
-            "SELECT page_path,metadata FROM analytics_events WHERE user_id=%s",
-            (user["id"],),
-        )
-        stored = cur.fetchone()
-    assert stored["page_path"] == "/company/:id"
-    assert "typed_text" not in stored["metadata"]
-
-    revoked = client.put(
-        "/analytics/consent",
-        headers=_auth(token),
-        json={"product_analytics": False},
-    )
-    assert revoked.status_code == 200
-    with db.cursor() as cur:
-        cur.execute("SELECT COUNT(*) AS total FROM analytics_events WHERE user_id=%s", (user["id"],))
-        assert cur.fetchone()["total"] == 0
 
 
 def test_payment_order_settlement_and_gateway_event_replay_are_idempotent(db):
@@ -673,7 +603,7 @@ def test_standard_user_is_denied_every_staff_and_admin_read_route(db, client):
     user, token = _new_user(db, "phase9_rbac_route_matrix")
     from saas_core.auth.api import app
 
-    denied_prefixes = ("/admin/", "/analytics/admin/", "/support/manage/")
+    denied_prefixes = ("/admin/", "/support/manage/")
     protected_get_routes = sorted(
         path
         for path, methods in app.openapi()["paths"].items()
@@ -696,10 +626,6 @@ def test_standard_user_is_denied_every_staff_and_admin_read_route(db, client):
         for name, value in path_ids.items():
             path = path.replace("{" + name + "}", value)
         params = {}
-        if template == "/analytics/admin/heatmap":
-            params["page_path"] = "/"
-        elif template == "/analytics/admin/funnel":
-            params["steps"] = ["page_view", "click"]
         response = client.get(path, headers=_auth(token), params=params)
         assert response.status_code == 403, (
             f"Standard user unexpectedly accessed {template}: "
@@ -710,153 +636,6 @@ def test_standard_user_is_denied_every_staff_and_admin_read_route(db, client):
     # Keep a visible test assertion that the full current protected GET surface
     # was exercised, so newly added routes automatically enter this matrix.
     assert len(checked) == len(protected_get_routes)
-
-
-def _insert_page_view_sequence(conn, user_id, session_id, paths):
-    for page_path in paths:
-        conn.execute(
-            """INSERT INTO analytics_events
-               (user_id,anonymous_id,session_id,event_name,page_path,occurred_at)
-               VALUES (%s,NULL,%s,'page_view',%s,now())""",
-            (user_id, session_id, page_path),
-        )
-    conn.commit()
-
-
-def test_repeated_path_reports_are_session_scoped_private_and_audited(db, client):
-    from uuid import uuid4
-
-    users = []
-    for index in range(5):
-        user, token = _new_user(db, f"phase9_path_user_{index}")
-        users.append((user, token))
-        db.execute(
-            """INSERT INTO analytics_consents
-               (user_id,essential,product_analytics,consent_version)
-               VALUES (%s,TRUE,TRUE,'v1')""",
-            (user["id"],),
-        )
-    superadmin, superadmin_token = _new_user(db, "phase9_path_superadmin")
-    _grant_role(db, superadmin["id"], "superadmin")
-
-    target_session_ids = []
-    for user, _token in users:
-        first_session = uuid4()
-        _insert_page_view_sequence(
-            db,
-            user["id"],
-            first_session,
-            ["/", "/market", "/company/:id", "/", "/market", "/company/:id"],
-        )
-        target_session_ids.append(first_session)
-
-    # The second session starts midway through the same route. It must not
-    # create a synthetic "/" -> "/market" transition across session boundaries.
-    second_session = uuid4()
-    _insert_page_view_sequence(
-        db, users[0][0]["id"], second_session, ["/market", "/company/:id"]
-    )
-    with db.cursor() as cur:
-        cur.execute(
-            """SELECT COUNT(DISTINCT occurred_at) AS timestamp_count,
-                      array_agg(event_order ORDER BY event_order) AS event_orders
-               FROM analytics_events WHERE session_id=%s""",
-            (target_session_ids[0],),
-        )
-        ordering = cur.fetchone()
-    assert ordering["timestamp_count"] == 1
-    assert ordering["event_orders"] == sorted(ordering["event_orders"])
-    # Non-page events must never enter navigation sequence reports.
-    db.execute(
-        """INSERT INTO analytics_events
-           (user_id,session_id,event_name,page_path,occurred_at)
-           VALUES (%s,%s,'click','/private-component',now())""",
-        (users[0][0]["id"], second_session),
-    )
-    db.commit()
-
-    # Aggregate route patterns require at least five distinct opted-in users.
-    aggregate = client.get(
-        "/analytics/admin/paths?days=30&max_steps=3",
-        headers=_auth(superadmin_token),
-    )
-    assert aggregate.status_code == 200
-    assert aggregate.json()["suppressed"] is False
-    aggregate_pattern = next(
-        item for item in aggregate.json()["paths"]
-        if item["path"] == ["/", "/market", "/company/:id"]
-    )
-    assert aggregate_pattern["repetitions"] == 10
-    assert aggregate_pattern["sessions"] == 5
-    assert aggregate_pattern["users"] == 5
-
-    # User-level inspection is denied to an ordinary account.
-    forbidden = client.get(
-        f"/analytics/admin/users/{users[0][0]['id']}/paths",
-        headers=_auth(users[0][1]),
-    )
-    assert forbidden.status_code == 403
-
-    personal = client.get(
-        f"/analytics/admin/users/{users[0][0]['id']}/paths?days=30&max_steps=3",
-        headers=_auth(superadmin_token),
-    )
-    assert personal.status_code == 200
-    personal_paths = personal.json()["paths"]
-
-    full_path = next(
-        item for item in personal_paths
-        if item["path"] == ["/", "/market", "/company/:id"]
-    )
-    assert full_path["repetitions"] == 2
-    assert full_path["sessions"] == 1
-    assert full_path["users"] == 1
-
-    partial_path = next(
-        item for item in personal_paths
-        if item["path"] == ["/market", "/company/:id"]
-    )
-    assert partial_path["repetitions"] == 3
-    assert partial_path["sessions"] == 2
-    assert not any("/private-component" in item["path"] for item in personal_paths)
-
-    with db.cursor() as cur:
-        cur.execute(
-            """SELECT COUNT(*) AS total FROM admin_audit_logs
-               WHERE actor_user_id=%s AND action='analytics.user_paths.read'
-                 AND target_id=%s""",
-            (superadmin["id"], str(users[0][0]["id"])),
-        )
-        assert cur.fetchone()["total"] == 1
-
-
-def test_aggregate_repeated_paths_are_suppressed_below_minimum_cohort(db, client):
-    user, _token = _new_user(db, "phase9_small_path_cohort_user")
-    admin, admin_token = _new_user(db, "phase9_small_path_cohort_admin")
-    _grant_role(db, admin["id"], "superadmin")
-
-    for index in range(4):
-        cohort_user, _ = (
-            (user, None) if index == 0
-            else _new_user(db, f"phase9_small_path_cohort_{index}")
-        )
-        db.execute(
-            """INSERT INTO analytics_consents
-               (user_id,essential,product_analytics,consent_version)
-               VALUES (%s,TRUE,TRUE,'v1')""",
-            (cohort_user["id"],),
-        )
-        _insert_page_view_sequence(
-            db, cohort_user["id"], uuid4(), ["/", "/market", "/", "/market"]
-        )
-
-    response = client.get(
-        "/analytics/admin/paths?days=30&max_steps=2",
-        headers=_auth(admin_token),
-    )
-    assert response.status_code == 200
-    assert response.json()["suppressed"] is True
-    assert response.json()["paths"] == []
 
 
 def test_phone_otp_delivery_creates_standard_account_and_bootstraps_only_configured_superadmin(

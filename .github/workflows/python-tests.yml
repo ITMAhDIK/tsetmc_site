@@ -48,6 +48,8 @@ jobs:
           python-version: "3.12"
       - name: Install SaaS test dependencies
         run: python -m pip install -r requirements-saas.txt
+      - name: Validate SaaS static pages
+        run: node --test tests/pages/saas_pages.test.cjs
       - name: Apply all SaaS migrations with checksums and lock
         run: python scripts/manage_saas_migrations.py --apply
       - name: Verify migration history is current
