@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 - Superadmin-only console guard layered on the existing capability permissions.
-- Dashboard summary counts for users, active subscriptions, pending payments, recent paid orders, pending withdrawals, open support tickets, pending referrals and recent analytics events.
+- Dashboard summary counts for users, active subscriptions, pending payments, recent paid orders, pending withdrawals, open support tickets, pending referrals.
 - Searchable/paginated user list and user detail with roles, recent sessions, subscriptions.
 - User suspension/reactivation; suspending a user revokes all of their active sessions. Deleted/pending accounts cannot be reactivated, superadmin accounts cannot be changed, and the last active superadmin cannot be suspended.
 - Role listing and assignment/removal for support/admin only. Superadmin role bootstrap/removal is intentionally out-of-band; a logged-in operator cannot self-modify roles.

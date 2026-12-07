@@ -9,8 +9,6 @@ CRM. Identity and Commerce are separately deployed services.
 - Subscription, payment and wallet records use the dedicated Commerce PostgreSQL database.
 - SaaS keeps non-secret user projections and owns support and CRM.
 - No cross-database foreign keys or shared tables connect these domains.
-- Analytics is allow-listed and must never collect secrets, raw form values,
-  OTPs, passwords, payment data or private ticket content.
 
 ## Current implementation
 - \`schema/001_initial.sql\`: PostgreSQL schema and initial plans.
