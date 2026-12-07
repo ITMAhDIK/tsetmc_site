@@ -1,6 +1,6 @@
 # Tloomberg SaaS Architecture — Foundation v1
 
-## Five isolated data domains
+## Four isolated data domains
 1. Market data: existing market pipeline/database, consumed through the
    existing read-only market service.
 2. Identity: a dedicated FastAPI/PostgreSQL service owning credentials,
@@ -12,9 +12,8 @@
    payments, subscriptions, wallet ledger, withdrawals and referrals.
 
 No direct database joins or cross-database foreign keys are permitted between
-Market, Identity, SaaS and Commerce. Calls
-Identity's private session-introspection contract and never queries Identity,
-SaaS or Commerce tables. Identity and Commerce communicate only
+Market, Identity, SaaS and Commerce. SaaS calls Identity's private
+session-introspection contract and does not query Identity or Commerce tables. Identity and Commerce communicate only
 through private HTTP contracts. SaaS reads subscription and entitlement
 state from Commerce rather than a local commercial copy. The application
 authorizes Market API calls using the authenticated Identity principal and

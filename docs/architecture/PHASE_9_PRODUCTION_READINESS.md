@@ -20,7 +20,7 @@ claim that a production host has been provisioned.
   query/export operations. User-state writes and legacy Market admin routes
   are not public.
 - **SaaS platform (Phases 7–8):** the FastAPI application uses a dedicated
-  PostgreSQL database. Authentication, analytics, wallet, payments, support
+  PostgreSQL database. Authentication, wallet, payments and support
   and staff/admin routes do not join to the Market SQLite or Sidecar.
 - **Browser edge:** the SaaS Edge serves only the approved public pages and
   proxies the same-origin API prefix. Internal metrics and operational routes
@@ -54,7 +54,7 @@ database and are not represented as six independently deployed microservices.
 - Legal acceptance is tied to the OTP challenge/version and stored
   append-only. Signup is blocked until the owner-approved legal versions are
   configured.
-- Staff access, support notes, payment review, wallet changes and analytics
+- Staff access, support notes, payment review and wallet changes
   inspection are permission-gated and audited. Payment reconciliation notes do
   not themselves settle a payment or activate a subscription.
 - Prometheus metrics use a separate bearer token and low-cardinality labels.
@@ -90,8 +90,7 @@ database and are not represented as six independently deployed microservices.
 - `tests/ops/test_offsite_backup.py`: immutable upload, encrypted-only input,
   checksum verification, remote read-back and corruption detection.
 - `tests/saas/test_postgres_integration_phase9.py`: real PostgreSQL-backed
-  authentication/session revocation, role boundaries, consent-aware analytics,
-  payment idempotency, wallet race protection, admin audit immutability,
+  authentication/session revocation, role boundaries, payment idempotency, wallet race protection, admin audit immutability,
   connection-pool identity, access-log privacy, MFA-protected staff access,
   signup bootstrap and route-level authorization.
 

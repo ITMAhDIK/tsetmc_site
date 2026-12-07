@@ -32,7 +32,7 @@ def test_current_user_uses_identity_principal_when_cutover_enabled(monkeypatch):
         "id": uuid4(),
         "user": {"id": str(uuid4()), "status": "active"},
         "roles": ["user"],
-        "permissions": ["analytics.read"],
+        "permissions": ["users.read"],
         "mfa_enabled": False,
     }
     monkeypatch.setattr(auth_api, "identity_introspect", lambda token: {**principal, "_identity_token": token})
@@ -41,7 +41,7 @@ def test_current_user_uses_identity_principal_when_cutover_enabled(monkeypatch):
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="opaque-session-token")
     result = auth_api.current_user(_request(), credentials, object())
     assert result["_identity_token"] == "opaque-session-token"
-    assert result["permissions"] == ["analytics.read"]
+    assert result["permissions"] == ["users.read"]
 
 
 def test_identity_outage_fails_closed_without_legacy_session_fallback(monkeypatch):

@@ -95,7 +95,7 @@ This threat model is a working engineering document, not an independent threat a
 - [x] Dependency audit and high-severity/high-confidence SAST workflow pass on the verified CI head.
 - [x] Non-root Docker image and hardened production Compose template are present and validated by CI.
 - [ ] Existing production database baseline adoption is reviewed and tested.
-- [ ] Complete route-level RBAC and object isolation matrix passes (standard-user denial coverage now includes all current staff/admin/analytics-admin GET routes; mutating-route and full role matrix still need additional coverage).
+- [ ] Complete route-level RBAC and object isolation matrix passes (standard-user denial coverage now includes all current staff/admin GET routes; mutating-route and full role matrix still need additional coverage).
 - [ ] Official provider sandbox, callback, refund and bank payout tests pass.
 - [ ] Edge/IP/device/distributed rate limits and perimeter security are implemented and tested.
 - [ ] Independent penetration/security review completed; findings remediated.
