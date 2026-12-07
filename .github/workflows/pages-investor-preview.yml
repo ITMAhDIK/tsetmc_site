@@ -66,7 +66,6 @@ jobs:
 
           schema_dirs = (
               Path("saas_core/schema"),
-              Path("analytics_service/schema"),
               Path("commerce_service/schema"),
               Path("identity_service/schema"),
               Path("crm_service/schema"),

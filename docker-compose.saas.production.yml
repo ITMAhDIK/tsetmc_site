@@ -172,8 +172,7 @@ services:
       saas-backend:
         ipv4_address: 172.31.240.40
 
-  analytics-migrate:
-    image: ${ANALYTICS_API_IMAGE:?Set an immutable Analytics API image reference}
+
     command:
       - python
       - scripts/manage_analytics_migrations.py
@@ -183,7 +182,6 @@ services:
     environment:
       APP_ENV: production
       ANALYTICS_MIGRATION_DATABASE_URL: ${ANALYTICS_MIGRATION_DATABASE_URL:?Set the dedicated Analytics migration-owner connection}
-      ANALYTICS_EXPECTED_DATABASE_NAME: ${ANALYTICS_EXPECTED_DATABASE_NAME:?Set the dedicated Analytics database name}
       ANALYTICS_IMPORT_SOURCE_DATABASE_URL: ${ANALYTICS_IMPORT_SOURCE_DATABASE_URL:-}
       ANALYTICS_IMPORT_SOURCE_DATABASE_NAME: ${ANALYTICS_IMPORT_SOURCE_DATABASE_NAME:-}
       ANALYTICS_IMPORT_TARGET_DATABASE_URL: ${ANALYTICS_IMPORT_TARGET_DATABASE_URL:-}
@@ -198,8 +196,7 @@ services:
     networks:
       - saas-backend
 
-  analytics-api:
-    image: ${ANALYTICS_API_IMAGE:?Set an immutable Analytics API image reference}
+
     command:
       - uvicorn
       - analytics_service.api:app
@@ -215,7 +212,6 @@ services:
     environment:
       APP_ENV: production
       ANALYTICS_DATABASE_URL: ${ANALYTICS_DATABASE_URL:?Set the separate low-privilege Analytics database URL}
-      ANALYTICS_EXPECTED_DATABASE_NAME: ${ANALYTICS_EXPECTED_DATABASE_NAME:?Set the dedicated Analytics database name}
       SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set the distinct SaaS database name}
       IDENTITY_EXPECTED_DATABASE_NAME: ${IDENTITY_EXPECTED_DATABASE_NAME:?Set the distinct Identity database name}
       COMMERCE_EXPECTED_DATABASE_NAME: ${COMMERCE_EXPECTED_DATABASE_NAME:?Set the distinct Commerce database name}
@@ -228,7 +224,6 @@ services:
       IDENTITY_SERVICE_URL: http://identity-api:8000
       IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set the Identity private service token}
       SAAS_ANALYTICS_CONSENT_VERSION: ${SAAS_ANALYTICS_CONSENT_VERSION:-v1}
-      SAAS_ANALYTICS_RETENTION_DAYS: ${SAAS_ANALYTICS_RETENTION_DAYS:-365}
     depends_on:
       analytics-migrate:
         condition: service_completed_successfully
@@ -265,8 +260,7 @@ services:
       saas-backend:
         ipv4_address: 172.31.240.50
 
-  analytics-retention-worker:
-    image: ${ANALYTICS_API_IMAGE:?Set an immutable Analytics API image reference}
+
     command:
       - python
       - -m
@@ -274,11 +268,9 @@ services:
     environment:
       APP_ENV: production
       ANALYTICS_DATABASE_URL: ${ANALYTICS_DATABASE_URL:?Set the separate low-privilege Analytics database URL}
-      ANALYTICS_EXPECTED_DATABASE_NAME: ${ANALYTICS_EXPECTED_DATABASE_NAME:?Set the dedicated Analytics database name}
       SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set the distinct SaaS database name}
       IDENTITY_EXPECTED_DATABASE_NAME: ${IDENTITY_EXPECTED_DATABASE_NAME:?Set the distinct Identity database name}
       COMMERCE_EXPECTED_DATABASE_NAME: ${COMMERCE_EXPECTED_DATABASE_NAME:?Set the distinct Commerce database name}
-      SAAS_ANALYTICS_RETENTION_DAYS: ${SAAS_ANALYTICS_RETENTION_DAYS:-365}
       ANALYTICS_RETENTION_POLL_SECONDS: ${ANALYTICS_RETENTION_POLL_SECONDS:-3600}
     depends_on:
       analytics-migrate:
@@ -349,7 +341,6 @@ services:
       SAAS_TERMS_VERSION: ${SAAS_TERMS_VERSION:-}
       SAAS_PRIVACY_VERSION: ${SAAS_PRIVACY_VERSION:-}
       SAAS_SUPERADMIN_PHONE_E164: ${SAAS_SUPERADMIN_PHONE_E164:?Set the verified bootstrap admin phone in protected server secrets}
-      SAAS_ANALYTICS_RETENTION_DAYS: ${SAAS_ANALYTICS_RETENTION_DAYS:-365}
       SAAS_DB_POOL_MIN: ${SAAS_DB_POOL_MIN:-1}
       SAAS_DB_POOL_MAX: ${SAAS_DB_POOL_MAX:-8}
       SAAS_DB_POOL_TIMEOUT_SECONDS: ${SAAS_DB_POOL_TIMEOUT_SECONDS:-5}
@@ -495,8 +486,6 @@ services:
       identity-api:
         condition: service_healthy
       commerce-api:
-        condition: service_healthy
-      analytics-api:
         condition: service_healthy
       notification-api:
         condition: service_healthy
@@ -661,7 +650,6 @@ services:
       SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set distinct SaaS database name}
       IDENTITY_EXPECTED_DATABASE_NAME: ${IDENTITY_EXPECTED_DATABASE_NAME:?Set distinct Identity database name}
       COMMERCE_EXPECTED_DATABASE_NAME: ${COMMERCE_EXPECTED_DATABASE_NAME:?Set distinct Commerce database name}
-      ANALYTICS_EXPECTED_DATABASE_NAME: ${ANALYTICS_EXPECTED_DATABASE_NAME:?Set distinct Analytics database name}
       CRM_EXPECTED_DATABASE_NAME: ${CRM_EXPECTED_DATABASE_NAME:?Set distinct CRM database name}
       NOTIFICATION_INGEST_TOKEN: ${NOTIFICATION_INGEST_TOKEN:?Set private Notification ingest token}
       NOTIFICATION_TRUSTED_HOSTS: ${SAAS_TRUSTED_HOSTS:?Set explicit public hostnames}
@@ -711,7 +699,6 @@ services:
       SAAS_EXPECTED_DATABASE_NAME: ${SAAS_EXPECTED_DATABASE_NAME:?Set distinct SaaS database name}
       IDENTITY_EXPECTED_DATABASE_NAME: ${IDENTITY_EXPECTED_DATABASE_NAME:?Set distinct Identity database name}
       COMMERCE_EXPECTED_DATABASE_NAME: ${COMMERCE_EXPECTED_DATABASE_NAME:?Set distinct Commerce database name}
-      ANALYTICS_EXPECTED_DATABASE_NAME: ${ANALYTICS_EXPECTED_DATABASE_NAME:?Set distinct Analytics database name}
       CRM_EXPECTED_DATABASE_NAME: ${CRM_EXPECTED_DATABASE_NAME:?Set distinct CRM database name}
       NOTIFICATION_WORKER_BATCH_SIZE: ${NOTIFICATION_WORKER_BATCH_SIZE:-20}
       NOTIFICATION_WORKER_IDLE_SECONDS: ${NOTIFICATION_WORKER_IDLE_SECONDS:-2}

@@ -191,8 +191,7 @@ services:
       interval: 20s
       timeout: 4s
       retries: 3
-  analytics-postgres:
-    image: postgres:16-alpine
+
     container_name: tloomberg-analytics-postgres
     restart: unless-stopped
     environment:
@@ -209,8 +208,7 @@ services:
       timeout: 3s
       retries: 20
 
-  analytics-migrate:
-    build:
+
       context: .
       dockerfile: Dockerfile.analytics
     env_file: .env.saas
@@ -228,8 +226,7 @@ services:
         condition: service_healthy
     restart: "no"
 
-  analytics-api:
-    build:
+
       context: .
       dockerfile: Dockerfile.analytics
     env_file: .env.saas
@@ -257,8 +254,7 @@ services:
       timeout: 4s
       retries: 3
 
-  analytics-retention-worker:
-    build:
+
       context: .
       dockerfile: Dockerfile.analytics
     env_file: .env.saas
@@ -363,6 +359,5 @@ volumes:
   tloomberg_saas_pgdata:
   tloomberg_identity_pgdata:
   tloomberg_commerce_pgdata:
-  tloomberg_analytics_pgdata:
   tloomberg_crm_pgdata:
   tloomberg_notification_pgdata:
