@@ -1,13 +1,13 @@
 # Tloomberg SaaS Core
 
 Independent SaaS application for account preferences, support, staff operations,
-CRM and product analytics. Identity and Commerce are separately deployed services.
+CRM. Identity and Commerce are separately deployed services.
 
 ## Data separation
 - Existing market data remains in its existing database and read-only service.
 - Identity accounts/credentials use the dedicated Identity PostgreSQL database.
 - Subscription, payment and wallet records use the dedicated Commerce PostgreSQL database.
-- SaaS keeps non-secret user projections and owns support, CRM and analytics.
+- SaaS keeps non-secret user projections and owns support and CRM.
 - No cross-database foreign keys or shared tables connect these domains.
 - Analytics is allow-listed and must never collect secrets, raw form values,
   OTPs, passwords, payment data or private ticket content.

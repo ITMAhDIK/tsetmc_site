@@ -3,7 +3,7 @@
 ## Implemented foundation
 - Superadmin-only console guard layered on the existing capability permissions.
 - Dashboard summary counts for users, active subscriptions, pending payments, recent paid orders, pending withdrawals, open support tickets, pending referrals and recent analytics events.
-- Searchable/paginated user list and user detail with roles, recent sessions, subscriptions and analytics-consent state.
+- Searchable/paginated user list and user detail with roles, recent sessions, subscriptions.
 - User suspension/reactivation; suspending a user revokes all of their active sessions. Deleted/pending accounts cannot be reactivated, superadmin accounts cannot be changed, and the last active superadmin cannot be suspended.
 - Role listing and assignment/removal for support/admin only. Superadmin role bootstrap/removal is intentionally out-of-band; a logged-in operator cannot self-modify roles.
 - Plan listing and audited updates to title, duration, price and active state. Price changes apply only to new payment orders; existing order amounts are not rewritten.
@@ -13,7 +13,7 @@
 - Withdrawal queue and approve/reject workflow. Actual bank payout and marking a withdrawal paid are deliberately not implemented without a provider integration.
 - Referral listing and visibility into rewards.
 - Audit-log filtering and read access.
-- Existing Phase 6 support-management routes and Phase 7 analytics reports remain available under their own permissions.
+- Existing support-management routes remain available under their own permissions.
 
 ## API routes
 - GET /admin/dashboard

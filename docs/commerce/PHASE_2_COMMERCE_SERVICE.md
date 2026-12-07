@@ -15,7 +15,7 @@ Commerce is an independently deployable FastAPI application with its own Postgre
 
 Identity remains the source of truth for user identity, account status and verified phone. Commerce validates each opaque browser session by calling Identity's private `/internal/introspect` contract using `X-Identity-Service-Token`. It does not read Identity tables. The user's stable UUID is copied into Commerce as a minimal projection so Commerce can enforce local foreign keys; phone and verification timestamps are refreshed from Identity on requests.
 
-SaaS retains account preferences, support, analytics, CRM and staff UI/API composition. It no longer mounts the payment or wallet routers. Its account subscription history and feature authorization call Commerce with a distinct `X-Commerce-Service-Token`. The superadmin override still comes from Identity's role claims. If Commerce is configured but unavailable, subscription/feature reads fail closed instead of trusting the legacy SaaS subscription copy.
+SaaS retains account preferences, support, CRM and staff UI/API composition. It no longer mounts the payment or wallet routers. Its account subscription history and feature authorization call Commerce with a distinct `X-Commerce-Service-Token`. The superadmin override still comes from Identity's role claims. If Commerce is configured but unavailable, subscription/feature reads fail closed instead of trusting the legacy SaaS subscription copy.
 
 There are no cross-database foreign keys or direct joins. The Market database, collector, Sidecar and Market API are not accessed by Commerce.
 

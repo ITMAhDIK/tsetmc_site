@@ -2,7 +2,7 @@
 
 ## Scope and non-negotiable boundary
 
-This runbook applies only to the dedicated Tloomberg SaaS PostgreSQL database and the separately hosted SaaS API. Do not point any command in this runbook at a TSETMC, market-data, collector, or analytics-source database. Do not copy database dumps, credentials, environment files, OTP payloads, payment secrets or bank-vault tokens into the Git repository.
+This runbook applies only to the dedicated Tloomberg SaaS PostgreSQL database and the separately hosted SaaS API. Do not point any command in this runbook at a TSETMC, market-data, or collector database. Do not copy database dumps, credentials, environment files, OTP payloads, payment secrets or bank-vault tokens into the Git repository.
 
 The Docker deployment is a production-oriented template, not a deployment to a real host. It deliberately does not create a database service or publish PostgreSQL. Supply a managed/dedicated PostgreSQL endpoint, TLS reverse proxy, secrets and an existing runtime database role before using it.
 
@@ -96,7 +96,7 @@ The API's passwordless phone flow is backed by a separately deployed worker:
 - The worker uses the same low-privilege SaaS runtime DB URL and outbox Fernet key as the API. Its provider credentials are isolated to the worker process.
 - Production secrets required for the worker: `SMS_PROVIDER=kavenegar`, `SMS_API_KEY`, `SMS_SENDER`, `SAAS_OUTBOX_FERNET_KEY`, `SAAS_DATABASE_URL`, `SAAS_EXPECTED_DATABASE_NAME`, `SAAS_NOTIFICATION_POLL_SECONDS`.
 - `SAAS_SUPERADMIN_PHONE_E164` must be stored only in the protected API runtime secret store. It is the bootstrap owner's E.164 phone. After the OTP is verified successfully, the backend compares the normalized verified phone with this secret and grants `superadmin`; other newly verified numbers receive only `user`. The role grant creates an immutable administrative audit event.
-- Do not put the bootstrap phone, Kavenegar API key, sender line, OTP or database URLs in Git, HTML, JavaScript, GitHub Pages configuration, logs or chat. The public `docs/analytics-config.js` contains only the API base URL and is intentionally blank until deployment.
+- Do not put the bootstrap phone, Kavenegar API key, sender line, OTP or database URLs in Git, HTML, JavaScript, GitHub Pages configuration, logs or chat. Behavioral analytics collection has been removed from the public site.
 - The SMS worker logs aggregate counts and error classes only. Provider response bodies, phone numbers, OTPs, message contents and API keys are not written to logs.
 - Provider acceptance is not equivalent to handset delivery. When a user reports a missing code, inspect the provider dashboard using the provider's protected portal; never ask the user to send their OTP to support.
 
@@ -165,7 +165,7 @@ This harness is a safe first-pass availability/latency check, not a benchmark or
 - Wallet ledger balance/reconciliation anomalies and withdrawal queues.
 - Notification outbox age/retries/failures.
 - Database storage, connection saturation, slow queries, backup freshness and restore-test age.
-- Analytics retention-purge success/failure and support queue age.
+- Support queue age.
 
 Use redacted structured logs with request correlation IDs. Never log passwords, raw session tokens, OTPs, secret values, raw bank tokens, full payment credentials or private ticket content. The Prometheus route labels are limited to method, registered route template and status to avoid cardinality and personal-data leakage. Define alert thresholds from measured staging behavior rather than guessing them. Configure an Alertmanager receiver, assign an on-call owner and rehearse delivery to the actual alert destination.
 
@@ -182,7 +182,7 @@ Assign named incident commander, technical lead, communications owner and legal/
 
 ## Legal/privacy review inputs
 
-Before accepting real users, document the operating entity, user and provider locations, categories of personal/financial data, hosting and backup countries, subprocessors, cross-border transfers, retention/deletion, payment and consumer obligations, support/analytics consent language, incident-notification rules and the user's rights/contact channel. Obtain advice for the actual jurisdictions; this runbook is not legal advice and does not assert that any particular regime applies.
+Before accepting real users, document the operating entity, user and provider locations, categories of personal/financial data, hosting and backup countries, subprocessors, cross-border transfers, retention/deletion, payment and consumer obligations, support privacy language, incident-notification rules and the user's rights/contact channel. Obtain advice for the actual jurisdictions; this runbook is not legal advice and does not assert that any particular regime applies.
 
 ## Same-origin browser session and privileged MFA
 

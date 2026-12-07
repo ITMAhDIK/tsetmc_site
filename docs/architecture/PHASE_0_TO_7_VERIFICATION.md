@@ -28,8 +28,8 @@ cross-database joins or foreign keys are used.
   Sidecar execution and safe XLSX export.
 - **Phases 3–6 together:** disposable SiteApi composition test checks shared
   symbol/identity/price/valuation semantics in the same Sidecar.
-- **Phase 7:** PostgreSQL-backed SaaS analytics tests cover consent, event
-  ingestion/deduplication, safe metadata, funnels, paths, retention, audited
+- **Retired Phase 7:** Behavioral analytics collection has been removed. The
+  forward-only SaaS migration drops its legacy event/consent tables and permissions.
   individual reads and permission boundaries. Market and SaaS connections
   remain independent.
 - **Public Market HTTP boundary:** socket-backed test exercises health/readiness,

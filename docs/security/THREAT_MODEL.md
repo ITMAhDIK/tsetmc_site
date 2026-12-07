@@ -1,15 +1,15 @@
 # Tloomberg SaaS threat model
 
 Status: engineering baseline; independent security review required.
-Scope: SaaS identity, subscriptions, payments, wallet, referrals, support,
-product analytics and staff console. Market data remains a separate trust and
+Scope: SaaS identity, subscriptions, payments, wallet, referrals, support
+and staff console. Market data remains a separate trust and
 storage domain.
 
 ## Assets and trust boundaries
 
 Critical assets include verified identities/sessions, roles and entitlements,
 payment callbacks/orders, cash/gift ledger and withdrawals, private tickets,
-analytics consent/events, admin audit logs/backups, and the market Sidecar.
+admin audit logs/backups, and the market Sidecar.
 
 The browser/GitHub Pages is untrusted. The SaaS API must validate sessions,
 CSRF/Origin, request schemas, rate limits and server-side permissions. SaaS
@@ -28,8 +28,7 @@ issuer/audience/nonce and server-to-server verification succeed.
 | Wallet double spend | Row locks, append-only ledger, cash/gift split and reservations | Domain tests |
 | Privilege escalation | Least-privilege roles, superadmin-only elevation, last-admin guard, audit | Phase 8 domain service; MFA pending |
 | SQL injection | Parameterized values, allow-lists and bounded pagination | Tests cover screener/admin code |
-| Analytics over-collection | Opt-in, event allow-list, no free text/form values, retention | Phase 7 service/tests |
-| Ticket leakage | Internal-note flag and staff-only access; no ticket text in analytics | Schema/domain controls |
+| Ticket leakage | Internal-note flag and staff-only access | Schema/domain controls |
 | Cross-domain compromise | Separate DB URLs, credentials and backup targets | Architecture and ops tools |
 | Backup theft | Private files, encryption at rest/in transit, restricted access | Local mode controls; offsite encryption pending |
 | Denial of service | Rate limits, bounded payloads, pool limits, monitoring and staging load probe | Bounds/probe; production gateway config pending |
@@ -42,7 +41,6 @@ issuer/audience/nonce and server-to-server verification succeed.
 - Require secure session validation, server-side permissions, CSRF/Origin,
   MFA for privileged staff, short session lifetimes and revocation on role/status changes.
 - Payment activation may only follow verified provider settlement.
-- Analytics consent defaults off; no collection before notice and withdrawal UI.
 - Keep backups encrypted and restore-test them in an isolated database.
 - Keep secrets in a host secret manager, never Git, HTML, Pages config or argv.
 

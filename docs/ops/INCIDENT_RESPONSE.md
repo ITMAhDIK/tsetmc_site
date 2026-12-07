@@ -18,7 +18,6 @@
 - Disable compromised staff accounts; preserve the last active superadmin.
 - Pause payment/referral/withdrawal jobs if integrity is uncertain. Never mark
   payments as paid manually or edit append-only wallet entries.
-- Disable analytics ingestion if consent or collection behavior is uncertain.
 - Restrict gateway ingress; hiding frontend navigation is not a security fix.
 
 ## Recovery and closure

@@ -31,7 +31,7 @@ FastAPI authentication API for the dedicated SaaS PostgreSQL database.
 - `GET /internal/metrics` — private bearer-protected route; public Caddy
   deliberately does not proxy it.
 
-Admin, support and analytics endpoints are mounted from separate routers.
+Admin and support endpoints are mounted from separate routers.
 
 ## Same-origin browser deployment
 

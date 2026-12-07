@@ -10,14 +10,14 @@ Phase 9 is a release-readiness programme for the full Phases 1–8 dependency ch
 
 | Component | Trust boundary / responsibility | Data or privilege to protect |
 |---|---|---|
-| Browser and GitHub Pages | Untrusted client; static presentation only | Session cookie, user input, analytics consent |
+| Browser and GitHub Pages | Untrusted client; static presentation only | Session cookie and user input |
 | SaaS FastAPI service | Public-facing application boundary; hosted separately from Pages | Authentication, authorization, payment state, wallet mutations, support and admin actions |
-| Dedicated SaaS PostgreSQL | SaaS persistence boundary | Identity, sessions, phone data, payments, wallet ledgers, support messages, analytics and audit records |
+| Dedicated SaaS PostgreSQL | SaaS persistence boundary | Identity, sessions, phone data, payments, wallet ledgers, support messages and audit records |
 | Payment/SMS/bank providers | External systems; trust only authenticated provider responses | Payment references, OTP delivery and bank-vault references |
 | GitHub repository and Actions | Source/build supply-chain boundary | Source integrity, workflow permissions and deployment credentials |
 | TSETMC market-data collector/database/API | Separate product boundary | Must not be connected to or modified by SaaS operational tooling |
 
-Sensitive assets include password hashes, session-token digests, OTP challenge hashes, phone numbers, encrypted notification payloads, provider references, wallet ledger entries, support messages/internal notes, analytics identifiers, bank-vault tokens and administrator audit records.
+Sensitive assets include password hashes, session-token digests, OTP challenge hashes, phone numbers, encrypted notification payloads, provider references, wallet ledger entries, support messages/internal notes, bank-vault tokens and administrator audit records.
 
 ## Threat model and controls
 
@@ -57,7 +57,7 @@ This threat model is a working engineering document, not an independent threat a
 
 ### Automated evidence
 - CI provisions PostgreSQL 16 and applies all SaaS migrations from a clean disposable database using the migration runner.
-- PostgreSQL-backed integration tests cover authentication/session revocation, support-note isolation, cross-account ticket reads, every current staff/admin/analytics-admin GET route denied to a standard user, RBAC boundaries, analytics consent/deduplication/deletion, payment amount mismatch/event replay, fail-closed gateways, wallet concurrency/idempotency, OTP concurrency and append-only triggers.
+- PostgreSQL-backed integration tests cover authentication/session revocation, support-note isolation, cross-account ticket reads, every current staff/admin GET route denied to a standard user, RBAC boundaries, payment amount mismatch/event replay, fail-closed gateways, wallet concurrency/idempotency, OTP concurrency and append-only triggers.
 - Production configuration tests require verified TLS for remote database connections; migration, backup and restore tools reject remote PostgreSQL connections without `sslmode=verify-full`.
 - A second PostgreSQL 16 CI job provisions a separate read-only backup role (asserting it cannot INSERT/UPDATE/DELETE or CREATE), builds an age-encrypted custom-format backup, verifies its SHA-256, rejects remote backup/restore DSNs without verified TLS, decrypts/restores to a separate empty database and checks the restored schema.
 - Security CI runs pip-audit, Bandit high-severity/high-confidence scanning, Python compilation, operational shell syntax checks, Docker build and production Compose configuration validation.
@@ -73,7 +73,7 @@ This threat model is a working engineering document, not an independent threat a
 
 1. **Prerequisite chain:** review and merge Phases 1–8 in the agreed order, then review Phase 9. They are currently separate Draft PRs; no production promotion has occurred.
 2. **Existing DB migration adoption:** design and review a baseline procedure for any pre-existing SaaS database that was migrated before the checksum ledger existed. The runner deliberately refuses to guess its applied history.
-3. **Complete authorization coverage:** test every route as anonymous, standard user, support, admin and superadmin. Verify cross-user access for all resource families, internal-note secrecy, analytics user history and every money mutation.
+3. **Complete authorization coverage:** test every route as anonymous, standard user, support, admin and superadmin. Verify cross-user access for all resource families, internal-note secrecy and every money mutation.
 4. **Payment and money workflows:** obtain current official provider integration packs and sandbox credentials; complete signature verification, callback/retry/replay/timeout/concurrency tests, payment reconciliation, refund and bank payout workflows. Unconfigured providers must remain disabled.
 5. **Rate limiting and perimeter security:** deploy tested IP/device/distributed rate limits, request body limits, WAF/firewall rules, proxy trust configuration, HTTPS-only ingress, secret rotation and monitoring. Application-level per-phone throttling alone is not sufficient.
 6. **Independent application security:** complete independent code review, threat-model review and penetration test; remediate all critical/high findings and document any accepted residual risks.
@@ -86,7 +86,7 @@ This threat model is a working engineering document, not an independent threat a
 ## Exit checklist
 
 - [x] Fresh-install SaaS migrations run on disposable PostgreSQL 16 in CI with checksum history.
-- [x] Full Python suite: 198 passed in 12.83s on the verified combined analytics/Phases 8–9 branch (including PostgreSQL 16 integration tests).
+- [x] Full Python suite: 198 passed in 12.83s on the verified combined Phases 8–9 branch (including PostgreSQL 16 integration tests).
 - [x] Dependency audit, high-severity/high-confidence Bandit, shell syntax, Python compilation, non-root image build, Compose and Caddy validation pass on the verified Phase 9 head.
 - [x] PostgreSQL-backed integration tests cover the explicitly listed critical flows.
 - [x] Age-encrypted backup/restore script rehearsal passes on an isolated disposable PostgreSQL 16 cluster in CI, using a separately provisioned read-only backup role and explicit TLS negative tests.

@@ -34,4 +34,4 @@ The Phase 0 baseline CI run executed the full pre-extraction test suite: **88 pa
 1. Extract the HTTP transport/static-file handler from `server.py` while retaining its external behavior.
 2. Extract pure date/calendar helpers and domain calculations with characterization tests.
 3. Separate sidecar projection refresh from request handling.
-4. Only after those seams are stable, extract Market, Ownership, Portfolio and Analytics application modules.
+4. Only after those seams are stable, extract Market, Ownership and Portfolio application modules.
