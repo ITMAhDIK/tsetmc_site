@@ -1,4 +1,4 @@
-# Tloomberg account, billing, support and product analytics architecture
+# Tloomberg account, billing and support architecture
 
 ## 1. Two independent data domains
 
@@ -7,7 +7,7 @@ The existing market-data database and the SaaS account database remain independe
 - **Market database:** instruments, prices, shareholders, ownership snapshots and TSETMC-derived information.
 - **Identity PostgreSQL database:** accounts, credentials, sessions, role and permission facts, MFA and legal acceptance.
 - **Commerce PostgreSQL database:** plans, subscription orders and entitlements, payment attempts/events/refunds, wallet ledger, bank-account verification state, withdrawals and referral rewards.
-- **SaaS PostgreSQL database:** non-secret user projections, preferences, support tickets, CRM, consent, product analytics and staff audit data.
+- **SaaS PostgreSQL database:** non-secret user projections, preferences, support tickets, CRM and staff audit data.
 
 There are no cross-database foreign keys or shared tables. The browser receives neither database credential. The SaaS API authenticates visitors, checks customer entitlements and may call market-data services for authorized responses.
 
@@ -75,26 +75,7 @@ After qualification, create exactly one 100,000 Toman gift ledger credit, one re
 
 ## 8. Support
 
-All signed-in customers can create tickets, view their own ticket history and reply. Support staff can access tickets within their permissions. Internal notes are staff-only. FAQ articles are stored and published independently. Private ticket bodies are never copied into product analytics. Payment, subscription, wallet and referral persistence is owned by the separate Commerce service.
-
-## 9. Product analytics: eligible clicks, scroll and dwell intervals
-
-The event model is designed to explain which components users activate, how far they scroll and how long they spend in each named section.
-
-Event types:
-- **click:** eligible clicks/taps, identified by stable component_id and element role.
-- **scroll_depth:** milestones such as 25%, 50%, 75%, 90% and 100%.
-- **section_view:** named sections entering the viewport.
-- **active_time:** visible, focused time spent on a page or section, excluding hidden tabs and idle periods.
-- **page_view, navigation** and product-level actions.
-
-Events can be associated with a user UUID after sign-in or pseudonymous anonymous/session UUIDs before sign-in. Store page path, named component, role, timestamp, viewport dimensions and allow-listed metadata only. Do not store query strings containing free text or any form value.
-
-**Explicit opt-in is required before product analytics begins.** The privacy notice explains click, scroll and dwell measurement; users can later withdraw consent. Never capture keystrokes, passwords, OTP values, phone/email field values, bank details, payment credentials, private ticket messages or session replays containing form data. Analytics consent defaults to off.
-
-Recommended starting retention for raw event-level data is 12 months, followed by deletion or irreversible aggregation. The final privacy notice must state the actual retention period. Restrict event-level access to authorized analytics administrators and record administrative access in audit logs.
-
-The initial schema has analytics_events and authenticated analytics_consents. Migration 002 adds consent history and event indexes; migration 003 adds current anonymous consent and event-ID idempotency. The implemented \`saas_core.domain.product_analytics.ProductAnalyticsService\` provides consent-gated ingestion, event validation, component-level engagement aggregation, ordered funnels, weekly cohort retention, audited user-level access and configurable event retention. A production HTTP adapter, browser collector and consent UI are still required; no site-wide analytics events are collected by the current static Pages build.
+All signed-in customers can create tickets, view their own ticket history and reply. Support staff can access tickets within their permissions. Internal notes are staff-only. FAQ articles are stored and published independently. Payment, subscription, wallet and referral persistence is owned by the separate Commerce service.
 
 ## 10. Right-side account menu
 
@@ -102,7 +83,7 @@ The menu is a fixed-width drawer opening from the right:
 1. **Profile:** public ID, username, verified phone/email, account type, subscription, wallet balances and ledger, referral code/invitations.
 2. **Buy subscription:** monthly/quarterly plans with SnappPay or DigiPay; verified phone required.
 3. **Support:** FAQ, new ticket and ticket history.
-4. **Settings:** Jalali/Gregorian calendar, Rial/Toman currency, light/dark theme, privacy and analytics consent.
+4. **Settings:** Jalali/Gregorian calendar, Rial/Toman currency, light/dark theme and privacy settings.
 5. **Logout.**
 
 A staff console domain service is provided in \`saas_core.domain.admin_console.AdminConsoleService\`. It covers user/role management, subscription/payment review, wallet/withdrawal operations, referrals, support queues, FAQ and audit. Every write is permission-gated and audited transactionally. This is not a deployed HTTP adapter or browser console yet. Ordinary users and paid customers do not receive that authority.
@@ -115,12 +96,11 @@ A staff console domain service is provided in \`saas_core.domain.admin_console.A
 - GET /api/v1/wallet, GET /api/v1/wallet/ledger, POST /api/v1/wallet/topups, POST /api/v1/wallet/withdrawals
 - POST /api/v1/referrals/invitations, GET /api/v1/referrals
 - POST /api/v1/tickets, GET /api/v1/tickets, POST /api/v1/tickets/{id}/messages, GET /api/v1/faq
-- POST /api/v1/analytics/consent, POST /api/v1/analytics/events
 - /api/v1/admin/*, protected by permission checks and immutable audit records.
 
 ## 12. Implementation boundary
 
-The right-side menu, chart lock and checkout are frontend previews. The repository currently has the separate SaaS schema and wallet rules, but it does not yet have the production SaaS API, SMS sender, Google OAuth, payment callbacks, support service or analytics ingestion endpoint. Therefore wallet actions, referrals, tickets and role changes are not simulated as successful. Production activation requires deploying the dedicated PostgreSQL database and API, then integrating and testing each external provider.
+The right-side menu, chart lock and checkout are frontend previews. The repository currently has the separate SaaS schema and wallet rules, but it does not yet have the production SaaS API, SMS sender, Google OAuth, payment callbacks, support service. Therefore wallet actions, referrals, tickets and role changes are not simulated as successful. Production activation requires deploying the dedicated PostgreSQL database and API, then integrating and testing each external provider.
 
 
 ## CRM — Phase 10 backend foundation
@@ -133,7 +113,7 @@ are separate from support-ticket access and are granted to admin/superadmin
 roles only. Every CRM route requires a recent session-bound TOTP verification.
 
 CRM records do not duplicate phone/email addresses, Market data, private ticket
-messages, payment credentials, bank information, OTPs or analytics event
+messages, payment credentials, bank information, OTPs or behavioral telemetry
 payloads. CRM read/write activity is audited; interaction history cannot be
 updated or deleted. CRM staff MFA enrollment does not confer
 `superadmin.console.access`.

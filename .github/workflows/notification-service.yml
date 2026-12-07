@@ -60,7 +60,6 @@ jobs:
           SAAS_EDGE_IMAGE: tloomberg-saas-edge:ci
           IDENTITY_API_IMAGE: tloomberg-identity:ci
           COMMERCE_API_IMAGE: tloomberg-commerce:ci
-          ANALYTICS_API_IMAGE: tloomberg-analytics:ci
           CRM_API_IMAGE: tloomberg-crm:ci
           NOTIFICATION_API_IMAGE: tloomberg-notification:ci
           SAAS_DOMAIN: saas.example.com
@@ -80,7 +79,6 @@ jobs:
           SAAS_RCLONE_CONFIG_FILE: /tmp/rclone.conf
           IDENTITY_EXPECTED_DATABASE_NAME: tloomberg_identity
           COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce
-          ANALYTICS_EXPECTED_DATABASE_NAME: tloomberg_analytics
           CRM_EXPECTED_DATABASE_NAME: tloomberg_crm
           NOTIFICATION_EXPECTED_DATABASE_NAME: tloomberg_notifications
           NOTIFICATION_MIGRATION_DATABASE_URL: postgresql://migrator:placeholder@notification-db.internal:5432/tloomberg_notifications?sslmode=verify-full
@@ -97,9 +95,6 @@ jobs:
           CRM_DATABASE_URL: postgresql://runtime:placeholder@crm-db.internal:5432/tloomberg_crm?sslmode=verify-full
           CRM_APP_DATABASE_ROLE: crm_runtime
           CRM_PROJECTION_TOKEN: ci-placeholder-crm-projection-token-123456789
-          ANALYTICS_MIGRATION_DATABASE_URL: postgresql://migrator:placeholder@analytics-db.internal:5432/tloomberg_analytics?sslmode=verify-full
-          ANALYTICS_DATABASE_URL: postgresql://runtime:placeholder@analytics-db.internal:5432/tloomberg_analytics?sslmode=verify-full
-          ANALYTICS_APP_DATABASE_ROLE: analytics_runtime
           COMMERCE_MIGRATION_DATABASE_URL: postgresql://migrator:placeholder@commerce-db.internal:5432/tloomberg_commerce?sslmode=verify-full
           COMMERCE_DATABASE_URL: postgresql://runtime:placeholder@commerce-db.internal:5432/tloomberg_commerce?sslmode=verify-full
           COMMERCE_APP_DATABASE_ROLE: commerce_runtime

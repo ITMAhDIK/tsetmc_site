@@ -366,7 +366,6 @@ services:
         condition: service_healthy
       commerce-api:
         condition: service_healthy
-        condition: service_healthy
       notification-api:
         condition: service_healthy
     ports:
