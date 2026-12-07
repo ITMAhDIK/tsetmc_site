@@ -19,7 +19,7 @@ claim that a production host has been provisioned.
   production mode permits only market reads and side-effect-free Screener
   query/export operations. User-state writes and legacy Market admin routes
   are not public.
-- **SaaS platform (Phases 7–8):** the FastAPI application uses a dedicated
+- **SaaS platform (Identity, Commerce and Superadmin):** the FastAPI application uses a dedicated
   PostgreSQL database. Authentication, wallet, payments and support
   and staff/admin routes do not join to the Market SQLite or Sidecar.
 - **Browser edge:** the SaaS Edge serves only the approved public pages and
