@@ -788,16 +788,11 @@ def logout(
 
 from saas_core.account.api import router as account_router
 from saas_core.support.api import router as support_router
-if APP_ENV not in {"prod", "production"}:
-    from saas_core.analytics.api import router as analytics_router
 from saas_core.admin.api import router as admin_router
 from saas_core.crm.api import router as crm_router
 
-# Payment/Wallet and Product Analytics are independent services in production.
-# The legacy Analytics router remains a development-only compatibility path.
+# Behavioral analytics collection is disabled in every environment.
 app.include_router(account_router)
 app.include_router(support_router)
-if APP_ENV not in {"prod", "production"}:
-    app.include_router(analytics_router)
 app.include_router(admin_router)
 app.include_router(crm_router)

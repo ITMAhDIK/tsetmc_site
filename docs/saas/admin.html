@@ -149,7 +149,6 @@
     ['referrals','دعوت‌ها',loadReferrals],
     ['tickets','پشتیبانی',loadTickets],
     ['faq','پرسش‌های متداول',loadFaq],
-    ['analytics','تحلیل محصول',loadAnalytics],
     ['audit','گزارش حسابرسی',loadAudit],
     ['backups','بک‌آپ و بازیابی',loadBackups]
   ];
@@ -283,18 +282,6 @@
     const rows=(d.articles||[]).map(a=>[a.slug,a.question,a.published?'منتشر':'پیش‌نویس',a.sort_order,
       button('ویرایش پاسخ',async()=>{const answer=window.prompt('پاسخ جدید',a.answer);if(answer===null)return;await api('/support/manage/faq/'+a.id,'PATCH',{answer});await loadFaq();})]);
     p.append(table(['شناسه','سؤال','وضعیت','ترتیب','عملیات'],rows));show(p);
-  }
-  async function loadAnalytics(){
-    const [overview,pages,paths]=await Promise.all([
-      api('/analytics/admin/overview?days=30'),
-      api('/analytics/admin/pages?days=30&limit=20'),
-      api('/analytics/admin/paths?days=30&limit=20')
-    ]);
-    const p=panel('گزارش تحلیل محصول');
-    p.append(node('h2','نمای کلی ۳۰ روزه'),node('pre',JSON.stringify(overview.overview||overview,null,2)));
-    p.append(node('h2','صفحات پرتردد'),table(['مسیر','بازدید'],(pages.pages||[]).map(x=>[x.page_path,x.views])));
-    p.append(node('h2','مسیرهای تکرارشونده'),table(['مسیر','تعداد تکرار'],(paths.paths||[]).map(x=>[x.path_sequence||JSON.stringify(x),x.repetitions])));
-    show(p);
   }
   async function loadAudit(){
     const d=await api('/admin/audit-logs'),p=panel('گزارش حسابرسی');

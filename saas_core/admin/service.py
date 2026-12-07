@@ -41,9 +41,7 @@ def dashboard_summary(conn):
                  (SELECT COUNT(*) FROM withdrawal_requests
                    WHERE status='requested')::bigint AS pending_withdrawals,
                  (SELECT COUNT(*) FROM tickets WHERE status IN ('open','waiting'))::bigint AS open_tickets,
-                 (SELECT COUNT(*) FROM referrals WHERE status='pending')::bigint AS pending_referrals,
-                 (SELECT COUNT(*) FROM analytics_events
-                   WHERE occurred_at>=now()-interval '30 days')::bigint AS analytics_events_30d"""
+                 (SELECT COUNT(*) FROM referrals WHERE status='pending')::bigint AS pending_referrals"""
         )
         return cur.fetchone()
 
@@ -112,11 +110,6 @@ def get_user_detail(conn, *, user_id: UUID):
                WHERE s.user_id=%s ORDER BY s.created_at DESC LIMIT 20""",(user_id,)
         )
         user["subscriptions"]=cur.fetchall()
-        cur.execute(
-            """SELECT essential,product_analytics,consent_version,updated_at
-               FROM analytics_consents WHERE user_id=%s""",(user_id,)
-        )
-        user["analytics_consent"]=cur.fetchone()
         return user
 
 
