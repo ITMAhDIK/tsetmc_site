@@ -1,9 +1,9 @@
 # Tloomberg SaaS Delivery Roadmap
 
 ## Phase 1 — Foundation
-- Define isolated market, SaaS and analytics data boundaries.
+- Define isolated market, SaaS and Commerce data boundaries.
 - Add PostgreSQL schema and seed subscription plans.
-- Define identity, RBAC, payments, wallet, referrals, support, consent and audit.
+- Define identity, RBAC, payments, wallet, referrals, support and audit.
 - Implement wallet policy.
 - Keep existing market API/database untouched.
 
@@ -49,19 +49,6 @@ endpoint, role-gated FAQ management and audit records. Attachments, notification
 staff/customer UI, SLA and advanced anti-abuse controls remain. No market-data
 database or service changes.
 
-## Phase 7 — Product analytics (foundation started)
-Implemented on feat/tloomberg-saas-product-analytics-phase7: versioned opt-in
-consent, authenticated consent-gated event batches, server-derived user/session
-identity, event deduplication, privacy-minimized page/click/scroll/active-time
-fields, aggregate overview/pages/heatmap/sequential funnels/retention reports,
-minimum-cohort suppression and separately permission-gated user-level event
-history. A consent-gated browser SDK/banner is now wired into the Pages frontend
-for route changes, UI clicks, scroll thresholds and active time. Live telemetry
-remains disabled until a deployed API and real login/session cookie topology are
-configured. The separate retention worker is implemented; its production
-database and schedule still require provisioning. Admin analytics dashboard UI
-remains deferred. No market-data database or service changes.
-
 ## Phase 8 — Superadmin console (API foundation started)
 Implemented on feat/tloomberg-saas-superadmin-phase8: superadmin-only dashboard
 and APIs for user management, support/admin role assignment, plans, subscriptions,
@@ -80,7 +67,7 @@ Phase 9A–D on feat/tloomberg-saas-production-readiness-phase9 now includes:
 - Production startup configuration checks, explicit host/CORS allow-lists, cookie CSRF origin checks, security headers, readiness endpoint, structured redacted request logs and bounded PostgreSQL connection pool.
 - Argon2id dummy verification for unknown user logins, serialized concurrent OTP rate limits, exact payment-event and admin-wallet idempotency, append-only wallet/reconciliation/admin audit tables.
 - Checksummed migration runner with advisory locking, per-migration transactions, drift detection, exact DB identity check, explicit rejection of unknown/non-empty schema without migration ledger, and bounded grants to a pre-created runtime role.
-- PostgreSQL 16 CI integration suite (198 Python tests on the verified combined analytics/auth/Phases 7–9 head) for authentication, RBAC and object isolation, standard-user denial across current staff/admin/analytics-admin GET routes, support internal-note confidentiality, consent analytics, payment settlement/replay, gateway fail-closed behavior, wallet concurrency/idempotency, OTP concurrency and immutable records.
+- PostgreSQL 16 CI integration suite (198 Python tests on the verified combined authentication/Phases 8–9 head) for authentication, RBAC and object isolation, standard-user denial across current staff/admin/admin GET routes, support internal-note confidentiality, consent analytics, payment settlement/replay, gateway fail-closed behavior, wallet concurrency/idempotency, OTP concurrency and immutable records.
 - Age-encrypted custom-format PostgreSQL backup with SHA-256 and isolated decryption/restore. CI runs an ephemeral PostgreSQL 16 backup → encrypted archive → decryption → restore rehearsal using a separately provisioned read-only backup role; it asserts that role cannot mutate tables and verifies remote backup/restore TLS fail-closed behavior.
 - Non-root API Docker image and hardened production Compose template with one-shot migration prerequisite, read-only filesystem, dropped capabilities, bounded process count, Caddy automatic HTTPS, public metadata-minimal readiness route, fixed proxy trust boundary, and external/unpublished PostgreSQL.
 - A bounded, read-only HTTPS staging probe for /health and /ready with public-DNS checks and explicit non-production operator approval.
@@ -262,26 +249,3 @@ Implemented on `refactor/architecture-stabilization-phase0`:
 No production image publish, Sidecar rebuild or live traffic cutover was
 performed. Verify readiness and query/XLSX parity before operator-controlled
 traffic routing.
-
-
-## Microservices Phase 7 — Product Analytics Service
-
-Implemented on `refactor/architecture-stabilization-phase0`:
-- Extracted consent, event ingestion, product reporting and privacy controls into
-  an independent FastAPI service and dedicated PostgreSQL database.
-- Identity owns user/session identity and permission claims; Analytics uses the
-  private introspection contract and has no cross-database join or foreign key.
-- Added consent-version enforcement, idempotent batches, bounded request size,
-  atomic per-user rate limits, route anonymization, minimum-cohort suppression,
-  audited superadmin-only user-level inspection and a separate retention worker.
-- Added overview, pages, click heatmap, event funnel, weekly D7/D30 retention
-  and repeated journey reports.
-- Added safe legacy importer, non-root Docker image, local/production Compose,
-  Caddy routing, dedicated backup/restore and off-host backup scripts, plus
-  Python/PostgreSQL and browser SDK tests.
-
-The browser SDK remains disabled by default. No live data migration, production
-secrets, deployment, DNS change or traffic cutover has been performed. Admin
-analytics dashboard UI, production secret rotation, immutable off-host storage
-configuration, high-volume load/soak tests and independent privacy/security
-review remain release gates.
