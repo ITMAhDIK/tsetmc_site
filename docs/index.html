@@ -998,6 +998,11 @@
       const [rules,setRules]=useState([]);
       const [events,setEvents]=useState([]);
       const [selected,setSelected]=useState('');
+      const [error,setError]=useState('');
+      const [loading,setLoading]=useState(false);
+      const [alertType,setAlertType]=useState('position_change_pct');
+      const [threshold,setThreshold]=useState('5');
+      const [cooldown,setCooldown]=useState('3600');
       const [dossier,setDossier]=useState(null);
       const [dossierLoading,setDossierLoading]=useState(false);
       const [dossierError,setDossierError]=useState('');
@@ -1005,10 +1010,13 @@
         if(!entity||entity.entity_type!=='investor')return;
         setDossierLoading(true);setDossier(null);setDossierError('');
         try{
-          const res=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
-          setDossier(res);
-        }catch(e){setDossierError(e.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');}
-        finally{setDossierLoading(false);}
+          const result=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
+          setDossier(result);
+        }catch(error){
+          setDossierError(error.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');
+        }finally{
+          setDossierLoading(false);
+        }
       };
       const load=()=>{
         setLoading(true);
