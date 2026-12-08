@@ -599,8 +599,27 @@
       onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(e); } },
     });
 
+    function handleSearchDropdownKeyDown(event, options, activeIndex, setActiveIndex, onSelect, onEscape, selectFirstOnEnter = true) {
+      if (event.key === 'Escape') { if (onEscape) onEscape(); return; }
+      if (!Array.isArray(options) || options.length === 0) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const next = event.key === 'ArrowDown'
+          ? (activeIndex < 0 ? 0 : Math.min(options.length - 1, activeIndex + 1))
+          : (activeIndex < 0 ? options.length - 1 : Math.max(0, activeIndex - 1));
+        setActiveIndex(next);
+        const listbox = event.currentTarget.parentElement?.querySelector('[role="listbox"]');
+        listbox?.querySelectorAll('[role="option"]')?.[next]?.scrollIntoView?.({block:'nearest'});
+        return;
+      }
+      if (event.key === 'Enter') {
+        const next = activeIndex >= 0 ? activeIndex : (selectFirstOnEnter ? 0 : -1);
+        if (next >= 0 && next < options.length) { event.preventDefault(); onSelect(options[next]); }
+      }
+    }
+
     // --- 4. Page 1: Multi-Stock Market Dashboard ---
-    function MarketDashboardPage({ onOpenStock, onOpenInvestor, currency, dateMode }) {
+    function MarketDashboardPage({ onOpenStock, onOpenInvestor, onOpenIndices, currency, dateMode }) {
       const savedMarketState = window.history.state?.marketDashboard || {};
       const [overview, setOverview] = useState(null);
       const [watch, setWatch] = useState({ total: 0, rows: [] });
@@ -617,7 +636,7 @@
       const [sectorOpen, setSectorOpen] = useState(Boolean(savedMarketState.selectedSector));
       const [sectorSearch, setSectorSearch] = useState(savedMarketState.sectorSearch || '');
       const [sectorGroupQuery, setSectorGroupQuery] = useState('');
-      const [watchGroupQuery, setWatchGroupQuery] = useState('');
+      const [activeSectorGroupIndex, setActiveSectorGroupIndex] = useState(-1);
       const limit = 50;
 
       useEffect(() => {
@@ -643,7 +662,6 @@
       }, [sectorRegistry]);
 
       const selectedSectorGroup = sectorGroups.find(group => group.code === selectedSector) || null;
-      const matchingWatchGroups = sectorGroups.filter(group => group.label.toLocaleLowerCase('fa').includes(watchGroupQuery.trim().toLocaleLowerCase('fa'))).slice(0, 12);
       const matchingSectorGroups = sectorGroups.filter(group =>
         group.label.toLocaleLowerCase('fa').includes(sectorGroupQuery.trim().toLocaleLowerCase('fa'))
       ).slice(0, 12);
@@ -655,9 +673,9 @@
 
       useEffect(() => {
         window.history.replaceState({...window.history.state,marketDashboard:{
-          q,market,sortBy,sortDir,offset,selectedSector,sectorSearch,sectorGroupQuery,watchGroupQuery
+          q,market,sortBy,sortDir,offset,selectedSector,sectorSearch,sectorGroupQuery
         }},'');
-      }, [q,market,sortBy,sortDir,offset,selectedSector,sectorSearch,sectorGroupQuery,watchGroupQuery]);
+      }, [q,market,sortBy,sortDir,offset,selectedSector,sectorSearch,sectorGroupQuery]);
 
       useEffect(() => {
         apiFetch('/api/v1/market/overview').then(setOverview).catch(e => setError(e.message));
@@ -704,6 +722,10 @@
               <strong className="stat-value stat-value--sm num">{sum.last_updated_at ? fmtDateTime(sum.last_updated_at) : '—'}</strong>
               <span className="stat-sub stat-sub--ok">منبع: SQLite محلی</span>
             </div>
+            <div className="stat stat--muted">
+              <button type="button" className="market-index-shortcut" onClick={onOpenIndices}>شاخص‌ها</button>
+              <span className="stat-sub">در دست تعمیر</span>
+            </div>
           </section>
 
           <details className="panel-collapsible" open={sectorOpen} onToggle={e => setSectorOpen(e.currentTarget.open)}>
@@ -716,11 +738,23 @@
             </summary>
             <div className="panel-collapsible-body">
               <div className="sector-group-picker mb-3">
-                <input type="search" aria-label="جستجوی گروه بورسی بر اساس نام" value={sectorGroupQuery} onChange={e=>setSectorGroupQuery(e.target.value)} placeholder="نام گروه بورسی را جستجو کنید…" autoComplete="off" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs w-full" />
+                <input type="search" aria-label="جستجوی گروه بورسی بر اساس نام" value={sectorGroupQuery}
+                  onChange={e=>{setSectorGroupQuery(e.target.value);setActiveSectorGroupIndex(-1);}}
+                  onKeyDown={e=>handleSearchDropdownKeyDown(
+                    e,matchingSectorGroups,activeSectorGroupIndex,setActiveSectorGroupIndex,
+                    group=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');setActiveSectorGroupIndex(-1);},
+                    ()=>{setSectorGroupQuery('');setActiveSectorGroupIndex(-1);}
+                  )}
+                  aria-expanded={Boolean(sectorGroupQuery.trim())}
+                  aria-activedescendant={activeSectorGroupIndex>=0 ? 'sector-group-option-'+matchingSectorGroups[activeSectorGroupIndex]?.code : undefined}
+                  placeholder="نام گروه بورسی را جستجو کنید…" autoComplete="off" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs w-full" />
                 {sectorGroupQuery.trim() && (
                   <div className="sector-group-search-results" role="listbox" aria-label="گروه‌های منطبق">
-                    {matchingSectorGroups.length ? matchingSectorGroups.map(group=>(
-                      <button type="button" role="option" aria-selected={selectedSector===group.code} key={group.code} onClick={()=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');}}>
+                    {matchingSectorGroups.length ? matchingSectorGroups.map((group,index)=>(
+                      <button id={'sector-group-option-'+group.code} type="button" role="option"
+                        aria-selected={activeSectorGroupIndex===index} key={group.code}
+                        onMouseEnter={()=>setActiveSectorGroupIndex(index)}
+                        onClick={()=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');setActiveSectorGroupIndex(-1);}}>
                         {group.label}
                       </button>
                     )) : <div className="sector-group-search-empty">گروهی با این نام پیدا نشد.</div>}
@@ -763,22 +797,12 @@
                     <option value="IFB">فرابورس (IFB)</option>
                     <option value="UNKNOWN">تعیین‌نشده (UNKNOWN)</option>
                   </select>
-                  <div className="market-group-filter">
-                    <input type="search" aria-label="جستجو و دسته‌بندی بر اساس گروه بورسی" value={watchGroupQuery}
-                      onChange={e=>setWatchGroupQuery(e.target.value)} placeholder={selectedSectorGroup ? selectedSectorGroup.label : 'جستجوی نام گروه بورسی…'}
-                      autoComplete="off" />
-                    {watchGroupQuery.trim() && <div className="market-group-results" role="listbox" aria-label="گروه‌های بورسی">
-                      {matchingWatchGroups.length ? matchingWatchGroups.map(group=>(
-                        <button type="button" role="option" aria-selected={selectedSector===group.code} key={group.code}
-                          onClick={()=>{setSelectedSector(group.code);setOffset(0);setWatchGroupQuery('');}}>
-                          {group.label}
-                        </button>
-                      )) : <span>گروهی با این نام پیدا نشد.</span>}
-                    </div>}
-                  </div>
-                  {selectedSectorGroup && <button type="button" className="market-group-clear" onClick={()=>{setSelectedSector('');setOffset(0);setWatchGroupQuery('');}}>
-                    {selectedSectorGroup.label} ×
-                  </button>}
+                  <select aria-label="دسته‌بندی بر اساس گروه بورسی" value={selectedSector}
+                    onChange={e=>{setSelectedSector(e.target.value);setOffset(0);}}
+                    className="market-group-select px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                    <option value="">همهٔ گروه‌ها</option>
+                    {sectorGroups.map(group=><option key={group.code} value={group.code}>{group.label}</option>)}
+                  </select>
                 </div>
               </div>
 
@@ -2308,6 +2332,7 @@
       const [items, setItems] = useState([]);
       const [symInput, setSymInput] = useState('');
       const [suggestions, setSuggestions] = useState([]);
+      const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
       const [sortCol, setSortCol] = useState('disclosed_ownership_percent_sum');
       const [sortAsc, setSortAsc] = useState(false);
       const [err, setErr] = useState('');
@@ -2320,8 +2345,8 @@
         if (!symInput.trim()) { setSuggestions([]); return; }
         const t = setTimeout(() => {
           apiFetch(`/api/v1/stocks/search?q=${encodeURIComponent(symInput.trim())}&limit=8`)
-            .then(r => setSuggestions(r.results || []))
-            .catch(() => setSuggestions([]));
+            .then(r => { setSuggestions(r.results || []); setActiveSuggestionIndex(-1); })
+            .catch(() => { setSuggestions([]); setActiveSuggestionIndex(-1); });
         }, 200);
         return () => clearTimeout(t);
       }, [symInput]);
@@ -2358,12 +2383,22 @@
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-wrap justify-between items-center gap-2">
             <h1 className="text-sm font-bold">دیده‌بان شخصی (ذخیره‌شده در SQLite)</h1>
             <div className="flex gap-2 relative">
-              <input value={symInput} onChange={e => { setSymInput(e.target.value); setMsg(''); }} onKeyDown={e => { if (e.key === 'Enter') addSym(); }} placeholder="جستجو و افزودن نماد... (Enter)" className="px-2.5 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] w-56" />
+              <input value={symInput} onChange={e => { setSymInput(e.target.value); setMsg(''); setActiveSuggestionIndex(-1); }}
+                onKeyDown={e => {
+                  handleSearchDropdownKeyDown(e,suggestions,activeSuggestionIndex,setActiveSuggestionIndex,
+                    item=>addSym(item.symbol),()=>setSuggestions([]),false);
+                  if(e.key==='Enter' && activeSuggestionIndex<0) addSym();
+                  if(e.key==='Escape') {setSymInput('');setSuggestions([]);setActiveSuggestionIndex(-1);}
+                }}
+                aria-expanded={suggestions.length>0}
+                aria-activedescendant={activeSuggestionIndex>=0 ? 'watchlist-suggestion-'+suggestions[activeSuggestionIndex]?.symbol : undefined}
+                placeholder="جستجو و افزودن نماد... (Enter)" className="px-2.5 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] w-56" />
               <button onClick={() => addSym()} className="px-3 py-1 rounded bg-blue-600 text-white">+ افزودن</button>
               {suggestions.length > 0 && (
-                <div className="absolute right-0 top-9 w-64 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-xl z-40">
-                  {suggestions.map(s => (
-                    <button key={s.symbol} onClick={() => addSym(s.symbol)} className="w-full text-right p-2 hover:bg-[var(--bg-elevated)] flex justify-between">
+                <div className="absolute right-0 top-9 w-64 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-xl z-40" role="listbox" aria-label="نمادهای پیشنهادی">
+                  {suggestions.map((s,index) => (
+                    <button id={'watchlist-suggestion-'+s.symbol} role="option" aria-selected={activeSuggestionIndex===index}
+                      key={s.symbol} onMouseEnter={()=>setActiveSuggestionIndex(index)} onClick={() => addSym(s.symbol)} className="w-full text-right p-2 hover:bg-[var(--bg-elevated)] flex justify-between">
                       <span className="font-bold text-blue-400">{s.symbol}</span>
                       <span className="text-[var(--text-secondary)] truncate">{s.company_name || s.market}</span>
                     </button>
@@ -3122,8 +3157,8 @@
 
     // --- 12. Root Shell ---
     const NAV_PAGES = [
-      { id: 'market', label: 'نمای کلی بازار' },
       { id: 'indices', label: 'شاخص‌ها' },
+      { id: 'market', label: 'نمای کلی بازار' },
       { id: 'stock', label: 'صفحهٔ نماد' },
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
@@ -3194,6 +3229,7 @@
       const openInvestor = (id) => navigateTo('portfolio',{portfolioInvestor:id});
       const [quickSearch, setQuickSearch] = useState('');
       const [searchResults, setSearchResults] = useState([]);
+      const [activeQuickSearchIndex, setActiveQuickSearchIndex] = useState(-1);
       const [menuOpen, setMenuOpen] = useState(false);
       useEffect(() => { if (!menuOpen) return; const handler = e => { if (e.key === 'Escape') setMenuOpen(false); }; window.addEventListener('keydown',handler); return () => window.removeEventListener('keydown',handler); }, [menuOpen]);
       // Administrative roles must come from the authenticated server session,
@@ -3265,8 +3301,8 @@
         if (!quickSearch.trim()) { setSearchResults([]); return; }
         const t = setTimeout(() => {
           apiFetch(`/api/v1/stocks/search?q=${encodeURIComponent(quickSearch.trim())}`)
-            .then(res => setSearchResults(res.results || []))
-            .catch(() => setSearchResults([]));
+            .then(res => { setSearchResults(res.results || []); setActiveQuickSearchIndex(-1); })
+            .catch(() => { setSearchResults([]); setActiveQuickSearchIndex(-1); });
         }, 200);
         return () => clearTimeout(t);
       }, [quickSearch]);
@@ -3327,16 +3363,22 @@
               <div className="app-search" role="search">
                 <span className="app-search-glyph" aria-hidden="true">⌕</span>
                 <input value={quickSearch}
-                  onChange={e => setQuickSearch(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Escape') { setQuickSearch(''); setSearchResults([]); } }}
+                  onChange={e=>{setQuickSearch(e.target.value);setActiveQuickSearchIndex(-1);}}
+                  onKeyDown={e=>handleSearchDropdownKeyDown(
+                    e,searchResults,activeQuickSearchIndex,setActiveQuickSearchIndex,
+                    item=>openStock(item.symbol),
+                    ()=>{setQuickSearch('');setSearchResults([]);setActiveQuickSearchIndex(-1);}
+                  )}
                   placeholder="جستجوی نماد یا نام شرکت..."
                   aria-label="جستجوی نماد یا نام شرکت"
                   aria-expanded={searchResults.length > 0}
+                  aria-activedescendant={activeQuickSearchIndex>=0 ? 'quick-search-option-'+searchResults[activeQuickSearchIndex]?.symbol : undefined}
                   className="app-search-input" />
                 {searchResults.length > 0 && (
                   <div className="app-search-results text-xs" role="listbox" aria-label="نتایج جستجو">
-                    {searchResults.map(m => (
-                      <button key={m.symbol} type="button" onClick={() => openStock(m.symbol)} className="w-full text-right flex justify-between items-center gap-3">
+                    {searchResults.map((m,index) => (
+                      <button id={'quick-search-option-'+m.symbol} role="option" aria-selected={activeQuickSearchIndex===index}
+                        key={m.symbol} type="button" onMouseEnter={()=>setActiveQuickSearchIndex(index)} onClick={() => openStock(m.symbol)} className="w-full text-right flex justify-between items-center gap-3">
                         <span>{m.symbol}</span>
                         <span className="text-[var(--text-secondary)] truncate">{m.company_name || m.market}</span>
                       </button>
@@ -3365,7 +3407,7 @@
           </header>
           <ChartAccessContext.Provider value={{ allowed: window.location.port === "8000" || window.TLOOMBERG_BOOTSTRAP?.entitlements?.includes("shareholders.graphs") === true, onUpgrade: () => navigateTo("account") }}>
           <main id="main-content" tabIndex={-1} className="app-main flex-1">
-            {page === 'market' && <MarketDashboardPage onOpenStock={openStock} onOpenInvestor={openInvestor} currency={currency} dateMode={dateMode} />}
+            {page === 'market' && <MarketDashboardPage onOpenStock={openStock} onOpenInvestor={openInvestor} onOpenIndices={() => navigateTo('indices')} currency={currency} dateMode={dateMode} />}
             {page === 'indices' && <IndicesPage />}
             {page === 'stock' && <StockDetailPage symbol={activeSymbol} currency={currency} theme={theme} dateMode={dateMode} onOpenInvestor={openInvestor} />}
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
