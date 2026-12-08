@@ -38,7 +38,7 @@ def normalize_phone(phone: str) -> str:
         "01234567890123456789",
     )
     value = value.translate(digit_map)
-    value = re.sub(r"[\\s().-]", "", value)
+    value = re.sub(r"[\s().-]", "", value)
     if value.startswith("00"):
         value = "+" + value[2:]
 
@@ -48,14 +48,13 @@ def normalize_phone(phone: str) -> str:
         return "+98" + value
     if re.fullmatch(r"989[0-9]{9}", value):
         return "+" + value
-    if re.fullmatch(r"\\+9809[0-9]{9}", value):
+    if re.fullmatch(r"\+9809[0-9]{9}", value):
         return "+98" + value[4:]
-    if re.fullmatch(r"\\+989[0-9]{9}", value):
+    if re.fullmatch(r"\+989[0-9]{9}", value):
         return value
-    if re.fullmatch(r"\\+[1-9][0-9]{7,14}", value):
+    if re.fullmatch(r"\+[1-9][0-9]{7,14}", value):
         return value
     raise ValueError("phone must be a valid Iranian mobile number or international E.164 number")
-
 def hash_password(password: str) -> str:
     if len(password) < 12 or len(password) > 256 or password.strip() != password:
         raise ValueError("password must be 12-256 characters without outer whitespace")
