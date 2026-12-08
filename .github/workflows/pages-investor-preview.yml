@@ -148,7 +148,7 @@ jobs:
                   raise SystemExit(f"Missing account menu behavior: {required}")
           if 'className="app-toolbar"' in page or 'app-tool-button' in page:
               raise SystemExit("Old standalone display settings remain in the top bar")
-          for required in ("app-theme-toggle", "app-drawer-close", "investor-network-page", "InvestorNetworkPage", "/api/v1/portfolios/investors", "sector_affinity", "sectorGroupQuery", "matchingSectorGroups", "market-index-shortcut", "referralData?.code", "/api/v1/wallet/referrals", "hasAccountSession"):
+          for required in ("app-theme-toggle", "app-drawer-close", "investor-network-page", "InvestorNetworkPage", "/api/v1/portfolios/investors", "sector_affinity", "sectorGroupQuery", "matchingSectorGroups", "watchGroupQuery", "matchingWatchGroups", "group_code", "IndicesPage", "app-indices-page", "AccountAndPlansPage({ authUser })", "normalizeIranianPhone", "phoneVerified", "hasAccountSession"):
               if required not in page:
                   raise SystemExit(f"Missing responsive navigation, searchable groups, indices shortcut or account behavior: {required}")
           if "دسترسی سریع" in page or '<nav className="app-drawer-primary-nav"' in page:
@@ -171,7 +171,7 @@ jobs:
           if 'پوستهٔ سایت' in drawer_settings:
               raise SystemExit("Theme switching must not be inside settings")
           css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
-          for required in (".app-drawer-close", ".app-theme-toggle", ".investor-network-layout", ".sector-group-picker", ".sector-group-search-results", ".market-index-shortcut"):
+          for required in (".app-drawer-close", ".app-theme-toggle", ".investor-network-layout", ".sector-group-picker", ".sector-group-search-results", ".market-group-filter", ".market-group-results", ".app-indices-page", ".app-payment-phone-continue"):
               if required not in css:
                   raise SystemExit(f"Missing responsive style: {required}")
           css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
@@ -181,7 +181,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'account']
+          expected = ['market', 'indices', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
