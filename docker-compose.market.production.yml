@@ -363,4 +363,5 @@ volumes:
 
 networks:
   market-backend:
+    name: tloomberg-market-backend
     driver: bridge
