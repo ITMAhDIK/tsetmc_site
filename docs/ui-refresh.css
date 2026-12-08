@@ -987,3 +987,50 @@ body { font-size:14px; line-height:1.75; }
  .app-menu-trigger strong{display:inline;font-size:10px}
  .app-menu-trigger-hint{display:none}
 }
+
+
+/* Main market list: full-universe official group filter and searchable labels. */
+.market-watch-filters{display:flex;flex-wrap:wrap;align-items:center;gap:7px;max-width:100%}
+.market-group-filter{position:relative;min-width:min(230px,100%);flex:1 1 230px}
+.market-group-filter>input{width:100%;min-height:35px;padding:7px 10px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--bg-canvas);color:var(--text-primary);font-size:11px}
+.market-group-results{position:absolute;z-index:40;top:calc(100% + 5px);right:0;left:0;display:grid;gap:3px;max-height:270px;overflow:auto;padding:6px;border:1px solid var(--border-subtle);border-radius:11px;background:var(--bg-panel);box-shadow:0 14px 35px rgba(0,0,0,.28)}
+.market-group-results button{min-height:37px;padding:7px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text-primary);text-align:right;font-size:11px}
+.market-group-results button:hover,.market-group-results button[aria-selected="true"]{border-color:var(--border-subtle);background:var(--bg-elevated);color:var(--accent)}
+.market-group-results>span{padding:10px;color:var(--text-secondary);font-size:10px;text-align:center}
+.market-group-clear{min-height:34px;padding:6px 10px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border-subtle));border-radius:9px;background:color-mix(in srgb,var(--accent) 9%,var(--bg-panel));color:var(--accent);font-size:10px;font-weight:800}
+.market-table-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:9px}
+
+/* Dedicated indices tab. */
+.app-indices-page{display:grid;gap:16px;max-width:1180px;margin:0 auto}
+.app-indices-heading{padding:24px;border:1px solid var(--border-subtle);border-radius:17px;background:var(--bg-panel)}
+.app-indices-heading>span{color:var(--accent);font-size:10px;font-weight:900}
+.app-indices-heading h1{margin:6px 0;font-size:24px;font-weight:900}
+.app-indices-heading p{margin:0;color:var(--text-secondary);font-size:11px;line-height:2}
+.app-indices-maintenance{min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px;border:1px dashed var(--border-subtle);border-radius:17px;background:var(--bg-panel);text-align:center}
+.app-indices-maintenance>span{width:54px;height:54px;display:grid;place-items:center;border-radius:16px;background:var(--bg-elevated);color:var(--accent);font-size:29px}
+.app-indices-maintenance strong{font-size:16px}
+.app-indices-maintenance p{max-width:560px;margin:0;color:var(--text-secondary);font-size:11px;line-height:2}
+
+/* Subscription purchase requires a verified account phone before checkout. */
+.app-payment-phone-continue{min-height:42px;padding:8px 13px;border:1px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,var(--bg-panel));color:var(--accent);font-size:11px;font-weight:900}
+.app-payment-phone-continue:hover{background:color-mix(in srgb,var(--accent) 18%,var(--bg-panel))}
+.app-payment-phone-notice{margin:0;padding:9px 11px;border:1px solid color-mix(in srgb,var(--down) 30%,var(--border-subtle));border-radius:9px;color:var(--down);font-size:10px;line-height:1.8}
+.app-payment-phone-notice.is-success{border-color:color-mix(in srgb,var(--up) 35%,var(--border-subtle));color:var(--up)}
+.app-payment-stage-two{margin-top:13px;padding-top:12px;border-top:1px solid var(--border-subtle)}
+.app-payment-submit:disabled{cursor:not-allowed}
+
+@media(max-width:680px){
+ .app-nav-wrap{display:block;overflow:hidden}
+ .app-nav{width:100%;min-height:44px;justify-content:flex-start;gap:3px;padding:3px 12px;overflow-x:auto}
+ .app-nav-item{min-height:34px;padding:5px 10px;font-size:10px}
+ .app-nav-item.is-active::after{bottom:-4px;right:10px;left:10px}
+ .market-watch-filters{width:100%}
+ .market-watch-filters>input[type=search]{width:100%;flex:1 1 100%;min-height:39px}
+ .market-watch-filters>select{min-height:39px;flex:1 1 100%}
+ .market-group-filter{flex-basis:100%}
+ .market-group-filter>input{min-height:39px}
+ .market-table-toolbar{align-items:stretch}
+ .app-indices-heading{padding:17px}
+ .app-indices-heading h1{font-size:20px}
+ .app-indices-maintenance{min-height:220px;padding:22px 16px}
+}
