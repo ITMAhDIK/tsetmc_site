@@ -1010,11 +1010,6 @@
         }catch(e){setDossierError(e.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');}
         finally{setDossierLoading(false);}
       };
-      const [error,setError]=useState('');
-      const [loading,setLoading]=useState(false);
-      const [alertType,setAlertType]=useState('position_change_pct');
-      const [threshold,setThreshold]=useState('5');
-      const [cooldown,setCooldown]=useState('3600');
       const load=()=>{
         setLoading(true);
         Promise.all([apiFetch('/api/v1/workspace/entities'),apiFetch('/api/v1/workspace/alerts'),apiFetch('/api/v1/workspace/alert-events')])
