@@ -170,7 +170,7 @@ def remove_symbol(list_id:UUID,instrument_key:str,request:Request,user=Depends(_
 @app.get("/api/v1/workspace/entities")
 def entities(request:Request,entity_type:str|None=Query(default=None,pattern="^(investor|company)$"),
               user=Depends(_principal),conn=Depends(get_conn)):
-    rows=conn.execute("SELECT id,entity_type,id_scheme,shareholder_id,instrument_key,stable_entity_key,display_snapshot,folder,note,created_at,updated_at FROM workspace_entities WHERE user_id=%s AND (%s IS NULL OR entity_type=%s) ORDER BY updated_at DESC,id LIMIT 500",
+    rows=conn.execute("SELECT id,entity_type,id_scheme,shareholder_id,instrument_key,stable_entity_key,display_snapshot,folder,note,created_at,updated_at FROM workspace_entities WHERE user_id=%s AND (%s::varchar IS NULL OR entity_type=%s) ORDER BY updated_at DESC,id LIMIT 500",
                       (user["id"],entity_type,entity_type)).fetchall()
     return {"entities":rows}
 
