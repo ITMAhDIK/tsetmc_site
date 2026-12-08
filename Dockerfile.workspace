@@ -9,3 +9,4 @@ USER 10011:10011
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=4s --start-period=25s --retries=3 CMD python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready',timeout=3).read()"
 CMD ["uvicorn","user_workspace_service.api:app","--host","0.0.0.0","--port","8000","--workers","2"]
+COPY --chown=10011:10011 scripts/manage_workspace_migrations.py /app/scripts/manage_workspace_migrations.py
