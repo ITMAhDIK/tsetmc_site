@@ -3,23 +3,71 @@
 Qualification is server-side only. A referred account must have a verified phone
 and a first settled subscription payment. Rewards are credited to the gift bucket.
 """
+import re
+import secrets
 from uuid import UUID
+
+import psycopg
+
 from .wallet_repository import _lock_wallet, post_ledger_entry
 
 DEFAULT_REFERRAL_REWARD_TOMAN = 100_000
 
 
+def new_referral_code() -> str:
+    """Return a six-digit referral code, preserving leading zeroes."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
 def ensure_referral_code(conn, user_id: UUID):
+    """Create or upgrade the user's unique six-digit code in Commerce storage."""
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
-                """INSERT INTO referral_codes(user_id,code)
-                   VALUES (%s,upper(substr(encode(gen_random_bytes(12),'hex'),1,16)))
-                   ON CONFLICT(user_id) DO NOTHING""", (user_id,)
+                "SELECT code FROM referral_codes WHERE user_id=%s FOR UPDATE",
+                (user_id,),
             )
-            cur.execute("SELECT code FROM referral_codes WHERE user_id=%s",(user_id,))
-            return cur.fetchone()["code"]
+            current = cur.fetchone()
+            if current and re.fullmatch(r"[0-9]{6}", str(current["code"])):
+                return current["code"]
 
+            # The database UNIQUE constraint is authoritative. A collision
+            # retries with a fresh cryptographically generated candidate.
+            for _ in range(100):
+                candidate = new_referral_code()
+                try:
+                    with conn.transaction():
+                        if current:
+                            cur.execute(
+                                "UPDATE referral_codes SET code=%s WHERE user_id=%s RETURNING code",
+                                (candidate, user_id),
+                            )
+                        else:
+                            cur.execute(
+                                """INSERT INTO referral_codes(user_id,code)
+                                   VALUES (%s,%s)
+                                   ON CONFLICT DO NOTHING
+                                   RETURNING code""",
+                                (user_id, candidate),
+                            )
+                        saved = cur.fetchone()
+                except psycopg.errors.UniqueViolation:
+                    continue
+
+                if saved:
+                    return saved["code"]
+
+                # Another request may have created this user's code while
+                # this request was waiting on the unique index.
+                cur.execute(
+                    "SELECT code FROM referral_codes WHERE user_id=%s FOR UPDATE",
+                    (user_id,),
+                )
+                current = cur.fetchone()
+                if current and re.fullmatch(r"[0-9]{6}", str(current["code"])):
+                    return current["code"]
+
+            raise RuntimeError("could not allocate a unique six-digit referral code")
 
 def attach_referral(conn, *, referred_user_id: UUID, code: str):
     normalized = code.strip().upper()
