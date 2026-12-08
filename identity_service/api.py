@@ -34,6 +34,8 @@ from saas_core.auth.service import (
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 COOKIE_NAME = "tloomberg_session"
 COOKIE_SECURE = os.getenv("IDENTITY_COOKIE_SECURE", "true").lower() == "true"
+# Optional parent domain for a frontend/API split across trusted subdomains.
+COOKIE_DOMAIN = os.getenv("IDENTITY_COOKIE_DOMAIN", "").strip() or None
 TRUSTED_HOSTS = [v.strip() for v in os.getenv("IDENTITY_TRUSTED_HOSTS", "").split(",") if v.strip()]
 ALLOWED_ORIGINS = [v.strip().rstrip("/") for v in os.getenv("IDENTITY_ALLOWED_ORIGINS", "").split(",") if v.strip()]
 _POOL: ConnectionPool | None = None
@@ -113,6 +115,17 @@ def validate_configuration() -> None:
             raise ConfigurationError("Identity outbox and MFA keys must be independent")
         if not COOKIE_SECURE or not TRUSTED_HOSTS or "*" in TRUSTED_HOSTS:
             raise ConfigurationError("Identity production cookies and trusted hosts are not secure")
+        if COOKIE_DOMAIN:
+            normalized_cookie_domain = COOKIE_DOMAIN.lstrip(".").lower()
+            if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", normalized_cookie_domain):
+                raise ConfigurationError("IDENTITY_COOKIE_DOMAIN must be a valid parent DNS domain")
+            trusted_for_cookie = [
+                host.lower().split(":", 1)[0]
+                for host in TRUSTED_HOSTS
+                if host.lower() == normalized_cookie_domain or host.lower().endswith("." + normalized_cookie_domain)
+            ]
+            if not trusted_for_cookie:
+                raise ConfigurationError("IDENTITY_COOKIE_DOMAIN must be a parent of an Identity trusted host")
         if not ALLOWED_ORIGINS:
             raise ConfigurationError("IDENTITY_ALLOWED_ORIGINS must contain HTTPS origins")
         for origin in ALLOWED_ORIGINS:
@@ -215,7 +228,7 @@ def _csrf(request: Request) -> None:
 
 def _set_cookie(response: Response, token: str, expires) -> None:
     response.set_cookie(COOKIE_NAME, token, httponly=True, secure=COOKIE_SECURE,
-                        samesite="lax", expires=expires, path="/")
+                        samesite="lax", expires=expires, path="/", domain=COOKIE_DOMAIN)
 
 def _create_session(conn, user_id: UUID) -> tuple[str, object]:
     token = new_session_token()
@@ -532,7 +545,7 @@ def logout(request: Request, response: Response,
     if token:
         with conn.cursor() as cur:
             cur.execute("UPDATE sessions SET revoked_at=now() WHERE token_hash=%s AND revoked_at IS NULL",(hash_session_token(token),))
-    response.delete_cookie(COOKIE_NAME,path="/",httponly=True,secure=COOKIE_SECURE,samesite="lax")
+    response.delete_cookie(COOKIE_NAME,path="/",domain=COOKIE_DOMAIN,httponly=True,secure=COOKIE_SECURE,samesite="lax")
     return {"authenticated":False}
 
 @app.get("/auth/mfa/status")
