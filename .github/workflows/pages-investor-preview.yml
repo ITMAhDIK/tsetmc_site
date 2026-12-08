@@ -181,7 +181,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'account']
+          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'my-portfolio', 'watchlist-pro', 'investor-history', 'investor-network', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")
