@@ -998,6 +998,18 @@
       const [rules,setRules]=useState([]);
       const [events,setEvents]=useState([]);
       const [selected,setSelected]=useState('');
+      const [dossier,setDossier]=useState(null);
+      const [dossierLoading,setDossierLoading]=useState(false);
+      const [dossierError,setDossierError]=useState('');
+      const loadDossier=async entity=>{
+        if(!entity||entity.entity_type!=='investor')return;
+        setDossierLoading(true);setDossier(null);setDossierError('');
+        try{
+          const res=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
+          setDossier(res);
+        }catch(e){setDossierError(e.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');}
+        finally{setDossierLoading(false);}
+      };
       const [error,setError]=useState('');
       const [loading,setLoading]=useState(false);
       const [alertType,setAlertType]=useState('position_change_pct');
@@ -1019,15 +1031,7 @@
           cooldown_seconds:Number(cooldown),channels:['in_app'],is_enabled:true
         })});load();}catch(e){setError(e.message);}
       };
-async entity=>{
- if(!entity||entity.entity_type!=='investor')return;
- setDossierEntity(String(entity.id));setDossierLoading(true);setDossier(null);setDossierError('');
- try{
-  const res=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
-  setDossier(res);
- }catch(e){setDossierError(e.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');}
- finally{setDossierLoading(false);}
-}      const investors=entities.filter(x=>x.entity_type==='investor');
+      const investors=entities.filter(x=>x.entity_type==='investor');
       const companies=entities.filter(x=>x.entity_type==='company');
       return (
         <section className="space-y-3 text-xs">
@@ -1046,7 +1050,7 @@ async entity=>{
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
               <h2 className="font-bold mb-2">سرمایه‌گذاران دنبال‌شده</h2>
-              {investors.map(x=><div key={x.id} className="flex justify-between items-center border-t border-[var(--border-subtle)] py-2 gap-2"><div className="min-w-0"><strong>{x.display_snapshot}</strong><small className="block text-[var(--text-secondary)] num">{x.id_scheme}:{x.shareholder_id}</small><p>{x.note||''}</p></div><div className="flex gap-1"><button type="button" onClick={()=>onOpenInvestor(\`\${x.id_scheme}:\${x.shareholder_id}\`)} className="px-2 py-1 border rounded border-[var(--border-subtle)]">پرتفوی داده</button><button type="button" onClick={()=>remove(x.id)} className="text-rose-400 px-2">حذف</button></div></div>)}
+              {investors.map(x=><div key={x.id} className="flex justify-between items-center border-t border-[var(--border-subtle)] py-2 gap-2"><div className="min-w-0"><strong>{x.display_snapshot}</strong><small className="block text-[var(--text-secondary)] num">{x.id_scheme}:{x.shareholder_id}</small><p>{x.note||''}</p></div><div className="flex gap-1"><button type="button" onClick={()=>loadDossier(x)} className="px-2 py-1 border rounded border-[var(--border-subtle)]">جزئیات و ارزش</button><button type="button" onClick={()=>remove(x.id)} className="text-rose-400 px-2">حذف</button></div></div>)}
               {!investors.length&&<p className="text-[var(--text-secondary)]">هنوز سرمایه‌گذاری را دنبال نکرده‌ای. از ستاره کنار نام سهام‌دار اضافه کن.</p>}
             </div>
             <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
