@@ -26,10 +26,35 @@ def _required_secret(name: str) -> bytes:
     return value.encode("utf-8")
 
 def normalize_phone(phone: str) -> str:
+    """Normalize Iranian mobile numbers and valid international E.164 input.
+
+    Accepted Iranian forms include 09xxxxxxxxx, 9xxxxxxxxx, 989xxxxxxxxx,
+    +989xxxxxxxxx and 00989xxxxxxxxx, with Persian/Arabic or ASCII digits.
+    The persisted identity is always canonical E.164 (+989xxxxxxxxx).
+    """
     value = phone.strip() if isinstance(phone, str) else ""
-    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", value):
-        raise ValueError("phone must be a valid E.164 number using ASCII digits")
-    return value
+    digit_map = str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
+        "01234567890123456789",
+    )
+    value = value.translate(digit_map)
+    value = re.sub(r"[\\s().-]", "", value)
+    if value.startswith("00"):
+        value = "+" + value[2:]
+
+    if re.fullmatch(r"09[0-9]{9}", value):
+        return "+98" + value[1:]
+    if re.fullmatch(r"9[0-9]{9}", value):
+        return "+98" + value
+    if re.fullmatch(r"989[0-9]{9}", value):
+        return "+" + value
+    if re.fullmatch(r"\\+9809[0-9]{9}", value):
+        return "+98" + value[4:]
+    if re.fullmatch(r"\\+989[0-9]{9}", value):
+        return value
+    if re.fullmatch(r"\\+[1-9][0-9]{7,14}", value):
+        return value
+    raise ValueError("phone must be a valid Iranian mobile number or international E.164 number")
 
 def hash_password(password: str) -> str:
     if len(password) < 12 or len(password) > 256 or password.strip() != password:
