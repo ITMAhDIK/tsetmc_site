@@ -1071,6 +1071,43 @@
 
 function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) {
       const [detail, setDetail] = useState(null);
+      const [followedEntities, setFollowedEntities] = useState(new Set());
+      const [followBusy, setFollowBusy] = useState({});
+      const [followNotice, setFollowNotice] = useState('');
+      useEffect(() => {
+        let active = true;
+        apiFetch('/api/v1/workspace/entities?entity_type=investor')
+          .then(res => { if (active) setFollowedEntities(new Set((res.entities || []).map(e => e.stable_entity_key))); })
+          .catch(() => { if (active) setFollowedEntities(new Set()); });
+        return () => { active = false; };
+      }, []);
+      const toggleFollow = async (holder) => {
+        if (!holder?.id_scheme || holder?.shareholder_id === null || holder?.shareholder_id === undefined) return;
+        const key = `investor:${holder.id_scheme}:${holder.shareholder_id}`;
+        if (followBusy[key]) return;
+        const wasFollowed = followedEntities.has(key);
+        setFollowBusy(prev => ({...prev,[key]:true}));
+        setFollowNotice('');
+        try {
+          if (wasFollowed) {
+            const res = await apiFetch('/api/v1/workspace/entities?entity_type=investor');
+            const entity = (res.entities || []).find(e => e.stable_entity_key === key);
+            if (entity) await apiFetch(`/api/v1/workspace/entities/${encodeURIComponent(entity.id)}`,{method:'DELETE'});
+            setFollowedEntities(prev => { const next=new Set(prev); next.delete(key); return next; });
+          } else {
+            await apiFetch('/api/v1/workspace/entities',{method:'POST',body:JSON.stringify({
+              entity_type:'investor',id_scheme:holder.id_scheme,shareholder_id:String(holder.shareholder_id),
+              display_name:holder.shareholder_name || 'سهام‌دار بدون نام'
+            })});
+            setFollowedEntities(prev => new Set(prev).add(key));
+          }
+          setFollowNotice(wasFollowed ? 'شناسه از پورتفوی من حذف شد.' : 'شناسه به پورتفوی من اضافه شد.');
+        } catch (error) {
+          setFollowNotice(error.message || 'ذخیره انجام نشد.');
+        } finally {
+          setFollowBusy(prev => { const next={...prev}; delete next[key]; return next; });
+        }
+      };
       const [holdersRes, setHoldersRes] = useState({ total: 0, rows: [], date_jalali: null });
       const [selectedDate, setSelectedDate] = useState('');
       const [seriesRes, setSeriesRes] = useState({ company_series: [], company_shares_series: [], holder_series: [], events: [] });
