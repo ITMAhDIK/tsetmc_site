@@ -74,7 +74,7 @@ def test_otp_hmac_fails_closed_when_secret_is_missing_or_too_short(monkeypatch):
 def test_phone_normalization_accepts_e164_and_rejects_invalid_values():
     assert normalize_phone("+989121234567") == "+989121234567"
 
-    for invalid in ("09121234567", "+01234567", "+123", "+1234567890123456"):
+    for invalid in ("12345678901", "+01234567", "+123", "+1234567890123456"):
         with pytest.raises(ValueError):
             normalize_phone(invalid)
 
@@ -262,6 +262,8 @@ def test_production_configuration_rejects_missing_or_invalid_bootstrap_superadmi
         auth_api.validate_production_configuration()
 
     monkeypatch.setenv("SAAS_SUPERADMIN_PHONE_E164", "09306311461")
+    monkeypatch.setenv("SAAS_METRICS_TOKEN", "metrics-test-token-" + "m" * 40)
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", "/tmp/prometheus-test")
     auth_api.validate_production_configuration()
 
 def test_internal_prometheus_metrics_require_a_separate_bearer_token(monkeypatch):
