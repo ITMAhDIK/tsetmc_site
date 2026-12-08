@@ -606,8 +606,9 @@
       const [watch, setWatch] = useState({ total: 0, rows: [] });
       const [q, setQ] = useState(savedMarketState.q || '');
       const [market, setMarket] = useState(savedMarketState.market || 'ALL');
-      const [sortBy, setSortBy] = useState(savedMarketState.sortBy || 'market_value');
-      const [sortDir, setSortDir] = useState(savedMarketState.sortDir || 'DESC');
+      const initialSortBy = savedMarketState.sortBy && savedMarketState.sortBy !== 'disclosed_pct' ? savedMarketState.sortBy : 'market_value';
+      const [sortBy, setSortBy] = useState(initialSortBy);
+      const [sortDir, setSortDir] = useState(savedMarketState.sortBy === 'disclosed_pct' ? 'DESC' : (savedMarketState.sortDir || 'DESC'));
       const [offset, setOffset] = useState(savedMarketState.offset || 0);
       const [loading, setLoading] = useState(true);
       const [error, setError] = useState('');
