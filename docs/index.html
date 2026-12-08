@@ -2753,7 +2753,7 @@
 
     // --- Account menu drawer -------------------------------------------------
     // UI preview only: identity, balances, roles and transactions are server-owned.
-    function AccountMenuDrawer({ open, onClose, demoMenuRole, authUser, dateMode, setDateMode, currency, setCurrency, theme, setTheme, onNavigate, onLogout }) {
+    function AccountMenuDrawer({ open, page, onClose, demoMenuRole, authUser, dateMode, setDateMode, currency, setCurrency, theme, setTheme, onNavigate, onLogout }) {
       const [view, setView] = useState('home');
       const [supportExpanded, setSupportExpanded] = useState(true);
 
@@ -3237,6 +3237,7 @@
           </ChartAccessContext.Provider>
           <AccountMenuDrawer
             open={menuOpen}
+            page={page}
             onClose={() => setMenuOpen(false)}
             demoMenuRole={demoMenuRole}
             authUser={authUser}
