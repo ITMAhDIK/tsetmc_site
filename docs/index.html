@@ -1015,21 +1015,6 @@
       const [alertType,setAlertType]=useState('position_change_pct');
       const [threshold,setThreshold]=useState('5');
       const [cooldown,setCooldown]=useState('3600');
-      const [dossier,setDossier]=useState(null);
-      const [dossierLoading,setDossierLoading]=useState(false);
-      const [dossierError,setDossierError]=useState('');
-      const loadDossier=async entity=>{
-        if(!entity||entity.entity_type!=='investor')return;
-        setDossierLoading(true);setDossier(null);setDossierError('');
-        try {
-          const result=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
-          setDossier(result);
-        } catch(error) {
-          setDossierError(error.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');
-        } finally {
-          setDossierLoading(false);
-        }
-      };
       const load=()=>{
         setLoading(true);
         Promise.all([apiFetch('/api/v1/workspace/entities'),apiFetch('/api/v1/workspace/alerts'),apiFetch('/api/v1/workspace/alert-events')])
