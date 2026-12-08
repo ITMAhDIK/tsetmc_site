@@ -80,7 +80,7 @@
     const API_BASE = API_BASE_SETTING === 'same-origin'
       ? ''
       : API_BASE_SETTING
-        ? API_BASE_SETTING.replace(/\\/+$/, '')
+        ? API_BASE_SETTING.replace(/\/+$/, '')
         : (LOCAL_DEV_HOSTS.has(window.location.hostname)
           ? (window.location.port === '8000' ? '' : 'http://127.0.0.1:8000')
           : '');
