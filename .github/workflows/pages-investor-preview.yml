@@ -1,3 +1,4 @@
+# Re-trigger Pages after repository deployment variable is enabled.
 name: Deploy Tloomberg dashboard to GitHub Pages
 # Includes the current Tloomberg dashboard UI/UX refresh.
 
