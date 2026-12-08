@@ -211,6 +211,51 @@ def alert_events(request:Request,limit:int=Query(50,ge=1,le=200),offset:int=Quer
                       (user["id"],limit,offset)).fetchall()
     return {"events":rows,"limit":limit,"offset":offset}
 
+@app.get("/api/v1/workspace/entities/{entity_id}/dossier")
+def entity_dossier(entity_id:UUID,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
+    entity=conn.execute("SELECT id,entity_type,id_scheme,shareholder_id,instrument_key,display_snapshot FROM workspace_entities WHERE id=%s AND user_id=%s",(entity_id,user["id"])).fetchone()
+    if not entity: raise HTTPException(404,detail="entity not found")
+    if entity["entity_type"]=="company":
+        raise HTTPException(422,detail="Company dossier requires the market instrument detail contract.")
+    base=os.getenv("PORTFOLIO_SERVICE_URL","").strip().rstrip("/")
+    if not base:
+        raise HTTPException(503,detail="Portfolio read service is not configured.")
+    investor_id=f'{entity["id_scheme"]}:{entity["shareholder_id"]}'
+    url=base+"/api/v1/portfolios/"+urllib.parse.quote(investor_id,safe=":")
+    req=urllib.request.Request(url,headers={"Accept":"application/json"},method="GET")
+    try:
+        with urllib.request.urlopen(req,timeout=8) as response:
+            raw=response.read(2*1024*1024+1)
+        if len(raw)>2*1024*1024: raise ValueError("response too large")
+        dossier=json.loads(raw.decode("utf-8"))
+        if not isinstance(dossier,dict) or not isinstance(dossier.get("summary"),dict):
+            raise ValueError("invalid portfolio response")
+    except urllib.error.HTTPError as exc:
+        if exc.code==404: raise HTTPException(404,detail="Investor identity not found in portfolio source.") from None
+        raise HTTPException(503,detail="Portfolio source service is unavailable.") from None
+    except (urllib.error.URLError,TimeoutError,OSError,UnicodeError,ValueError,json.JSONDecodeError):
+        raise HTTPException(503,detail="Portfolio source service is unavailable or returned invalid data.") from None
+    return {
+        "entity": entity,
+        "investor": dossier.get("investor"),
+        "identity_evidence": dossier.get("identity_evidence"),
+        "summary": dossier["summary"],
+        "confirmed_positions": dossier.get("confirmed_positions",[]),
+        "probable_positions": dossier.get("probable_positions",[]),
+        "uncertain_candidates": dossier.get("uncertain_candidates",[]),
+        "history_series": dossier.get("history_series",[]),
+        "sector_affinity": dossier.get("sector_affinity"),
+        "historical_summary": dossier.get("historical_summary"),
+        "historical_symbols": dossier.get("historical_symbols",[]),
+        "semantics": {
+            "value_basis":"observed disclosure snapshots; not personal brokerage NAV",
+            "confirmed":"positions under the requested canonical source identity",
+            "probable":"positions supported by inferred/linked identity evidence; separate from confirmed",
+            "transactions":"disclosure changes are not proof of exchange executions",
+            "overlap":"summing multiple tracked investors may double-count the same securities"
+        }
+    }
+
 @app.get("/api/v1/workspace/entities/{entity_id}/history")
 def entity_history(entity_id:UUID,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
     entity=conn.execute("SELECT id FROM workspace_entities WHERE id=%s AND user_id=%s",(entity_id,user["id"])).fetchone()
