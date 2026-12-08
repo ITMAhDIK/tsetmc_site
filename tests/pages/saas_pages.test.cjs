@@ -51,7 +51,8 @@ test('subscription purchase requires the authenticated account phone to be verif
   assert.match(html, /const phoneVerified = Boolean\(authUser\?\.user\?\.phone_verified_at\)/);
   assert.match(html, /normalizedPurchasePhone === verifiedPhone/);
   assert.ok(html.includes("return_to: '../?purchase=1'"));
-  assert.match(html, /verified phone is required before purchase/);
+  const commerce = read('commerce_service/payments/repository.py');
+  assert.ok(commerce.includes('if not user["phone_e164"] or not user["phone_verified_at"]'));
 });
 
 test('GitHub Pages login clearly reports missing API and Google OAuth stays disabled', () => {
