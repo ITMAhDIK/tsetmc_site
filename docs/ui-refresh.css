@@ -991,15 +991,8 @@ body { font-size:14px; line-height:1.75; }
 }
 
 
-/* Main market list: full-universe official group filter and searchable labels. */
+/* Main market list: market, company search, and a native named-group selector. */
 .market-watch-filters{display:flex;flex-wrap:wrap;align-items:center;gap:7px;max-width:100%}
-.market-group-filter{position:relative;min-width:min(230px,100%);flex:1 1 230px}
-.market-group-filter>input{width:100%;min-height:35px;padding:7px 10px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--bg-canvas);color:var(--text-primary);font-size:11px}
-.market-group-results{position:absolute;z-index:40;top:calc(100% + 5px);right:0;left:0;display:grid;gap:3px;max-height:270px;overflow:auto;padding:6px;border:1px solid var(--border-subtle);border-radius:11px;background:var(--bg-panel);box-shadow:0 14px 35px rgba(0,0,0,.28)}
-.market-group-results button{min-height:37px;padding:7px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text-primary);text-align:right;font-size:11px}
-.market-group-results button:hover,.market-group-results button[aria-selected="true"]{border-color:var(--border-subtle);background:var(--bg-elevated);color:var(--accent)}
-.market-group-results>span{padding:10px;color:var(--text-secondary);font-size:10px;text-align:center}
-.market-group-clear{min-height:34px;padding:6px 10px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border-subtle));border-radius:9px;background:color-mix(in srgb,var(--accent) 9%,var(--bg-panel));color:var(--accent);font-size:10px;font-weight:800}
 .market-table-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:9px}
 
 
