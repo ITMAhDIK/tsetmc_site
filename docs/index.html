@@ -3102,11 +3102,9 @@
       const [searchResults, setSearchResults] = useState([]);
       const [menuOpen, setMenuOpen] = useState(false);
       useEffect(() => { if (!menuOpen) return; const handler = e => { if (e.key === 'Escape') setMenuOpen(false); }; window.addEventListener('keydown',handler); return () => window.removeEventListener('keydown',handler); }, [menuOpen]);
-      const [demoMenuRole, setDemoMenuRole] = useState(() => {
-        const entry = document.cookie.split(';').map(x => x.trim()).find(x => x.startsWith('tloomberg_demo_menu='));
-        const value = entry ? decodeURIComponent(entry.split('=').slice(1).join('=')) : '';
-        return value === 'superadmin' || value === 'user' ? value : '';
-      });
+      // Administrative roles must come from the authenticated server session,
+      // never from a browser-controlled cookie or local preview marker.
+      const [demoMenuRole, setDemoMenuRole] = useState('');
       const hasAccountSession = Boolean(demoMenuRole || (authUser && !authUser.demo && (authUser.user || authUser.public_id)));
       const logoutDemoMenu = async () => {
         if (AUTH_API_BASE && authUser && !authUser.demo) {
