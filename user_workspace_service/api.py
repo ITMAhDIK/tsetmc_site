@@ -1,10 +1,10 @@
 """Private Pro Workspace API. Market facts remain owned by Market services."""
 from __future__ import annotations
-import hashlib,hmac,json,os
+import json,os
 from contextlib import asynccontextmanager
 from uuid import UUID
 from urllib.parse import urlsplit
-from fastapi import Depends,FastAPI,Header,HTTPException,Query,Request
+from fastapi import Depends,FastAPI,HTTPException,Query,Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel,Field
@@ -41,12 +41,14 @@ ALLOWED_ORIGINS=[x.strip().rstrip("/") for x in os.getenv("WORKSPACE_ALLOWED_ORI
 
 def validate_config():
     if APP_ENV not in {"prod","production"}: return
-    if not TRUSTED_HOSTS or "*" in TRUSTED_HOSTS or not ALLOWED_ORIGINS: raise RuntimeError("Workspace trusted hosts and allowed origins are required")
+    if not TRUSTED_HOSTS or "*" in TRUSTED_HOSTS or not ALLOWED_ORIGINS:
+        raise RuntimeError("Workspace trusted hosts and allowed origins are required")
     for origin in ALLOWED_ORIGINS:
         p=urlsplit(origin)
-        if p.scheme!="https" or not p.netloc or p.path or p.query or p.fragment or p.username or p.password: raise RuntimeError("Workspace allowed origins must be HTTPS origins")
+        if p.scheme!="https" or not p.netloc or p.path or p.query or p.fragment or p.username or p.password:
+            raise RuntimeError("Workspace allowed origins must be HTTPS origins")
     for key in ("IDENTITY_SERVICE_TOKEN","COMMERCE_SERVICE_TOKEN","NOTIFICATION_INGEST_TOKEN"):
-        if len(os.getenv(key,"" ).strip())<32: raise RuntimeError(f"{key} must be at least 32 characters")
+        if len(os.getenv(key,"").strip())<32: raise RuntimeError(f"{key} must be at least 32 characters")
 
 @asynccontextmanager
 async def lifespan(app):
@@ -54,34 +56,53 @@ async def lifespan(app):
     async with lifespan_pool(app): yield
 app=FastAPI(title="Tloomberg Pro Workspace",version="1.0.0",lifespan=lifespan)
 if TRUSTED_HOSTS: app.add_middleware(TrustedHostMiddleware,allowed_hosts=TRUSTED_HOSTS)
-if ALLOWED_ORIGINS: app.add_middleware(CORSMiddleware,allow_origins=ALLOWED_ORIGINS,allow_credentials=True,allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],allow_headers=["Authorization","Content-Type"],max_age=600)
+if ALLOWED_ORIGINS:
+    app.add_middleware(CORSMiddleware,allow_origins=ALLOWED_ORIGINS,allow_credentials=True,
+                       allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],
+                       allow_headers=["Authorization","Content-Type"],max_age=600)
 
 def _principal(request:Request,credentials=Depends(bearer)):
-    result=current_user(request,credentials)
-    return require_pro(result)
+    return require_pro(current_user(request,credentials))
 
-def _csrf(request:Request,principal:dict):
+def _csrf(request:Request):
     if request.cookies.get("tloomberg_session") and request.method.upper() not in {"GET","HEAD","OPTIONS"}:
         origin=request.headers.get("origin","").rstrip("/")
         own=f"{request.url.scheme}://{request.url.netloc}"
-        if not origin or (origin!=own and origin not in ALLOWED_ORIGINS): raise HTTPException(403,detail="request origin is not allowed")
+        if not origin or (origin!=own and origin not in ALLOWED_ORIGINS):
+            raise HTTPException(403,detail="request origin is not allowed")
 
 def _audit(conn,user_id,action,kind,object_id=None,metadata=None):
-    conn.execute("INSERT INTO workspace_audit_log(user_id,action,object_type,object_id,metadata) VALUES(%s,%s,%s,%s,%s::jsonb)",(user_id,action,kind,str(object_id) if object_id else None,json.dumps(metadata or {},separators=(",",":"))))
+    conn.execute("INSERT INTO workspace_audit_log(user_id,action,object_type,object_id,metadata) VALUES(%s,%s,%s,%s,%s::jsonb)",
+                 (user_id,action,kind,str(object_id) if object_id else None,json.dumps(metadata or {},separators=(",",":"))))
 
 def _stable_key(body:FollowBody)->str:
     if body.entity_type=="investor":
-        if not body.id_scheme or not body.shareholder_id or body.instrument_key: raise HTTPException(422,detail="شناسهٔ سرمایه‌گذار باید شامل id_scheme و shareholder_id باشد.")
+        if not body.id_scheme or not body.shareholder_id or body.instrument_key:
+            raise HTTPException(422,detail="شناسهٔ سرمایه‌گذار باید شامل id_scheme و shareholder_id باشد.")
         return f"investor:{body.id_scheme.strip()}:{body.shareholder_id.strip()}"
-    if not body.instrument_key or body.id_scheme or body.shareholder_id: raise HTTPException(422,detail="شرکت باید با شناسهٔ پایدار نماد معرفی شود.")
+    if not body.instrument_key or body.id_scheme or body.shareholder_id:
+        raise HTTPException(422,detail="شرکت باید با شناسهٔ پایدار نماد معرفی شود.")
     return f"company:{body.instrument_key.strip()}"
+
+def _validate_scope(conn,user_id,scope,scope_id):
+    if scope=="global":
+        if scope_id is not None: raise HTTPException(422,detail="global alert must not have scope_id")
+        return
+    table="workspace_watchlists" if scope=="watchlist" else "workspace_entities"
+    if scope_id is None:
+        raise HTTPException(422,detail="scope_id is required")
+    row=conn.execute(f"SELECT id FROM {table} WHERE id=%s AND user_id=%s",(scope_id,user_id)).fetchone()
+    if not row: raise HTTPException(404,detail="alert scope not found")
 
 @app.get("/health")
 def health(): return {"status":"ok","service":"user-workspace"}
+
 @app.get("/ready")
 def ready(conn=Depends(get_conn)):
-    required=("workspace_watchlists","workspace_watchlist_symbols","workspace_entities","workspace_alert_rules","workspace_alert_events","workspace_entity_snapshots","workspace_preferences","workspace_audit_log")
-    missing=conn.execute("SELECT name FROM unnest(%s::text[]) name WHERE to_regclass('public.'||name) IS NULL",(list(required),)).fetchall()
+    required=("workspace_watchlists","workspace_watchlist_symbols","workspace_entities","workspace_alert_rules",
+              "workspace_alert_events","workspace_entity_snapshots","workspace_preferences","workspace_audit_log")
+    missing=conn.execute("SELECT name FROM unnest(%s::text[]) name WHERE to_regclass('public.'||name) IS NULL",
+                         (list(required),)).fetchall()
     if missing: raise HTTPException(503,detail="Workspace schema is not ready")
     return {"status":"ready","service":"user-workspace"}
 
@@ -95,27 +116,30 @@ def summary(request:Request,user=Depends(_principal),conn=Depends(get_conn)):
 
 @app.get("/api/v1/workspace/watchlists")
 def watchlists(request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
-    rows=conn.execute("SELECT id,name,description,sort_order,is_default,created_at,updated_at FROM workspace_watchlists WHERE user_id=%s ORDER BY sort_order,created_at,id",(user["id"],)).fetchall()
+    rows=conn.execute("SELECT id,name,description,sort_order,is_default,created_at,updated_at FROM workspace_watchlists WHERE user_id=%s ORDER BY sort_order,created_at,id",
+                      (user["id"],)).fetchall()
     return {"watchlists":rows}
 
 @app.post("/api/v1/workspace/watchlists",status_code=201)
 def create_watchlist(body:WatchlistBody,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
-    row=conn.execute("INSERT INTO workspace_watchlists(user_id,name,description) VALUES(%s,%s,%s) RETURNING id,name,description,sort_order,is_default,created_at",(user["id"],body.name.strip(),body.description)).fetchone()
+    _csrf(request)
+    row=conn.execute("INSERT INTO workspace_watchlists(user_id,name,description) VALUES(%s,%s,%s) RETURNING id,name,description,sort_order,is_default,created_at",
+                     (user["id"],body.name.strip(),body.description)).fetchone()
     _audit(conn,user["id"],"watchlist.create","watchlist",row["id"])
     return {"watchlist":row}
 
 @app.get("/api/v1/workspace/watchlists/{list_id}")
 def watchlist_detail(list_id:UUID,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    row=conn.execute("SELECT id,name,description,sort_order,is_default FROM workspace_watchlists WHERE id=%s AND user_id=%s",(list_id,user["id"])).fetchone()
+    row=conn.execute("SELECT id,name,description,sort_order,is_default FROM workspace_watchlists WHERE id=%s AND user_id=%s",
+                     (list_id,user["id"])).fetchone()
     if not row: raise HTTPException(404,detail="watchlist not found")
-    items=conn.execute("SELECT id,instrument_key,symbol_snapshot,note,tags,position,created_at FROM workspace_watchlist_symbols WHERE list_id=%s AND user_id=%s ORDER BY position,created_at",(list_id,user["id"])).fetchall()
+    items=conn.execute("SELECT id,instrument_key,symbol_snapshot,note,tags,position,created_at FROM workspace_watchlist_symbols WHERE list_id=%s AND user_id=%s ORDER BY position,created_at",
+                       (list_id,user["id"])).fetchall()
     return {"watchlist":row,"items":items}
 
 @app.delete("/api/v1/workspace/watchlists/{list_id}")
 def delete_watchlist(list_id:UUID,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
+    _csrf(request)
     row=conn.execute("DELETE FROM workspace_watchlists WHERE id=%s AND user_id=%s RETURNING id",(list_id,user["id"])).fetchone()
     if not row: raise HTTPException(404,detail="watchlist not found")
     _audit(conn,user["id"],"watchlist.delete","watchlist",list_id)
@@ -123,36 +147,41 @@ def delete_watchlist(list_id:UUID,request:Request,user=Depends(_principal),conn=
 
 @app.post("/api/v1/workspace/watchlists/{list_id}/symbols",status_code=201)
 def add_symbol(list_id:UUID,body:SymbolBody,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
+    _csrf(request)
     owner=conn.execute("SELECT id FROM workspace_watchlists WHERE id=%s AND user_id=%s",(list_id,user["id"])).fetchone()
     if not owner: raise HTTPException(404,detail="watchlist not found")
-    row=conn.execute("INSERT INTO workspace_watchlist_symbols(user_id,list_id,instrument_key,symbol_snapshot,note) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(list_id,instrument_key) DO UPDATE SET symbol_snapshot=EXCLUDED.symbol_snapshot,note=COALESCE(EXCLUDED.note,workspace_watchlist_symbols.note) RETURNING id,instrument_key,symbol_snapshot,note,tags,position",(user["id"],list_id,body.instrument_key.strip(),body.symbol.strip(),body.note)).fetchone()
+    row=conn.execute("INSERT INTO workspace_watchlist_symbols(user_id,list_id,instrument_key,symbol_snapshot,note) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(list_id,instrument_key) DO UPDATE SET symbol_snapshot=EXCLUDED.symbol_snapshot,note=COALESCE(EXCLUDED.note,workspace_watchlist_symbols.note) RETURNING id,instrument_key,symbol_snapshot,note,tags,position",
+                     (user["id"],list_id,body.instrument_key.strip(),body.symbol.strip(),body.note)).fetchone()
     _audit(conn,user["id"],"watchlist.symbol.add","watchlist_symbol",row["id"])
     return {"item":row}
 
 @app.delete("/api/v1/workspace/watchlists/{list_id}/symbols/{instrument_key}")
 def remove_symbol(list_id:UUID,instrument_key:str,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
-    row=conn.execute("DELETE FROM workspace_watchlist_symbols WHERE list_id=%s AND user_id=%s AND instrument_key=%s RETURNING id",(list_id,user["id"],instrument_key)).fetchone()
+    _csrf(request)
+    row=conn.execute("DELETE FROM workspace_watchlist_symbols WHERE list_id=%s AND user_id=%s AND instrument_key=%s RETURNING id",
+                     (list_id,user["id"],instrument_key)).fetchone()
     if not row: raise HTTPException(404,detail="watchlist symbol not found")
     _audit(conn,user["id"],"watchlist.symbol.remove","watchlist_symbol",row["id"])
     return {"deleted":True}
 
 @app.get("/api/v1/workspace/entities")
-def entities(request:Request,entity_type:str|None=Query(default=None,pattern="^(investor|company)$"),user=Depends(_principal),conn=Depends(get_conn)):
-    rows=conn.execute("SELECT id,entity_type,id_scheme,shareholder_id,instrument_key,stable_entity_key,display_snapshot,folder,note,created_at,updated_at FROM workspace_entities WHERE user_id=%s AND (%s IS NULL OR entity_type=%s) ORDER BY updated_at DESC,id LIMIT 500",(user["id"],entity_type,entity_type)).fetchall()
+def entities(request:Request,entity_type:str|None=Query(default=None,pattern="^(investor|company)$"),
+              user=Depends(_principal),conn=Depends(get_conn)):
+    rows=conn.execute("SELECT id,entity_type,id_scheme,shareholder_id,instrument_key,stable_entity_key,display_snapshot,folder,note,created_at,updated_at FROM workspace_entities WHERE user_id=%s AND (%s IS NULL OR entity_type=%s) ORDER BY updated_at DESC,id LIMIT 500",
+                      (user["id"],entity_type,entity_type)).fetchall()
     return {"entities":rows}
 
 @app.post("/api/v1/workspace/entities",status_code=201)
 def follow_entity(body:FollowBody,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user); key=_stable_key(body)
-    row=conn.execute("INSERT INTO workspace_entities(user_id,entity_type,id_scheme,shareholder_id,instrument_key,stable_entity_key,display_snapshot,note) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,stable_entity_key) DO UPDATE SET display_snapshot=EXCLUDED.display_snapshot,note=COALESCE(EXCLUDED.note,workspace_entities.note),updated_at=now() RETURNING id,entity_type,stable_entity_key,display_snapshot,created_at",(user["id"],body.entity_type,body.id_scheme,body.shareholder_id,body.instrument_key,key,body.display_name.strip(),body.note)).fetchone()
+    _csrf(request); key=_stable_key(body)
+    row=conn.execute("INSERT INTO workspace_entities(user_id,entity_type,id_scheme,shareholder_id,instrument_key,stable_entity_key,display_snapshot,note) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,stable_entity_key) DO UPDATE SET display_snapshot=EXCLUDED.display_snapshot,note=COALESCE(EXCLUDED.note,workspace_entities.note),updated_at=now() RETURNING id,entity_type,stable_entity_key,display_snapshot,created_at",
+                     (user["id"],body.entity_type,body.id_scheme,body.shareholder_id,body.instrument_key,key,body.display_name.strip(),body.note)).fetchone()
     _audit(conn,user["id"],"entity.follow","entity",row["id"],{"entity_type":body.entity_type})
     return {"entity":row}
 
 @app.delete("/api/v1/workspace/entities/{entity_id}")
 def unfollow_entity(entity_id:UUID,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
+    _csrf(request)
     row=conn.execute("DELETE FROM workspace_entities WHERE id=%s AND user_id=%s RETURNING id",(entity_id,user["id"])).fetchone()
     if not row: raise HTTPException(404,detail="entity not found")
     _audit(conn,user["id"],"entity.unfollow","entity",entity_id)
@@ -160,25 +189,32 @@ def unfollow_entity(entity_id:UUID,request:Request,user=Depends(_principal),conn
 
 @app.get("/api/v1/workspace/alerts")
 def alerts(request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    rows=conn.execute("SELECT id,scope,scope_id,event_type,threshold,comparison_window,cooldown_seconds,channels,is_enabled,last_triggered_at,created_at FROM workspace_alert_rules WHERE user_id=%s ORDER BY created_at DESC LIMIT 200",(user["id"],)).fetchall()
+    rows=conn.execute("SELECT id,scope,scope_id,event_type,threshold,comparison_window,cooldown_seconds,channels,is_enabled,last_triggered_at,created_at FROM workspace_alert_rules WHERE user_id=%s ORDER BY created_at DESC LIMIT 200",
+                      (user["id"],)).fetchall()
     return {"rules":rows}
 
 @app.post("/api/v1/workspace/alerts",status_code=201)
 def create_alert(body:AlertBody,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
-    _csrf(request,user)
-    if not set(body.channels)<={"in_app","email","sms"}: raise HTTPException(422,detail="invalid alert channels")
-    row=conn.execute("INSERT INTO workspace_alert_rules(user_id,scope,scope_id,event_type,threshold,comparison_window,cooldown_seconds,channels,is_enabled) VALUES(%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s) RETURNING id,scope,event_type,threshold,cooldown_seconds,channels,is_enabled,created_at",(user["id"],body.scope,body.scope_id,body.event_type,json.dumps(body.threshold),body.comparison_window,body.cooldown_seconds,body.channels,body.is_enabled)).fetchone()
+    _csrf(request)
+    if not set(body.channels)<={"in_app","email","sms"}:
+        raise HTTPException(422,detail="invalid alert channels")
+    _validate_scope(conn,user["id"],body.scope,body.scope_id)
+    row=conn.execute("INSERT INTO workspace_alert_rules(user_id,scope,scope_id,event_type,threshold,comparison_window,cooldown_seconds,channels,is_enabled) VALUES(%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s) RETURNING id,scope,event_type,threshold,cooldown_seconds,channels,is_enabled,created_at",
+                     (user["id"],body.scope,body.scope_id,body.event_type,json.dumps(body.threshold),body.comparison_window,body.cooldown_seconds,body.channels,body.is_enabled)).fetchone()
     _audit(conn,user["id"],"alert.create","alert_rule",row["id"])
     return {"rule":row}
 
 @app.get("/api/v1/workspace/alert-events")
-def alert_events(request:Request,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=10000),user=Depends(_principal),conn=Depends(get_conn)):
-    rows=conn.execute("SELECT id,rule_id,event_key,source_event_ref,observed_at,payload,notification_ids,created_at FROM workspace_alert_events WHERE user_id=%s ORDER BY observed_at DESC,id LIMIT %s OFFSET %s",(user["id"],limit,offset)).fetchall()
+def alert_events(request:Request,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=10000),
+                 user=Depends(_principal),conn=Depends(get_conn)):
+    rows=conn.execute("SELECT id,rule_id,event_key,source_event_ref,observed_at,payload,notification_ids,created_at FROM workspace_alert_events WHERE user_id=%s ORDER BY observed_at DESC,id LIMIT %s OFFSET %s",
+                      (user["id"],limit,offset)).fetchall()
     return {"events":rows,"limit":limit,"offset":offset}
 
 @app.get("/api/v1/workspace/entities/{entity_id}/history")
 def entity_history(entity_id:UUID,request:Request,user=Depends(_principal),conn=Depends(get_conn)):
     entity=conn.execute("SELECT id FROM workspace_entities WHERE id=%s AND user_id=%s",(entity_id,user["id"])).fetchone()
     if not entity: raise HTTPException(404,detail="entity not found")
-    rows=conn.execute("SELECT as_of_date,observed_value_rial,valued_position_count,unvalued_position_count,value_coverage_ratio,concentration_top5,sector_exposure,data_quality FROM workspace_entity_snapshots WHERE entity_id=%s AND user_id=%s ORDER BY as_of_date DESC LIMIT 500",(entity_id,user["id"])).fetchall()
+    rows=conn.execute("SELECT as_of_date,observed_value_rial,valued_position_count,unvalued_position_count,value_coverage_ratio,concentration_top5,sector_exposure,data_quality FROM workspace_entity_snapshots WHERE entity_id=%s AND user_id=%s ORDER BY as_of_date DESC LIMIT 500",
+                      (entity_id,user["id"])).fetchall()
     return {"snapshots":rows}
