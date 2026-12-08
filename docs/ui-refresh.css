@@ -71,6 +71,8 @@ body { font-size:14px; line-height:1.75; }
   background:transparent; transition:background .15s ease;
 }
 .app-search-results button:hover { background:var(--bg-elevated); }
+.app-search-results button[aria-selected="true"] { background:var(--bg-elevated); outline:1px solid color-mix(in srgb,var(--accent) 35%,transparent); }
+
 .app-search-results button span:first-child { color:var(--accent); font-weight:800; }
 .app-toolbar { display:flex; align-items:center; justify-content:flex-end; gap:7px; }
 .app-tool-button {
@@ -999,6 +1001,17 @@ body { font-size:14px; line-height:1.75; }
 .market-group-results>span{padding:10px;color:var(--text-secondary);font-size:10px;text-align:center}
 .market-group-clear{min-height:34px;padding:6px 10px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border-subtle));border-radius:9px;background:color-mix(in srgb,var(--accent) 9%,var(--bg-panel));color:var(--accent);font-size:10px;font-weight:800}
 .market-table-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:9px}
+
+
+/* The table group filter is a native select so keyboard navigation follows
+   browser-standard arrow-key behavior; visible labels remain human-readable. */
+.market-group-select{min-width:205px;max-width:290px;min-height:35px;padding:7px 10px;font-size:11px}
+.market-watch-filters>select{color:var(--text-primary)}
+/* Keyboard-highlighted suggestions in all custom search menus. */
+.market-group-select:focus-visible,.app-search-results button:focus-visible,
+.sector-group-search-results button:focus-visible,
+[role="listbox"] [role="option"]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[role="listbox"] [role="option"][aria-selected="true"]{background:var(--bg-elevated);border-color:color-mix(in srgb,var(--accent) 35%,var(--border-subtle));color:var(--accent)}
 
 /* Dedicated indices tab. */
 .app-indices-page{display:grid;gap:16px;max-width:1180px;margin:0 auto}
