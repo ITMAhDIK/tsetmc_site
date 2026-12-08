@@ -163,6 +163,8 @@ jobs:
           WORKSPACE_DATABASE_URL: postgresql://runtime:placeholder@workspace-db.internal:5432/tloomberg_workspace?sslmode=verify-full
           WORKSPACE_EXPECTED_DATABASE_NAME: tloomberg_workspace
           WORKSPACE_APP_DATABASE_ROLE: workspace_runtime
+          WORKSPACE_TRUSTED_HOSTS: market-api.example.com,saas.example.com
+          WORKSPACE_ALLOWED_ORIGINS: https://tloomberg.ir,https://itmahdik.github.io,https://saas.example.com
           WORKSPACE_DB_POOL_MIN: "1"
           WORKSPACE_DB_POOL_MAX: "8"
           COMMERCE_MIGRATION_DATABASE_URL: postgresql://migrator:placeholder@commerce-db.internal:5432/tloomberg_commerce?sslmode=verify-full
@@ -223,6 +225,10 @@ jobs:
           touch /tmp/market-source.sqlite
           docker compose -f docker-compose.saas.production.yml config --quiet
           docker compose -f docker-compose.market.production.yml config --quiet
+          docker run --rm \
+            -e MARKET_API_DOMAIN=market-api.example.com \
+            -v "$GITHUB_WORKSPACE/Caddyfile.market:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine grep -F 'reverse_proxy workspace-api:8000' /etc/caddy/Caddyfile
           docker run --rm \
             -e MARKET_API_DOMAIN=market-api.example.com \
             -v "$GITHUB_WORKSPACE/Caddyfile.market:/etc/caddy/Caddyfile:ro" \
