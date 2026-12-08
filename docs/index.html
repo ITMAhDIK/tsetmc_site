@@ -1477,7 +1477,10 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {dedupedHolders.slice(0, 15).map(h => (
                       <tr key={`${h.id_scheme}-${h.shareholder_id}`} {...rowActivate(() => onOpenInvestor && onOpenInvestor(`${h.id_scheme}:${h.shareholder_id}`))} className="cursor-pointer hover:bg-[var(--bg-elevated)]" title="کلیک: پرتفوی این سهام‌دار">
-                        <td className="p-2 font-semibold">{h.shareholder_name}{h._merged > 1 ? <span className="text-[10px] text-[var(--text-secondary)]"> ({toFa(h._merged)} رکورد یک‌تا شد — {BASIS_FA[h.basis] || h.basis})</span> : ''}{h.unresolved ? <span className="text-[10px] text-amber-400" title="رکورد دیگری با همین سهام و نام وجود دارد که هویتش حل نشده؛ جمع ممکن است مضاعف باشد"> ⚠ نیاز به بررسی</span> : ''}</td>
+                        <td className="p-2">
+                        <FollowInvestorStar holder={h} followed={followedEntities.has(`investor:${h.id_scheme}:${h.shareholder_id}`)} busy={Boolean(followBusy[`investor:${h.id_scheme}:${h.shareholder_id}`])} onToggle={toggleFollow} compact />
+                      </td>
+                      <td className="p-2 font-semibold">{h.shareholder_name}{h._merged > 1 ? <span className="text-[10px] text-[var(--text-secondary)]"> ({toFa(h._merged)} رکورد یک‌تا شد — {BASIS_FA[h.basis] || h.basis})</span> : ''}{h.unresolved ? <span className="text-[10px] text-amber-400" title="رکورد دیگری با همین سهام و نام وجود دارد که هویتش حل نشده؛ جمع ممکن است مضاعف باشد"> ⚠ نیاز به بررسی</span> : ''}</td>
                         <td className="p-2">{h.shareholder_type === 'legal' ? 'حقوقی' : h.shareholder_type === 'individual' ? 'حقیقی' : '—'}</td>
                         <td className="p-2 num">{fmtNum(h.shares)}</td>
                         <td className="p-2 num">
@@ -1518,6 +1521,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
               <table className="w-full text-xs text-right">
                 <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
                   <tr>
+                    <th className="p-2">★</th>
                     <th className="p-2">نام سهام‌دار</th>
                     <th className="p-2">نوع</th>
                     <th className="p-2">شناسه و اسکیما</th>
