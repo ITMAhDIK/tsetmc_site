@@ -9,18 +9,19 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
-DSN = os.getenv("WORKSPACE_TEST_DATABASE_URL", "").strip()
+ADMIN_DSN = os.getenv("WORKSPACE_TEST_ADMIN_DATABASE_URL", "").strip()
+RUNTIME_DSN = os.getenv("WORKSPACE_TEST_RUNTIME_DATABASE_URL", "").strip()
 EXPECTED_DATABASE = os.getenv("WORKSPACE_TEST_DATABASE_NAME", "").strip()
 
 pytestmark = pytest.mark.skipif(
-    not DSN or not EXPECTED_DATABASE,
-    reason="requires a dedicated disposable User Workspace PostgreSQL database",
+    not ADMIN_DSN or not RUNTIME_DSN or not EXPECTED_DATABASE,
+    reason="requires a dedicated disposable User Workspace PostgreSQL database and runtime role",
 )
 
 
 @pytest.fixture(scope="module", autouse=True)
 def verify_workspace_database():
-    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+    with psycopg.connect(ADMIN_DSN, row_factory=dict_row) as conn:
         actual = conn.execute("SELECT current_database() AS name").fetchone()["name"]
         if actual != EXPECTED_DATABASE:
             pytest.fail("Workspace tests refuse an unexpected/non-disposable database")
@@ -46,7 +47,7 @@ def verify_workspace_database():
 
 @pytest.fixture(autouse=True)
 def clean_workspace_rows(verify_workspace_database):
-    with psycopg.connect(DSN) as conn:
+    with psycopg.connect(ADMIN_DSN) as conn:
         conn.execute(
             """TRUNCATE TABLE
                  workspace_alert_events,
@@ -80,7 +81,7 @@ def client(monkeypatch):
     monkeypatch.setattr(workspace_api, "require_pro", lambda principal: principal)
 
     def override_get_conn():
-        with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        with psycopg.connect(RUNTIME_DSN, row_factory=dict_row) as conn:
             yield conn
 
     workspace_api.app.dependency_overrides[workspace_api.get_conn] = override_get_conn
@@ -143,7 +144,7 @@ def test_watchlists_and_symbols_are_durable_and_isolated_between_users(client):
     assert owner_read.json()["items"][0]["note"] == "یادداشت مختص همین کاربر"
 
     # Verify durability using a new PostgreSQL connection, not the request connection.
-    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+    with psycopg.connect(ADMIN_DSN, row_factory=dict_row) as conn:
         rows = conn.execute(
             """SELECT user_id, list_id, instrument_key
                FROM workspace_watchlist_symbols
@@ -155,7 +156,7 @@ def test_watchlists_and_symbols_are_durable_and_isolated_between_users(client):
         assert str(rows[0]["list_id"]) == list_id
 
     # A client-supplied user_id is never trusted for ownership.
-    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+    with psycopg.connect(ADMIN_DSN, row_factory=dict_row) as conn:
         stored = conn.execute(
             "SELECT user_id FROM workspace_watchlists WHERE id = %s", (UUID(list_id),)
         ).fetchone()
@@ -189,7 +190,7 @@ def test_followed_investors_are_private_per_user_and_persisted(client):
     other_entity_id = second.json()["entity"]["id"]
     assert other_entity_id != owner_entity_id
 
-    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+    with psycopg.connect(ADMIN_DSN, row_factory=dict_row) as conn:
         rows = conn.execute(
             """SELECT user_id, id, stable_entity_key, note
                FROM workspace_entities
@@ -246,7 +247,7 @@ def test_alert_rules_and_events_cannot_cross_tenant_boundaries(client):
     assert client.get("/api/v1/workspace/alerts", headers=auth(other_id)).json()["rules"] == []
 
     # Database constraints are a second line of defense if a future worker bypasses the API.
-    with psycopg.connect(DSN) as conn:
+    with psycopg.connect(ADMIN_DSN) as conn:
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
             conn.execute(
                 """INSERT INTO workspace_alert_rules
@@ -255,7 +256,7 @@ def test_alert_rules_and_events_cannot_cross_tenant_boundaries(client):
                 (other_id, UUID(list_id)),
             )
 
-    with psycopg.connect(DSN) as conn:
+    with psycopg.connect(ADMIN_DSN) as conn:
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
             conn.execute(
                 """INSERT INTO workspace_alert_events
@@ -280,7 +281,7 @@ def test_entity_history_is_visible_only_to_its_owner(client):
     assert followed.status_code == 201, followed.text
     entity_id = UUID(followed.json()["entity"]["id"])
 
-    with psycopg.connect(DSN) as conn:
+    with psycopg.connect(ADMIN_DSN) as conn:
         conn.execute(
             """INSERT INTO workspace_entity_snapshots
                  (user_id, entity_id, as_of_date, observed_value_rial,
@@ -299,3 +300,30 @@ def test_entity_history_is_visible_only_to_its_owner(client):
         f"/api/v1/workspace/entities/{entity_id}/history", headers=auth(other_id)
     )
     assert other_history.status_code == 404
+
+def test_postgres_rls_fails_closed_without_context_and_hides_other_users_rows():
+    owner_id, other_id = new_user_ids()
+    with psycopg.connect(ADMIN_DSN) as conn:
+        conn.execute(
+            "INSERT INTO workspace_watchlists(user_id,name) VALUES(%s,%s)",
+            (owner_id, "فهرست مالک"),
+        )
+
+    # No authenticated tenant context means no private rows are visible.
+    with psycopg.connect(RUNTIME_DSN, row_factory=dict_row) as conn:
+        assert conn.execute("SELECT id FROM workspace_watchlists").fetchall() == []
+
+    # A different authenticated tenant cannot see or write the owner's rows,
+    # even when SQL deliberately omits a user_id predicate.
+    with psycopg.connect(RUNTIME_DSN, row_factory=dict_row) as conn:
+        conn.execute("SELECT set_config('app.user_id', %s, true)", (str(other_id),))
+        assert conn.execute("SELECT id FROM workspace_watchlists").fetchall() == []
+
+    with psycopg.connect(RUNTIME_DSN) as conn:
+        conn.execute("SELECT set_config('app.user_id', %s, true)", (str(other_id),))
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                "INSERT INTO workspace_watchlists(user_id,name) VALUES(%s,%s)",
+                (owner_id, "درج با هویت جعلی"),
+            )
+
