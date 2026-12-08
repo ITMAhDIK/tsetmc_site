@@ -742,7 +742,7 @@
                   onChange={e=>{setSectorGroupQuery(e.target.value);setActiveSectorGroupIndex(-1);}}
                   onKeyDown={e=>handleSearchDropdownKeyDown(
                     e,matchingSectorGroups,activeSectorGroupIndex,setActiveSectorGroupIndex,
-                    group=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');setActiveSectorGroupIndex(-1);},
+                    group=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');setActiveSectorGroupIndex(-1);setOffset(0);},
                     ()=>{setSectorGroupQuery('');setActiveSectorGroupIndex(-1);}
                   )}
                   aria-expanded={Boolean(sectorGroupQuery.trim())}
@@ -2355,7 +2355,7 @@
         const sym = (targetSym || symInput).trim();
         if (!sym) { setErr('نمادی وارد نشده است.'); setMsg(''); return; }
         apiFetch('/api/v1/watchlists/default/symbols', { method: 'POST', body: JSON.stringify({ symbol: sym }) })
-          .then(() => { setSymInput(''); setSuggestions([]); setErr(''); setMsg(`نماد ${sym} به دیده‌بان اضافه شد.`); load(); })
+          .then(() => { setSymInput(''); setSuggestions([]); setActiveSuggestionIndex(-1); setErr(''); setMsg(`نماد ${sym} به دیده‌بان اضافه شد.`); load(); })
           .catch(e => { setErr(e.message); setMsg(''); });
       };
 
@@ -3311,6 +3311,7 @@
         navigateTo('stock',{activeSymbol:sym});
         setQuickSearch('');
         setSearchResults([]);
+        setActiveQuickSearchIndex(-1);
       };
 
       // Mobile: the logo/search row slides away when scrolling down and comes
