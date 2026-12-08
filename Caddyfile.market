@@ -13,6 +13,12 @@
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }
 
+    # Private Pro Workspace data is routed to its dedicated PostgreSQL-backed service.
+    @workspace path /api/v1/workspace /api/v1/workspace/*
+    handle @workspace {
+        reverse_proxy workspace-api:8000
+    }
+
     # Shareholder snapshots, ownership series, cross-company search and history.
     @ownership path /api/v1/stocks/*/shareholders /api/v1/stocks/*/ownership-series /api/v1/shareholders/search /api/v1/shareholders/observation-history
     handle @ownership {
