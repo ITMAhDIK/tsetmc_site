@@ -3635,7 +3635,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             </div>
             <div className="app-nav-wrap">
               <nav className="app-nav" aria-label="بخش‌های سامانه">
-                {NAV_PAGES.filter(n => !['my-portfolio','watchlist-pro'].includes(n.id) || proEntitled).map(n => (
+                {NAV_PAGES.map(n => (
                   <button key={n.id} onClick={() => navigateTo(n.id)} aria-current={page === n.id ? 'page' : undefined} className={`app-nav-item ${page === n.id ? 'is-active' : ''}`}>
                     {n.label}
                   </button>
