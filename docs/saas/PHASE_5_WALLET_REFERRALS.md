@@ -5,7 +5,7 @@
 - Gift balance is spent before cash and is never withdrawable.
 - Withdrawal requests reserve cash while in requested/approved states; cancellation releases the reservation.
 - A withdrawal can only target a bank-account record marked verified. Raw bank details are not accepted by these endpoints.
-- Referral codes are generated server-side. Self-referrals and referrals from inactive accounts are rejected.
+- Each account receives a unique six-digit referral code generated server-side and stored in Commerce PostgreSQL. Existing legacy codes are upgraded on first retrieval. Self-referrals and referrals from inactive accounts are rejected.
 - Referral attachment requires the referred account to have a verified phone.
 - Referral qualification/reward is a trusted server-side operation and requires a paid subscription order linked to a subscription. Reward is credited to the inviter's gift bucket and is idempotent.
 
