@@ -967,3 +967,23 @@ body { font-size:14px; line-height:1.75; }
  .investor-network-empty{min-height:280px}
  .app-drawer-primary-nav{padding:11px}
 }
+
+
+/* Searchable official-sector picker: codes remain internal identifiers only. */
+.sector-group-picker{position:relative;display:grid;gap:8px;max-width:560px}
+.sector-group-search-results{position:absolute;z-index:30;top:48px;right:0;left:0;display:grid;gap:3px;max-height:280px;overflow:auto;padding:6px;border:1px solid var(--border-subtle);border-radius:11px;background:var(--bg-panel);box-shadow:0 14px 35px rgba(0,0,0,.24)}
+.sector-group-search-results button{min-height:39px;padding:8px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text-primary);text-align:right;font-size:12px}
+.sector-group-search-results button:hover,.sector-group-search-results button[aria-selected="true"]{border-color:var(--border-subtle);background:var(--bg-elevated);color:var(--accent)}
+.sector-group-search-empty{padding:12px;color:var(--text-secondary);font-size:11px;text-align:center}
+.sector-group-selected{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;padding:7px 10px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--bg-elevated);font-size:11px}
+.sector-group-selected span{font-weight:800}
+.sector-group-selected button{border:0;background:transparent;color:var(--text-secondary);font-size:10px}
+.market-index-shortcut{display:block;width:100%;padding:2px 0;background:transparent;border:0;color:var(--text-primary);text-align:right;font-size:13px;font-weight:900;cursor:pointer}
+.market-index-shortcut:hover{color:var(--accent)}
+.app-menu-trigger{min-width:150px}
+.app-menu-trigger strong{white-space:nowrap}
+@media(max-width:680px){
+ .app-menu-trigger{width:auto;min-width:43px;height:42px;padding:0 10px;display:flex;gap:6px}
+ .app-menu-trigger strong{display:inline;font-size:10px}
+ .app-menu-trigger-hint{display:none}
+}
