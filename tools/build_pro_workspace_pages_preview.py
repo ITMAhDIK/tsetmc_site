@@ -169,7 +169,7 @@ def main() -> None:
     html = entry.read_text(encoding="utf-8")
 
     api_base_pattern = re.compile(r"const API_BASE = .*?;\s*const AUTH_API_BASE_SETTING", re.S)
-    html, count = api_base_pattern.subn("const API_BASE = '';\n    const AUTH_API_BASE_SETTING", html, count=1)
+    html, count = api_base_pattern.subn("window.__PRO_WORKSPACE_PREVIEW__ = true;\n    const API_BASE = '';\n    const AUTH_API_BASE_SETTING", html, count=1)
     if count != 1:
         raise RuntimeError("Could not switch the preview API base to same-origin")
 
@@ -197,7 +197,7 @@ def main() -> None:
     if (args.output / "index.html").read_bytes() != (args.main_docs / "index.html").read_bytes():
         raise RuntimeError("Root Pages dashboard was modified; refusing to publish")
     built = entry.read_text(encoding="utf-8")
-    for token in ("پیش‌نمایش آزمایشی Pro Workspace", "__proPreviewResponse", "const API_BASE = '';",
+    for token in ("پیش‌نمایش آزمایشی Pro Workspace", "__proPreviewResponse", "window.__PRO_WORKSPACE_PREVIEW__ = true;", "const API_BASE = '';",
                   "function ProIdentityPortfolioPage", "function ProWatchlistPage", "function FollowInvestorStar"):
         if token not in built:
             raise RuntimeError("Preview output is missing required marker: " + token)
