@@ -138,8 +138,8 @@
           <div class="auth-divider">یا با شماره موبایل</div>
           <form id="phoneForm">
             <label for="phone">شماره موبایل</label>
-            <input class="field" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+98 9xx xxx xxxx" maxlength="20" required>
-            <div class="hint">کد تأیید فقط به شماره‌ای ارسال می‌شود که وارد می‌کنی.</div>
+            <input class="field" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="۰۹۳۰… یا ۹۳۰…" maxlength="20" required>
+            <div class="hint">شماره را با ۰۹… یا ۹… وارد کن؛ نیازی به +۹۸ نیست. ارقام فارسی و انگلیسی پذیرفته می‌شوند.</div>
             <label class="terms-row" id="termsRow" for="termsAccepted">
               <input id="termsAccepted" name="termsAccepted" type="checkbox">
               <span>با <a href="./terms.html" target="_blank" rel="noopener">قوانین و مقررات</a> و <a href="./privacy.html" target="_blank" rel="noopener">اطلاعیه حریم خصوصی تلومبرگ</a> موافقم و هر دو را می‌پذیرم.</span>
@@ -208,10 +208,13 @@
 
       const toEnglishDigits = value => String(value || '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
       function normalizePhone(value) {
-        let phone = toEnglishDigits(value).trim().replace(/[\s()-]/g, '');
+        let phone = toEnglishDigits(value).trim().replace(/[\s().-]/g, '');
         if (phone.startsWith('00')) phone = '+' + phone.slice(2);
-        if (/^09\d{9}$/.test(phone)) phone = '+98' + phone.slice(1);
-        if (/^989\d{9}$/.test(phone)) phone = '+' + phone;
+        if (/^09\d{9}$/.test(phone)) return '+98' + phone.slice(1);
+        if (/^9\d{9}$/.test(phone)) return '+98' + phone;
+        if (/^989\d{9}$/.test(phone)) return '+' + phone;
+        if (/^\+9809\d{9}$/.test(phone)) return '+98' + phone.slice(4);
+        if (/^\+989\d{9}$/.test(phone)) return phone;
         return phone;
       }
       function setStatus(message, type = 'info', target = statusBox) {
@@ -299,7 +302,7 @@
             throw new Error('برای ثبت‌نام، ابتدا تیک پذیرش قوانین سایت را فعال کن.');
           }
           const phone = normalizePhone($('phone').value);
-          if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('شماره را با فرمت بین‌المللی معتبر وارد کن؛ مانند +989xxxxxxxxx.');
+          if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('شماره موبایل معتبر نیست؛ نمونه: 09306311461 یا 9306311461.');
           currentPhone = phone;
           $('sendButton').disabled = true;
           if (DEMO_OTP_MODE) {
