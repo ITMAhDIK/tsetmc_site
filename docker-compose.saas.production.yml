@@ -236,6 +236,7 @@ services:
       COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN:?Set private Commerce service token}
       NOTIFICATION_SERVICE_URL: http://notification-api:8000
       NOTIFICATION_INGEST_TOKEN: ${NOTIFICATION_INGEST_TOKEN:?Set private Notification ingest token}
+      PORTFOLIO_SERVICE_URL: ${PORTFOLIO_SERVICE_URL:-http://portfolio-api:8000}
     depends_on:
       workspace-migrate:
         condition: service_completed_successfully
