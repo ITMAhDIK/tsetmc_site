@@ -840,7 +840,44 @@
     }
 
     // --- 5. Page 2: Dynamic Stock Detail Page ---
-    function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) {
+          const [followedEntities, setFollowedEntities] = useState(new Set());
+      const [followBusy, setFollowBusy] = useState({});
+      const [followNotice, setFollowNotice] = useState('');
+      useEffect(() => {
+        let active = true;
+        apiFetch('/api/v1/workspace/entities?entity_type=investor')
+          .then(res => { if (active) setFollowedEntities(new Set((res.entities || []).map(e => e.stable_entity_key))); })
+          .catch(() => { if (active) setFollowedEntities(new Set()); });
+        return () => { active = false; };
+      }, []);
+      const toggleFollow = async (holder) => {
+        if (!holder?.id_scheme || holder?.shareholder_id === null || holder?.shareholder_id === undefined) return;
+        const key = `investor:${holder.id_scheme}:${holder.shareholder_id}`;
+        if (followBusy[key]) return;
+        const wasFollowed = followedEntities.has(key);
+        setFollowBusy(prev => ({...prev,[key]:true}));
+        setFollowNotice('');
+        try {
+          if (wasFollowed) {
+            const res = await apiFetch('/api/v1/workspace/entities?entity_type=investor');
+            const entity = (res.entities || []).find(e => e.stable_entity_key === key);
+            if (entity) await apiFetch(`/api/v1/workspace/entities/${encodeURIComponent(entity.id)}`,{method:'DELETE'});
+            setFollowedEntities(prev => { const next=new Set(prev); next.delete(key); return next; });
+          } else {
+            await apiFetch('/api/v1/workspace/entities',{method:'POST',body:JSON.stringify({
+              entity_type:'investor',id_scheme:holder.id_scheme,shareholder_id:String(holder.shareholder_id),
+              display_name:holder.shareholder_name || 'سهام‌دار بدون نام'
+            })});
+            setFollowedEntities(prev => new Set(prev).add(key));
+          }
+          setFollowNotice(wasFollowed ? 'شناسه از پورتفوی من حذف شد.' : 'شناسه به پورتفوی من اضافه شد.');
+        } catch (error) {
+          setFollowNotice(error.message || 'ذخیره انجام نشد.');
+        } finally {
+          setFollowBusy(prev => { const next={...prev}; delete next[key]; return next; });
+        }
+      };
+function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) {
       const [detail, setDetail] = useState(null);
       const [holdersRes, setHoldersRes] = useState({ total: 0, rows: [], date_jalali: null });
       const [selectedDate, setSelectedDate] = useState('');
@@ -3107,6 +3144,8 @@
       { id: 'stock', label: 'صفحهٔ نماد' },
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
+      { id: 'my-portfolio', label: 'پورتفوی من' },
+      { id: 'watchlist-pro', label: 'واچ‌لیست' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
       { id: 'investor-network', label: 'شبکه سرمایه‌گذاران' },
       { id: 'account', label: 'خرید اشتراک' },
@@ -3139,6 +3178,20 @@
       const [, setDateModeTick] = useState(0);
       const [portfolioInvestor, setPortfolioInvestor] = useState('');
       const [authUser, setAuthUser] = useState(null);
+      const [proEntitled, setProEntitled] = useState(false);
+      const [workspaceUnavailable, setWorkspaceUnavailable] = useState(false);
+      useEffect(() => {
+        let active = true;
+        fetch(`${API_BASE}/api/v1/workspace/summary`,{credentials:'include',headers:{Accept:'application/json'}})
+          .then(response => {
+            if (response.status === 403) { if(active){setProEntitled(false);setWorkspaceUnavailable(false);} return null; }
+            if (!response.ok) throw new Error('Workspace unavailable');
+            if(active){setProEntitled(true);setWorkspaceUnavailable(false);}
+            return response.json();
+          })
+          .catch(() => { if(active){setProEntitled(false);setWorkspaceUnavailable(true);} });
+        return () => { active = false; };
+      }, []);
       const routeSnapshot = () => ({page, activeSymbol, portfolioInvestor, scrollY:window.scrollY});
       const restoreAppScroll = (targetY, attempt = 0) => {
         requestAnimationFrame(() => {
@@ -3343,7 +3396,7 @@
             </div>
             <div className="app-nav-wrap">
               <nav className="app-nav" aria-label="بخش‌های سامانه">
-                {NAV_PAGES.map(n => (
+                {NAV_PAGES.filter(n => !['my-portfolio','watchlist-pro'].includes(n.id) || proEntitled).map(n => (
                   <button key={n.id} onClick={() => navigateTo(n.id)} aria-current={page === n.id ? 'page' : undefined} className={`app-nav-item ${page === n.id ? 'is-active' : ''}`}>
                     {n.label}
                   </button>
@@ -3358,6 +3411,8 @@
             {page === 'stock' && <StockDetailPage symbol={activeSymbol} currency={currency} theme={theme} dateMode={dateMode} onOpenInvestor={openInvestor} />}
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
+            {page === 'my-portfolio' && (proEntitled ? <ProIdentityPortfolioPage currency={currency} onOpenInvestor={openInvestor} onOpenStock={openStock} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
+            {page === 'watchlist-pro' && (proEntitled ? <ProWatchlistPage onOpenStock={openStock} currency={currency} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
                   {page === 'investor-history' && <InvestorHistoryPage />}
             {page === 'investor-network' && <InvestorNetworkPage currency={currency} onOpenInvestor={openInvestor} />}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
