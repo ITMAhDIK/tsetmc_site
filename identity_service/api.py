@@ -117,7 +117,7 @@ def validate_configuration() -> None:
             raise ConfigurationError("Identity production cookies and trusted hosts are not secure")
         if COOKIE_DOMAIN:
             normalized_cookie_domain = COOKIE_DOMAIN.lstrip(".").lower()
-            if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", normalized_cookie_domain):
+            if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", normalized_cookie_domain):
                 raise ConfigurationError("IDENTITY_COOKIE_DOMAIN must be a valid parent DNS domain")
             trusted_for_cookie = [
                 host.lower().split(":", 1)[0]
