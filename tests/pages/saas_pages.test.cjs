@@ -33,15 +33,32 @@ test('browser auth uses same-origin API and never falls back to demo authenticat
   assert.match(html, /ثبت‌نام تا زمان انتشار نسخهٔ نهایی/);
 });
 
-test('market dashboard exposes an indices tab and server-backed official group filtering', () => {
+test('market dashboard has indices to the right of market, value sorting and a native named-group selector', () => {
   const html = read('docs/index.html');
-  assert.match(html, /\{ id: 'market', label: 'نمای کلی بازار' \},\s*\{ id: 'indices', label: 'شاخص‌ها' \}/);
+  assert.match(html, /\{ id: 'indices', label: 'شاخص‌ها' \},\s*\{ id: 'market', label: 'نمای کلی بازار' \}/);
   assert.match(html, /function IndicesPage\(\)/);
   assert.match(html, /\{page === 'indices' && <IndicesPage \/>\}/);
   assert.match(html, /const initialSortBy = .*: 'market_value';/);
   assert.match(html, /qs\.set\('group_code', selectedSector\)/);
-  assert.match(html, /matchingWatchGroups/);
-  assert.match(html, /aria-label="جستجو و دسته‌بندی بر اساس گروه بورسی"/);
+  assert.match(html, /aria-label="دسته‌بندی بر اساس گروه بورسی"/);
+  assert.match(html, /<option value="">همهٔ گروه‌ها<\/option>/);
+  assert.doesNotMatch(html, /جستجو و دسته‌بندی بر اساس گروه بورسی/);
+  assert.doesNotMatch(html, /watchGroupQuery|matchingWatchGroups/);
+  assert.match(html, /className="market-index-shortcut" onClick=\{onOpenIndices\}/);
+});
+
+test('custom search suggestion lists support Up, Down, Enter and Escape keyboard navigation', () => {
+  const html = read('docs/index.html');
+  assert.match(html, /function handleSearchDropdownKeyDown\(/);
+  assert.match(html, /event\.key === 'ArrowDown' \|\| event\.key === 'ArrowUp'/);
+  assert.match(html, /event\.key === 'Enter'/);
+  assert.match(html, /event\.key === 'Escape'/);
+  assert.match(html, /activeQuickSearchIndex/);
+  assert.match(html, /activeSectorGroupIndex/);
+  assert.match(html, /activeSuggestionIndex/);
+  assert.match(html, /aria-activedescendant=/);
+  assert.match(html, /role="listbox"/);
+  assert.match(html, /role="option"/);
 });
 
 test('subscription purchase requires the authenticated account phone to be verified', () => {
