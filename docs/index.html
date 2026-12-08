@@ -3387,6 +3387,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       { id: 'watchlist-pro', label: 'واچ‌لیست' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
       { id: 'investor-network', label: 'شبکه سرمایه‌گذاران' },
+      { id: 'investor-network-47-lab', label: 'شبکه تعاملی · آزمایش داده' },
       { id: 'account', label: 'خرید اشتراک' },
     ];
 
@@ -3654,6 +3655,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             {page === 'watchlist-pro' && (proEntitled ? <ProWatchlistPage onOpenStock={openStock} currency={currency} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
                   {page === 'investor-history' && <InvestorHistoryPage />}
             {page === 'investor-network' && <InvestorNetworkPage currency={currency} onOpenInvestor={openInvestor} />}
+            {page === 'investor-network-47-lab' && <section className="w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" style={{height:'calc(100vh - 190px)',minHeight:'760px'}}><iframe title="شبکه تعاملی سرمایه‌گذاران؛ آزمایش داده" src="./labs/investor-network-47.html" style={{width:'100%',height:'100%',border:0,background:'var(--bg-canvas)'}} /></section>}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
             {page === 'account' && <AccountAndPlansPage authUser={authUser} />}
             {page === 'admin' && <AdminDashboardPage />}
