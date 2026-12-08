@@ -135,6 +135,6 @@ test('main dashboard Workspace requests use the configured public API gateway, n
   assert.match(html, /const API_BASE_SETTING = .*tloomberg-api-base/);
   assert.match(html, /API_BASE_SETTING === 'same-origin'/);
   assert.match(html, /const LOCAL_DEV_HOSTS = new Set\(\['localhost', '127\.0\.0\.1', '::1'\]\)/);
-  assert.match(html, /API_BASE_SETTING\.replace\(\/\\\\\/+\$\/, ''\)/);
+  assert.ok(html.includes("API_BASE_SETTING.replace(/\\/+$/, '')"));
   assert.doesNotMatch(html, /const API_BASE = window\.location\.protocol[\s\S]{0,120}127\.0\.0\.1/);
 });
