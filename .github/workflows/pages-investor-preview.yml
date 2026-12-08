@@ -147,6 +147,16 @@ jobs:
                   raise SystemExit(f"Missing account menu behavior: {required}")
           if 'className="app-toolbar"' in page or 'app-tool-button' in page:
               raise SystemExit("Old standalone display settings remain in the top bar")
+          for required in ("app-theme-toggle", "app-drawer-close", "app-drawer-primary-nav", "investor-network-page", "InvestorNetworkPage", "/api/v1/portfolios/investors", "sector_affinity"):
+              if required not in page:
+                  raise SystemExit(f"Missing responsive navigation or live investor network contract: {required}")
+          drawer_settings = page[page.index("{view === 'settings' && ("):page.index("{view === 'faq' && (")]
+          if 'پوستهٔ سایت' in drawer_settings:
+              raise SystemExit("Theme switching must not be inside settings")
+          css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
+          for required in (".app-drawer-close", ".app-theme-toggle", ".investor-network-layout"):
+              if required not in css:
+                  raise SystemExit(f"Missing responsive style: {required}")
           css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
           if ".app-drawer-panel" not in css or ".app-drawer-backdrop" not in css or ".app-premium-chart-lock" not in css:
               raise SystemExit("Right-side account drawer or premium chart lock styles are missing")
@@ -154,7 +164,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'account']
+          expected = ['market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           share_start = page.index("function ShareholderIntelligencePage")

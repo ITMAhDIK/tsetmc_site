@@ -2670,6 +2670,87 @@
       );
     }
 
+
+    // Investor Network: reads only the established Portfolio API.
+    function InvestorNetworkPage({ currency, onOpenInvestor }) {
+      const [query,setQuery]=useState(''), [investors,setInvestors]=useState([]), [selectedId,setSelectedId]=useState('');
+      const [portfolio,setPortfolio]=useState(null), [loading,setLoading]=useState(true), [detailLoading,setDetailLoading]=useState(false);
+      const [error,setError]=useState(''), [sortBy,setSortBy]=useState('linked');
+      const loadInvestors=useCallback(()=>{
+        setLoading(true); setError('');
+        apiFetch('/api/v1/portfolios/investors?limit=60&sort_by='+encodeURIComponent(sortBy))
+          .then(d=>setInvestors(Array.isArray(d.investors)?d.investors:[]))
+          .catch(e=>setError(e.message||'دریافت فهرست سرمایه‌گذاران ناموفق بود.')).finally(()=>setLoading(false));
+      },[sortBy]);
+      useEffect(()=>{loadInvestors();},[loadInvestors]);
+      useEffect(()=>{
+        if(!selectedId){setPortfolio(null);return;}
+        let alive=true; setDetailLoading(true); setPortfolio(null);
+        apiFetch('/api/v1/portfolios/'+encodeURIComponent(selectedId))
+          .then(d=>{if(alive)setPortfolio(d);})
+          .catch(e=>{if(alive)setError(e.message||'دریافت جزئیات سرمایه‌گذار ناموفق بود.');})
+          .finally(()=>{if(alive)setDetailLoading(false);});
+        return ()=>{alive=false;};
+      },[selectedId]);
+      const visible=useMemo(()=>{
+        const q=query.trim().toLocaleLowerCase('fa');
+        return q?investors.filter(x=>String(x.canonical_name||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLowerCase().includes(q)):investors;
+      },[investors,query]);
+      const affinity=portfolio?.sector_affinity||null;
+      const groups=Array.isArray(affinity?.groups)?affinity.groups:(Array.isArray(affinity?.sectors)?affinity.sectors:[]);
+      const sorted=[...groups].sort((a,b)=>Number(b.interest_score??b.current_weight_pct??0)-Number(a.interest_score??a.current_weight_pct??0));
+      const summary=portfolio?.summary||{};
+      return <div className="investor-network-page">
+        <section className="investor-network-hero"><div><span className="investor-network-eyebrow">TLOOMBERG / INVESTOR NETWORK</span>
+          <h1>شبکه ارتباطی و گرایش سرمایه‌گذاران</h1><p>تحلیل تمرکز سرمایه در گروه‌های بورسی بر پایهٔ افشای مالکیت و محاسبات واقعی سرویس پرتفوی</p></div>
+          <div className="investor-network-live"><i/> داده از API پرتفوی</div></section>
+        {error&&<div className="investor-network-error" role="alert">{error}</div>}
+        <div className="investor-network-layout">
+          <aside className="investor-network-panel investor-network-investors">
+            <div className="investor-network-panel-head"><div><h2>سرمایه‌گذاران</h2><small>{toFa(investors.length)} نتیجهٔ دریافت‌شده</small></div>
+              <button type="button" onClick={loadInvestors} aria-label="بارگذاری مجدد فهرست">↻</button></div>
+            <input className="investor-network-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="جستجوی نام یا شناسه..." aria-label="جستجوی سرمایه‌گذار"/>
+            <div className="investor-network-sort">
+              <button type="button" className={sortBy==='linked'?'is-active':''} onClick={()=>setSortBy('linked')}>بیشترین سابقه</button>
+              <button type="button" className={sortBy==='inferred'?'is-active':''} onClick={()=>setSortBy('inferred')}>پیوندهای استنتاجی</button></div>
+            <div className="investor-network-list" aria-live="polite">
+              {loading&&<div className="investor-network-state">در حال دریافت اطلاعات...</div>}
+              {!loading&&!visible.length&&<div className="investor-network-state">سرمایه‌گذاری مطابق جستجو یافت نشد.</div>}
+              {!loading&&visible.map(item=><button type="button" key={item.id} className={'investor-network-investor'+(selectedId===item.id?' is-active':'')} onClick={()=>setSelectedId(item.id)}>
+                <span className="investor-network-avatar">◉</span><span className="investor-network-investor-copy"><strong>{item.canonical_name||'نامشخص'}</strong><small className="num">{item.id}</small></span>
+                <span className="investor-network-count">{toFa(item.linked_records_count||0)}</span></button>)}
+            </div>
+            <p className="investor-network-disclaimer">هویت‌ها براساس شناسه‌های حل‌شدهٔ سمت سرور هستند؛ نام مشابه به‌تنهایی مبنای ادغام نیست.</p>
+          </aside>
+          <section className="investor-network-detail">
+            {!selectedId&&<div className="investor-network-empty"><span>◎</span><h2>یک سرمایه‌گذار را انتخاب کن</h2><p>تخصیص فعلی، گرایش تاریخی و چرخش اخیر سرمایه در گروه‌های بورسی نمایش داده می‌شود.</p></div>}
+            {selectedId&&detailLoading&&<div className="investor-network-empty">در حال دریافت داده‌های سرمایه‌گذار...</div>}
+            {selectedId&&!detailLoading&&portfolio&&<>
+              <div className="investor-network-detail-head"><div><span>سرمایه‌گذار انتخاب‌شده</span><h2>{portfolio.investor?.canonical_name||selectedId}</h2><small className="num">{selectedId}</small></div>
+                <button type="button" onClick={()=>onOpenInvestor(selectedId)}>مشاهدهٔ پرتفوی کامل ↗</button></div>
+              <div className="investor-network-kpis">
+                <article><small>شرکت‌های تأییدشده</small><strong>{fmtNum(summary.confirmed_companies_count)}</strong></article>
+                <article><small>شرکت‌های دارای پیوند احتمالی</small><strong>{fmtNum(summary.probable_companies_count)}</strong></article>
+                <article><small>نامزدهای نامطمئن</small><strong>{fmtNum(summary.uncertain_candidates_count)}</strong></article>
+                <article><small>ارزش تأییدشده</small><strong>{fmtMoney(summary.confirmed_combined_value_rial,currency)}</strong></article></div>
+              <section className="investor-network-affinity"><div className="investor-network-section-head"><div><h3>گرایش به گروه‌های بورسی</h3><p>امتیاز ترکیبی تخصیص فعلی، گرایش تاریخی و چرخش اخیر</p></div><span>محاسبهٔ سمت سرور</span></div>
+                {!sorted.length&&<div className="investor-network-state">برای این شناسه هنوز دادهٔ کافی برای نمایش گرایش گروهی وجود ندارد.</div>}
+                {!!sorted.length&&<div className="investor-network-bars">{sorted.slice(0,18).map((g,i)=>{
+                  const label=g.category_label||g.sector_label||g.group_label||g.label||g.category_id||g.sector_code||'گروه نامشخص';
+                  const score=Number(g.interest_score??g.score??g.current_weight_pct??0);
+                  return <div className="investor-network-bar-row" key={g.category_id||g.sector_code||g.group_code||label+i}>
+                    <div className="investor-network-bar-label"><strong>{label}</strong><b>{toFa(score.toFixed(1))}</b></div>
+                    <div className="investor-network-bar-track"><i style={{width:Math.max(0,Math.min(100,score))+'%'}}/></div>
+                    <small>تخصیص فعلی: {fmtPct(g.current_weight_pct,2)} · گرایش تاریخی: {fmtPct(g.historical_affinity_pct,2)} · چرخش خالص: {fmtMoney(g.recent_net_change_value_rial,currency)}</small>
+                  </div>;
+                })}</div>}</section>
+              <div className="investor-network-method"><strong>محدودیت داده</strong><p>این نما ارتباط مستقیم معاملاتی میان دو شخص را ادعا نمی‌کند. دادهٔ موجود افشای دوره‌ای مالکیت است، نه دفتر معاملات لحظه‌ای؛ افزایش یا کاهش تعداد سهام به‌تنهایی اثبات خرید یا فروش نیست.</p></div>
+            </>}
+          </section>
+        </div>
+      </div>;
+    }
+
     // --- Account menu drawer -------------------------------------------------
     // UI preview only: identity, balances, roles and transactions are server-owned.
     function AccountMenuDrawer({ open, onClose, demoMenuRole, authUser, dateMode, setDateMode, currency, setCurrency, theme, setTheme, onNavigate, onLogout }) {
@@ -2714,17 +2795,17 @@
         <>
           <button type="button" className={'app-drawer-backdrop' + (closing ? ' is-closing' : '')} onClick={onClose} aria-label="بستن منو با کلیک بیرون پنل" />
           <aside className={'app-drawer-panel' + (closing ? ' is-closing' : '')} role="dialog" aria-modal="true" aria-label="منوی حساب کاربری" dir="rtl">
-            <header className="app-drawer-header">
-              <div className="app-drawer-brand">
-                <span><small>فضای کاربری</small><strong>تلومبرگ</strong></span>
-              </div>
-              {view !== 'home'
-                ? <button type="button" className="app-drawer-view-back" onClick={() => setView('home')} aria-label="بازگشت به منو" title="بازگشت به منو">→</button>
-                : <span className="app-drawer-header-spacer" aria-hidden="true" />}
-            </header>
+            <header className="app-drawer-header"><div className="app-drawer-brand"><span><small>فضای کاربری</small><strong>تلومبرگ</strong></span></div>
+              <div className="app-drawer-header-actions">
+                {view !== 'home' && <button type="button" className="app-drawer-view-back" onClick={() => setView('home')} aria-label="بازگشت به منو" title="بازگشت به منو">→</button>}
+                <button type="button" className="app-drawer-close" onClick={onClose} aria-label="بستن منو" title="بستن منو">×</button>
+              </div></header>
             <div className="app-drawer-scroll">
               {view === 'home' && (
                 <>
+                  <nav className="app-drawer-primary-nav" aria-label="ناوبری اصلی"><span>دسترسی سریع</span>
+                    {NAV_PAGES.filter(item => !['stock','account'].includes(item.id)).map(item => <button type="button" key={item.id} className={page===item.id?'is-active':''} onClick={() => { onNavigate(item.id); onClose(); }}><span>{item.label}</span><b>‹</b></button>)}
+                  </nav>
                   <section className="app-drawer-user-card">
                     <div className="app-drawer-user-avatar">{superadminPreview ? 'مد' : demo ? 'ک' : 'م'}</div>
                     <div className="app-drawer-user-copy">
@@ -2826,7 +2907,6 @@
                   <div className="app-drawer-settings-card">
                     <SettingChoice label="تقویم" aLabel="شمسی" aValue="jalali" bLabel="میلادی" bValue="gregorian" value={dateMode} onChange={setDateMode} />
                     <SettingChoice label="واحد پول" aLabel="ریال" aValue="IRR" bLabel="تومان" bValue="IRT" value={currency} onChange={setCurrency} />
-                    <SettingChoice label="پوستهٔ سایت" aLabel="روشن" aValue="light" bLabel="تیره" bValue="dark" value={theme} onChange={setTheme} />
                   </div>
                   <div className="app-drawer-detail-card">
                     <div className="app-drawer-card-title">حریم خصوصی و تحلیل تجربهٔ کاربری</div>
@@ -2906,6 +2986,7 @@
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
+      { id: 'investor-network', label: 'شبکه سرمایه‌گذاران' },
       { id: 'account', label: 'خرید اشتراک' },
     ];
 
@@ -2972,6 +3053,7 @@
       const [quickSearch, setQuickSearch] = useState('');
       const [searchResults, setSearchResults] = useState([]);
       const [menuOpen, setMenuOpen] = useState(false);
+      useEffect(() => { if (!menuOpen) return; const handler = e => { if (e.key === 'Escape') setMenuOpen(false); }; window.addEventListener('keydown',handler); return () => window.removeEventListener('keydown',handler); }, [menuOpen]);
       const [demoMenuRole, setDemoMenuRole] = useState(() => {
         const entry = document.cookie.split(';').map(x => x.trim()).find(x => x.startsWith('tloomberg_demo_menu='));
         const value = entry ? decodeURIComponent(entry.split('=').slice(1).join('=')) : '';
@@ -3121,12 +3203,13 @@
                   </div>
                 )}
               </div>
-              <div className="app-user-menu">
-                <button type="button" className="app-menu-trigger" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-haspopup="dialog" aria-label="باز کردن منوی حساب کاربری">
-                  <span className="app-menu-trigger-icon" aria-hidden="true">☰</span>
-                  <strong>{authUser || demoMenuRole ? 'حساب من' : 'ورود'}</strong>
-                  <span className="app-menu-trigger-hint" aria-hidden="true">حساب و تنظیمات</span>
+              <div className="app-header-actions">
+                <button type="button" className="app-theme-toggle" onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'تغییر به پوستهٔ روشن' : 'تغییر به پوستهٔ تیره'} title={theme === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره'} aria-pressed={theme === 'light'}>
+                  <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span><small>{theme === 'dark' ? 'روشن' : 'تیره'}</small>
                 </button>
+                <div className="app-user-menu"><button type="button" className="app-menu-trigger" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-haspopup="dialog" aria-label="باز کردن منوی اصلی">
+                  <span className="app-menu-trigger-icon" aria-hidden="true">☰</span><strong>منو</strong><span className="app-menu-trigger-hint" aria-hidden="true">ناوبری و حساب</span>
+                </button></div>
               </div>
             </div>
             <div className="app-nav-wrap">
@@ -3146,6 +3229,7 @@
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
                   {page === 'investor-history' && <InvestorHistoryPage />}
+            {page === 'investor-network' && <InvestorNetworkPage currency={currency} onOpenInvestor={openInvestor} />}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
             {page === 'account' && <AccountAndPlansPage />}
             {page === 'admin' && <AdminDashboardPage />}
@@ -3162,7 +3246,7 @@
             setCurrency={setCurrency}
             theme={theme}
             setTheme={setTheme}
-            onNavigate={nextPage => navigateTo(nextPage)}
+            onNavigate={nextPage => { navigateTo(nextPage); setMenuOpen(false); }}
             onLogout={logoutDemoMenu}
           />
         </div>
