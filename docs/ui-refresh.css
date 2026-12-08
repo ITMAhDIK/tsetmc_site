@@ -1033,8 +1033,7 @@ body { font-size:14px; line-height:1.75; }
  .market-watch-filters{width:100%}
  .market-watch-filters>input[type=search]{width:100%;flex:1 1 100%;min-height:39px}
  .market-watch-filters>select{min-height:39px;flex:1 1 100%}
- .market-group-filter{flex-basis:100%}
- .market-group-filter>input{min-height:39px}
+ .market-group-select{width:100%;max-width:none;min-height:39px}
  .market-table-toolbar{align-items:stretch}
  .app-indices-heading{padding:17px}
  .app-indices-heading h1{font-size:20px}
