@@ -123,6 +123,26 @@ def test_user_cannot_assign_roles_or_change_another_users_status_via_public_api(
     assert client.put("/internal/users/"+str(uuid4())+"/roles/admin",json={"grant":True}).status_code==401
     assert client.post("/internal/users/"+str(uuid4())+"/status",json={"status":"suspended","reason":"policy review"}).status_code==401
 
+def test_identity_cookie_can_be_scoped_to_an_explicit_trusted_parent_domain(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from fastapi import Response
+    import identity_service.api as identity_api
+
+    monkeypatch.setattr(identity_api, "COOKIE_DOMAIN", ".example.com")
+    response = Response()
+    identity_api._set_cookie(
+        response,
+        "opaque-session-token",
+        datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    cookie = response.headers["set-cookie"].lower()
+    assert "domain=.example.com" in cookie
+    assert "httponly" in cookie
+    assert "secure" in cookie
+    assert "samesite=lax" in cookie
+
+
+
 def test_login_uses_argon2_and_sets_http_only_cookie(client,db):
     from saas_core.auth.service import hash_password
     db.execute("INSERT INTO users(public_id,username,password_hash) VALUES ('usr_identitylogin000000000000','identity_login',%s)",
