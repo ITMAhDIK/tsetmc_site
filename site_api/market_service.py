@@ -16,7 +16,8 @@ def _official_sector_instrument_map() -> dict[str, tuple[str, ...]]:
     """Load official TSETMC sector membership; codes are identifiers, not labels."""
     configured = os.getenv("TLOOMBERG_INSTRUMENT_SECTORS_PATH", "").strip()
     candidates = ([Path(configured)] if configured else []) + [
-        Path(__file__).resolve().parents[1] / "data" / "instrument_sectors.json"
+        Path(__file__).resolve().parents[1] / "docs" / "data" / "instrument_sectors.json",
+        Path(__file__).resolve().parents[1] / "data" / "instrument_sectors.json",
     ]
     for path in candidates:
         try:
