@@ -2,9 +2,42 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import time
+from functools import lru_cache
+from pathlib import Path
 
 from .errors import ApiError
+
+
+@lru_cache(maxsize=1)
+def _official_sector_instrument_map() -> dict[str, tuple[str, ...]]:
+    """Load official TSETMC sector membership; codes are identifiers, not labels."""
+    configured = os.getenv("TLOOMBERG_INSTRUMENT_SECTORS_PATH", "").strip()
+    candidates = ([Path(configured)] if configured else []) + [
+        Path(__file__).resolve().parents[1] / "data" / "instrument_sectors.json"
+    ]
+    for path in candidates:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            instruments = payload.get("instruments", {})
+            groups: dict[str, list[str]] = {}
+            for ins_code, row in instruments.items():
+                if not isinstance(row, dict):
+                    continue
+                group_code = str(row.get("cSecVal") or "").strip()
+                if group_code and str(ins_code).strip():
+                    groups.setdefault(group_code, []).append(str(ins_code).strip())
+            return {code: tuple(sorted(set(codes))) for code, codes in groups.items()}
+        except (OSError, ValueError, TypeError):
+            continue
+    return {}
+
+
+def _instrument_codes_for_group(group_code: str) -> tuple[str, ...]:
+    return _official_sector_instrument_map().get(group_code, ())
+
 
 
 class MarketService:
@@ -85,7 +118,7 @@ class MarketService:
             self.require_ready(sc)
             q = self._q_str(params, "q").strip()
             market = self._q_str(params, "market", "ALL")
-            sort_by = self._q_str(params, "sort_by", "disclosed_pct")
+            sort_by = self._q_str(params, "sort_by", "market_value")
             sort_dir = self._q_str(params, "sort_dir", "DESC").upper()
             limit = self._q_int(params, "limit", 30, 1, 200)
             offset = self._q_int(params, "offset", 0, 0, 1000000)
@@ -106,6 +139,19 @@ class MarketService:
             if market in ("TSE", "IFB", "UNKNOWN"):
                 where.append("market = ?")
                 args.append(market)
+            group_code = self._q_str(params, "group_code").strip()
+            if group_code:
+                if not re.fullmatch(r"[0-9]{1,8}", group_code):
+                    raise ApiError(422, "کد گروه بورسی نامعتبر است")
+                instrument_codes = _instrument_codes_for_group(group_code)
+                if not instrument_codes:
+                    # A selected group with no known members must never turn
+                    # into an unfiltered all-market result.
+                    where.append("1 = 0")
+                else:
+                    placeholders = ",".join("?" for _ in instrument_codes)
+                    where.append("ins_code IN (" + placeholders + ")")
+                    args.extend(instrument_codes)
             if q:
                 frag, fargs = self._like_or_clause(
                     ["symbol", "company_name"], q)
