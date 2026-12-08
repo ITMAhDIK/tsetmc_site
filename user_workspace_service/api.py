@@ -1,6 +1,9 @@
 """Private Pro Workspace API. Market facts remain owned by Market services."""
 from __future__ import annotations
-import json,os
+import json, os
+import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import asynccontextmanager
 from uuid import UUID
 from urllib.parse import urlsplit
