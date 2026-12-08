@@ -179,8 +179,14 @@ and configure the runtime secrets/variables in the production environment.
 The main dashboard must send `/api/v1/workspace/*` requests to the actual Market API edge
 origin, or be served from an origin whose reverse proxy routes those paths to
 `workspace-api:8000`. If the dashboard remains on GitHub Pages, set the
-`tloomberg-api-base` meta value in `docs/index.html` to the real HTTPS Market API origin;
-`same-origin` is only correct when that same origin actually proxies the API.
+`tloomberg-api-base` meta value in `docs/index.html` to the real HTTPS Market API origin
+and `tloomberg-auth-api` to the real HTTPS Identity/SaaS origin; `same-origin` is only
+correct when that same origin actually proxies the respective API. Dashboard API calls
+include credentials for cross-origin requests. When the page, Identity API and Market API
+use sibling subdomains, configure `IDENTITY_COOKIE_DOMAIN` to their verified parent domain
+(for example `.example.com`); Identity validates it against its trusted hosts. Also include
+the actual dashboard origin in both Identity and Workspace CORS allowlists. Do not use a
+parent domain that is not controlled by the application.
 
 The production SaaS Compose stack expects the external Docker network
 `tloomberg-market-backend`, created by the Market production stack. Start the Market stack
