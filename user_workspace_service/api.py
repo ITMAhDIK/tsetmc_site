@@ -219,7 +219,7 @@ def entity_dossier(entity_id:UUID,request:Request,user=Depends(_principal),conn=
     entity=conn.execute("SELECT id,entity_type,id_scheme,shareholder_id,instrument_key,display_snapshot FROM workspace_entities WHERE id=%s AND user_id=%s",(entity_id,user["id"])).fetchone()
     if not entity: raise HTTPException(404,detail="entity not found")
     if entity["entity_type"]=="company":
-        raise HTTPException(422,detail="Company dossier requires the market instrument detail contract.")
+        raise HTTPException(501,detail="Company dossier is not implemented yet.")
     base=os.getenv("PORTFOLIO_SERVICE_URL","").strip().rstrip("/")
     if not base:
         raise HTTPException(503,detail="Portfolio read service is not configured.")
