@@ -1,6 +1,5 @@
 -- Durable Pro user workspace. Owned only by User Workspace PostgreSQL.
 -- Never apply to Market source SQLite or the rebuildable Market Sidecar.
-BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -153,4 +152,3 @@ CREATE TRIGGER trg_workspace_audit_immutable
  BEFORE UPDATE OR DELETE ON workspace_audit_log
  FOR EACH ROW EXECUTE FUNCTION workspace_audit_immutable();
 
-COMMIT;
