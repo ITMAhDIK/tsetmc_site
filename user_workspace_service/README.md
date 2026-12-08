@@ -142,3 +142,50 @@ All rows containing private workspace state are tenant-scoped. Every select/upda
 ## Deliberately deferred
 
 Public/shared watchlists, social following, recommendations, inferred beneficial ownership, direct trade execution, broker synchronization and any claim that disclosure changes are actual transactions.
+
+## Persistence and tenant isolation — implemented
+
+User-created workspace data is stored in the dedicated PostgreSQL database configured by
+`WORKSPACE_DATABASE_URL`; it is not stored in browser storage, the market source SQLite
+database, or the rebuildable Market Sidecar.
+
+The authenticated Identity service supplies the canonical user UUID. The API does not accept
+a client-supplied owner ID. Every workspace row carries `user_id`, API reads and mutations
+are scoped to that authenticated UUID, and successful request transactions commit to
+PostgreSQL. A user's records remain available after logout, browser changes, and service
+restarts because they are database records rather than browser state.
+
+There are three database-level safeguards in addition to the API owner predicates:
+
+1. Composite foreign keys bind watchlist symbols and entity snapshots to their parent rows
+   under the same `user_id`.
+2. Alert rules must point to a watchlist/entity owned by the same user, and alert events
+   must reference a rule owned by that same user.
+3. PostgreSQL Row-Level Security is enabled and forced on all user-owned Workspace tables.
+   The API sets transaction-local `app.user_id` from the Identity-authenticated UUID.
+   The runtime database role is non-superuser and is not the table owner.
+
+Migrations are applied in order by
+`python scripts/manage_workspace_migrations.py --apply --grant-role WORKSPACE_APP_DATABASE_ROLE`.
+The migration-owner connection and the low-privilege runtime connection must be separate.
+
+## Production activation requirements
+
+The code and PostgreSQL isolation tests are in the repository, but a GitHub Pages deployment
+alone cannot run the Workspace API or persist rows. Before real users can save data, deploy
+the Workspace container and dedicated PostgreSQL database, apply all Workspace migrations,
+and configure the runtime secrets/variables in the production environment.
+
+The main dashboard must send `/api/v1/workspace/*` requests to the actual Market API edge
+origin, or be served from an origin whose reverse proxy routes those paths to
+`workspace-api:8000`. If the dashboard remains on GitHub Pages, set the
+`tloomberg-api-base` meta value in `docs/index.html` to the real HTTPS Market API origin;
+`same-origin` is only correct when that same origin actually proxies the API.
+
+The production SaaS Compose stack expects the external Docker network
+`tloomberg-market-backend`, created by the Market production stack. Start the Market stack
+first, then the SaaS stack. Set `WORKSPACE_TRUSTED_HOSTS` and
+`WORKSPACE_ALLOWED_ORIGINS` to the real dashboard/API hosts and HTTPS origins.
+Do not enable Pro Workspace for customers until the deployed API, database, migrations,
+Identity/Commerce calls, and browser-to-API route have been verified together.
+
