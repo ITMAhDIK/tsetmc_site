@@ -213,7 +213,6 @@ jobs:
 
   deploy:
     needs: build
-    if: vars.GITHUB_PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
