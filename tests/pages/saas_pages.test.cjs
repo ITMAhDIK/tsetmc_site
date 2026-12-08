@@ -38,7 +38,7 @@ test('market dashboard exposes an indices tab and server-backed official group f
   assert.match(html, /\{ id: 'market', label: 'نمای کلی بازار' \},\s*\{ id: 'indices', label: 'شاخص‌ها' \}/);
   assert.match(html, /function IndicesPage\(\)/);
   assert.match(html, /\{page === 'indices' && <IndicesPage \/>\}/);
-  assert.match(html, /sortBy \|\| 'market_value'/);
+  assert.match(html, /const initialSortBy = .*: 'market_value';/);
   assert.match(html, /qs\.set\('group_code', selectedSector\)/);
   assert.match(html, /matchingWatchGroups/);
   assert.match(html, /aria-label="جستجو و دسته‌بندی بر اساس گروه بورسی"/);
