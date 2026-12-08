@@ -483,7 +483,11 @@ def phone_verify(body: OtpVerifyBody, response: Response, conn=Depends(get_conn)
                     else:
                         user_id = user["id"]
                         cur.execute("UPDATE users SET phone_verified_at=COALESCE(phone_verified_at,now()),last_login_at=now() WHERE id=%s",(user_id,))
-                    bootstrap = os.getenv("IDENTITY_SUPERADMIN_PHONE_E164","").strip()
+                    bootstrap_value = os.getenv("IDENTITY_SUPERADMIN_PHONE_E164","").strip()
+                    try:
+                        bootstrap = normalize_phone(bootstrap_value) if bootstrap_value else ""
+                    except ValueError as exc:
+                        raise RuntimeError("IDENTITY_SUPERADMIN_PHONE_E164 must be a valid phone number") from exc
                     if bootstrap and hmac.compare_digest(phone,bootstrap):
                         cur.execute("INSERT INTO user_roles(user_id,role_id) SELECT %s,id FROM roles WHERE code='superadmin' ON CONFLICT DO NOTHING",(user_id,))
                         cur.execute("""INSERT INTO admin_audit_logs(actor_user_id,action,target_type,target_id,after_state)
