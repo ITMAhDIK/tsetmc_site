@@ -840,8 +840,267 @@
     }
 
     // --- 5. Page 2: Dynamic Stock Detail Page ---
-    function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) {
+function FollowInvestorStar({ holder, followed, busy, onToggle, compact = false }) {
+      const ready = Boolean(holder?.id_scheme && holder?.shareholder_id !== null && holder?.shareholder_id !== undefined);
+      return (
+        <button
+          type="button"
+          disabled={!ready || busy}
+          aria-label={followed ? 'حذف از پورتفوی من' : 'افزودن به پورتفوی من'}
+          aria-pressed={Boolean(followed)}
+          title={!ready ? 'شناسهٔ پایدار سرمایه‌گذار موجود نیست' : (followed ? 'در پورتفوی من؛ برای حذف کلیک کنید' : 'افزودن به پورتفوی من')}
+          onClick={e => { e.stopPropagation(); onToggle(holder); }}
+          className={`inline-flex items-center justify-center rounded border border-[var(--border-subtle)] ${compact ? 'w-7 h-7 text-sm' : 'w-8 h-8 text-base'} ${followed ? 'text-amber-400 border-amber-500/40 bg-amber-500/10' : 'text-[var(--text-secondary)] hover:text-amber-400'} disabled:opacity-30`}
+        >
+          {busy ? '…' : (followed ? '★' : '☆')}
+        </button>
+      );
+    }
+
+    function ProWorkspaceLocked({ onUpgrade, unavailable = false }) {
+      return (
+        <section className="p-6 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-center space-y-3 max-w-2xl mx-auto">
+          <div className="text-3xl text-amber-400">◆</div>
+          <h1 className="font-bold text-base">این بخش مخصوص کاربران Pro است</h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            {unavailable ? 'سرویس پورتفوی شخصی موقتاً در دسترس نیست؛ وضعیت اشتراک قابل تأیید نیست.' : 'برای ساخت واچ‌لیست شخصی، دنبال‌کردن شناسه‌های سرمایه‌گذاران و دریافت هشدار، اشتراک فعال تهیه کنید.'}
+          </p>
+          <button type="button" onClick={onUpgrade} className="px-4 py-2 rounded bg-blue-600 text-white">مشاهده طرح‌های اشتراک</button>
+        </section>
+      );
+    }
+
+    function ProWatchlistPage({ onOpenStock, currency }) {
+      const [lists,setLists]=useState([]);
+      const [activeId,setActiveId]=useState('');
+      const [items,setItems]=useState([]);
+      const [listName,setListName]=useState('');
+      const [symbolQuery,setSymbolQuery]=useState('');
+      const [suggestions,setSuggestions]=useState([]);
+      const [error,setError]=useState('');
+      const [notice,setNotice]=useState('');
+      const [loading,setLoading]=useState(false);
+      const loadLists=async()=>{
+        const res=await apiFetch('/api/v1/workspace/watchlists');
+        const next=res.watchlists||[]; setLists(next);
+        if(!activeId && next.length) setActiveId(String(next[0].id));
+        else if(activeId && !next.some(x=>String(x.id)===activeId)) setActiveId(next.length?String(next[0].id):'');
+      };
+      const loadItems=async(id)=>{
+        if(!id){setItems([]);return;}
+        const res=await apiFetch('/api/v1/workspace/watchlists/'+encodeURIComponent(id));
+        setItems(res.items||[]);
+      };
+      useEffect(()=>{let live=true;setLoading(true);apiFetch('/api/v1/workspace/watchlists')
+        .then(res=>{if(!live)return;const next=res.watchlists||[];setLists(next);if(next.length)setActiveId(String(next[0].id));})
+        .catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});
+        return ()=>{live=false;};
+      },[]);
+      useEffect(()=>{if(!activeId){setItems([]);return;}let live=true;apiFetch('/api/v1/workspace/watchlists/'+encodeURIComponent(activeId))
+        .then(res=>{if(live)setItems(res.items||[]);}).catch(e=>{if(live)setError(e.message);});
+        return ()=>{live=false;};
+      },[activeId]);
+      useEffect(()=>{
+        if(!symbolQuery.trim()){setSuggestions([]);return;}
+        const timer=setTimeout(()=>apiFetch('/api/v1/stocks/search?q='+encodeURIComponent(symbolQuery.trim())+'&limit=8')
+          .then(res=>setSuggestions(res.results||[])).catch(()=>setSuggestions([])),200);
+        return ()=>clearTimeout(timer);
+      },[symbolQuery]);
+      const createList=async()=>{
+        if(!listName.trim())return;
+        try{const res=await apiFetch('/api/v1/workspace/watchlists',{method:'POST',body:JSON.stringify({name:listName.trim()})});
+          setListName('');await loadLists();setActiveId(String(res.watchlist.id));setNotice('واچ‌لیست ساخته شد.');setError('');
+        }catch(e){setError(e.message);}
+      };
+      const addSymbol=async(sym)=>{
+        if(!sym||!activeId)return;
+        try{await apiFetch('/api/v1/workspace/watchlists/'+encodeURIComponent(activeId)+'/symbols',{method:'POST',body:JSON.stringify({instrument_key:sym,symbol:sym})});
+          setSymbolQuery('');setSuggestions([]);setNotice('نماد به واچ‌لیست اضافه شد.');await loadItems(activeId);setError('');
+        }catch(e){setError(e.message);}
+      };
+      const removeSymbol=async(sym)=>{
+        try{await apiFetch('/api/v1/workspace/watchlists/'+encodeURIComponent(activeId)+'/symbols/'+encodeURIComponent(sym),{method:'DELETE'});
+          await loadItems(activeId);
+        }catch(e){setError(e.message);}
+      };
+      return (
+        <section className="space-y-3 text-xs">
+          <header className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-wrap justify-between gap-3 items-center">
+            <div><h1 className="text-base font-bold">واچ‌لیست من</h1><p className="text-[var(--text-secondary)]">چند فهرست خصوصی برای رصد نمادها، یادداشت و هشدارهای شخصی</p></div>
+            <div className="flex gap-2">
+              <input value={listName} onChange={e=>setListName(e.target.value)} maxLength={80} placeholder="نام فهرست جدید" className="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"/>
+              <button type="button" onClick={createList} className="px-3 py-1 rounded bg-blue-600 text-white">ساخت فهرست</button>
+            </div>
+          </header>
+          {error&&<ErrorBox error={error}/>}
+          {notice&&<p className="text-emerald-400" role="status">{notice}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={activeId} onChange={e=>setActiveId(e.target.value)} className="px-3 py-2 rounded bg-[var(--bg-panel)] border border-[var(--border-subtle)]">
+              <option value="">انتخاب واچ‌لیست</option>{lists.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            <div className="relative flex gap-2">
+              <input value={symbolQuery} onChange={e=>setSymbolQuery(e.target.value)} placeholder="جستجوی نماد..." className="px-2 py-1 rounded bg-[var(--bg-panel)] border border-[var(--border-subtle)]"/>
+              <button type="button" disabled={!activeId||!symbolQuery.trim()} onClick={()=>addSymbol(symbolQuery.trim())} className="px-3 py-1 rounded bg-blue-600 text-white disabled:opacity-40">افزودن</button>
+              {suggestions.length>0&&<div className="absolute z-30 top-9 right-0 w-64 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-xl">{suggestions.map(x=><button type="button" key={x.symbol} onClick={()=>addSymbol(x.symbol)} className="block w-full text-right p-2 hover:bg-[var(--bg-elevated)]"><strong className="text-blue-400">{x.symbol}</strong><span className="mr-2 text-[var(--text-secondary)]">{x.company_name||x.market}</span></button>)}</div>}
+            </div>
+          </div>
+          <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-x-auto">
+            <table className="w-full text-right">
+              <thead><tr className="bg-[var(--bg-elevated)]"><th className="p-2">نماد</th><th className="p-2">شناسهٔ پایدار</th><th className="p-2">یادداشت</th><th className="p-2">عملیات</th></tr></thead>
+              <tbody>{loading?<SkeletonRows cols={4} rows={4}/>:items.map(x=><tr key={x.id} className="border-t border-[var(--border-subtle)]"><td className="p-2 font-bold text-blue-400 cursor-pointer" onClick={()=>onOpenStock(x.symbol_snapshot)}>{x.symbol_snapshot}</td><td className="p-2 num text-[var(--text-secondary)]">{x.instrument_key}</td><td className="p-2">{x.note||'—'}</td><td className="p-2"><button type="button" onClick={()=>removeSymbol(x.instrument_key)} className="text-rose-400">حذف</button></td></tr>)}</tbody>
+            </table>
+          </div>
+          {!items.length&&!loading&&<div className="p-5 text-center text-[var(--text-secondary)]">این فهرست خالی است؛ از جستجوی نماد، اولین مورد را اضافه کن.</div>}
+          <p className="text-[10px] text-[var(--text-secondary)]">قیمت و ارزش لحظه‌ای از سرویس بازار خوانده می‌شود؛ این فهرست فقط تنظیمات و انتخاب‌های شخصی تو را نگه می‌دارد.</p>
+        </section>
+      );
+    }
+
+    function ProIdentityPortfolioPage({ currency, onOpenInvestor, onOpenStock }) {
+      const [entities,setEntities]=useState([]);
+      const [rules,setRules]=useState([]);
+      const [events,setEvents]=useState([]);
+      const [selected,setSelected]=useState('');
+      const [error,setError]=useState('');
+      const [loading,setLoading]=useState(false);
+      const [alertType,setAlertType]=useState('position_change_pct');
+      const [threshold,setThreshold]=useState('5');
+      const [cooldown,setCooldown]=useState('3600');
+      const [dossier,setDossier]=useState(null);
+      const [dossierLoading,setDossierLoading]=useState(false);
+      const [dossierError,setDossierError]=useState('');
+      const loadDossier=async entity=>{
+        if(!entity||entity.entity_type!=='investor')return;
+        setDossierLoading(true);setDossier(null);setDossierError('');
+        try{
+          const result=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
+          setDossier(result);
+        }catch(error){
+          setDossierError(error.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');
+        }finally{
+          setDossierLoading(false);
+        }
+      };
+      const load=()=>{
+        setLoading(true);
+        Promise.all([apiFetch('/api/v1/workspace/entities'),apiFetch('/api/v1/workspace/alerts'),apiFetch('/api/v1/workspace/alert-events')])
+          .then(([e,a,v])=>{setEntities(e.entities||[]);setRules(a.rules||[]);setEvents(v.events||[]);setError('');})
+          .catch(e=>setError(e.message)).finally(()=>setLoading(false));
+      };
+      useEffect(()=>{load();},[]);
+      const remove=async id=>{try{await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(id),{method:'DELETE'});load();}catch(e){setError(e.message);}};
+      const createAlert=async()=>{
+        const entity=entities.find(x=>String(x.id)===selected);
+        try{await apiFetch('/api/v1/workspace/alerts',{method:'POST',body:JSON.stringify({
+          scope:entity?'entity':'global',scope_id:entity?.id||null,event_type:alertType,
+          threshold:{value:Number(threshold),unit:alertType.includes('pct')?'percent':'IRR'},
+          cooldown_seconds:Number(cooldown),channels:['in_app'],is_enabled:true
+        })});load();}catch(e){setError(e.message);}
+      };
+      const investors=entities.filter(x=>x.entity_type==='investor');
+      const companies=entities.filter(x=>x.entity_type==='company');
+      return (
+        <section className="space-y-3 text-xs">
+          <header className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <h1 className="text-base font-bold">پورتفوی من</h1>
+            <p className="text-[var(--text-secondary)]">ردیابی شناسه‌های سرمایه‌گذار و شرکت؛ مستقل از پرتفوی معاملاتی شخصی</p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>سرمایه‌گذاران دنبال‌شده</small><div className="text-xl font-bold num">{fmtNum(investors.length)}</div></div>
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>شرکت‌های دنبال‌شده</small><div className="text-xl font-bold num">{fmtNum(companies.length)}</div></div>
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>قوانین هشدار</small><div className="text-xl font-bold num">{fmtNum(rules.length)}</div></div>
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>هشدارهای ثبت‌شده</small><div className="text-xl font-bold num">{fmtNum(events.length)}</div></div>
+            </div>
+          </header>
+          {error&&<ErrorBox error={error}/>}
+          {loading&&<LoadingState label="در حال دریافت پورتفوی شخصی…"/>}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <h2 className="font-bold mb-2">سرمایه‌گذاران دنبال‌شده</h2>
+              {investors.map(x=><div key={x.id} className="flex justify-between items-center border-t border-[var(--border-subtle)] py-2 gap-2"><div className="min-w-0"><strong>{x.display_snapshot}</strong><small className="block text-[var(--text-secondary)] num">{x.id_scheme}:{x.shareholder_id}</small><p>{x.note||''}</p></div><div className="flex gap-1"><button type="button" onClick={()=>loadDossier(x)} className="px-2 py-1 border rounded border-[var(--border-subtle)]">جزئیات و ارزش</button><button type="button" onClick={()=>remove(x.id)} className="text-rose-400 px-2">حذف</button></div></div>)}
+              {!investors.length&&<p className="text-[var(--text-secondary)]">هنوز سرمایه‌گذاری را دنبال نکرده‌ای. از ستاره کنار نام سهام‌دار اضافه کن.</p>}
+            </div>
+            <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <h2 className="font-bold mb-2">شرکت‌های دنبال‌شده</h2>
+              {companies.map(x=><div key={x.id} className="flex justify-between items-center border-t border-[var(--border-subtle)] py-2 gap-2"><div><strong>{x.display_snapshot}</strong><small className="block text-[var(--text-secondary)] num">{x.instrument_key}</small></div><button type="button" onClick={()=>onOpenStock(x.instrument_key)} className="px-2 py-1 border rounded border-[var(--border-subtle)]">صفحهٔ نماد</button><button type="button" onClick={()=>remove(x.id)} className="text-rose-400">حذف</button></div>)}
+              {!companies.length&&<p className="text-[var(--text-secondary)]">از صفحهٔ نماد می‌توان شرکت را به فهرست اضافه کرد.</p>}
+            </div>
+          </div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-2">
+            <h2 className="font-bold">ساخت آلارم</h2>
+            <div className="flex flex-wrap gap-2">
+              <select value={selected} onChange={e=>setSelected(e.target.value)} className="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"><option value="">همهٔ شناسه‌ها</option>{entities.map(x=><option key={x.id} value={x.id}>{x.display_snapshot}</option>)}</select>
+              <select value={alertType} onChange={e=>setAlertType(e.target.value)} className="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"><option value="position_change_pct">تغییر درصد مالکیت</option><option value="portfolio_value_change_pct">تغییر ارزش پرتفوی</option><option value="new_position">ورود به ترکیب سهام‌داران</option></select>
+              <input type="number" min="0" value={threshold} onChange={e=>setThreshold(e.target.value)} className="w-24 px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"/>
+              <select value={cooldown} onChange={e=>setCooldown(e.target.value)} className="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"><option value="3600">هر یک ساعت</option><option value="86400">روزانه</option><option value="604800">هفتگی</option></select>
+              <button type="button" onClick={createAlert} className="px-3 py-1 rounded bg-blue-600 text-white">ثبت آلارم</button>
+            </div>
+            <p className="text-[10px] text-[var(--text-secondary)]">ثبت قانون فعال است؛ اجرای خودکار و ارسال اعلان پس از راه‌اندازی worker هشدار فعال می‌شود.</p>
+            <div className="space-y-1">{rules.map(x=><div key={x.id} className="flex justify-between gap-2 border-t border-[var(--border-subtle)] py-2"><span>{x.event_type} · {JSON.stringify(x.threshold)}</span><span>{x.is_enabled?'فعال':'متوقف'}</span></div>)}</div>
+          </div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <h2 className="font-bold mb-2">رویدادهای آلارم</h2>
+            {events.map(x=><div key={x.id} className="border-t border-[var(--border-subtle)] py-2">{x.payload?.title||x.source_event_ref||x.event_key} <small className="text-[var(--text-secondary)]">{fmtDate(x.observed_at)}</small></div>)}
+            {!events.length&&<p className="text-[var(--text-secondary)]">هنوز رویدادی ثبت نشده است.</p>}
+          </div>
+          {dossierLoading&&<LoadingState label="در حال دریافت ارزش و ترکیب سرمایه‌گذاری…"/>}
+          {dossierError&&<ErrorBox error={dossierError}/>}
+          {dossier&&<div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-3">
+            <div className="flex justify-between items-center gap-2"><div><h2 className="font-bold">{dossier.investor?.canonical_name||'سرمایه‌گذار'}</h2><small className="text-[var(--text-secondary)]">{dossier.investor?.id} · {dossier.investor?.verification_status||'وضعیت نامشخص'}</small></div><button type="button" onClick={()=>setDossier(null)} className="px-2 py-1 border rounded border-[var(--border-subtle)]">بستن</button></div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>ارزش تأییدشده</small><div className="text-base font-bold num">{fmtMoney(dossier.summary.confirmed_combined_value_rial,currency)}</div></div>
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>ارزش پیوند احتمالی</small><div className="text-base font-bold num">{fmtMoney(dossier.summary.probable_combined_value_rial,currency)}</div></div>
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>موقعیت‌های تأییدشده</small><div className="text-base font-bold num">{fmtNum(dossier.summary.confirmed_companies_count)}</div></div>
+              <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>بدون قیمت</small><div className="text-base font-bold num">{fmtNum(dossier.summary.positions_missing_price_count)}</div></div>
+            </div>
+            <p className="text-[10px] text-[var(--text-secondary)]">ارزش بر پایه افشاهای سهام‌داری و قیمت معتبر است، نه NAV حساب معاملاتی. ارزش پیوندهای احتمالی جدا گزارش شده و تغییر افشا اثبات معامله نیست.</p>
+            <div className="overflow-x-auto"><table className="w-full text-right"><thead><tr className="bg-[var(--bg-elevated)]"><th className="p-2">نماد</th><th className="p-2">سهام</th><th className="p-2">درصد</th><th className="p-2">قیمت / تاریخ</th><th className="p-2">ارزش (ریال)</th><th className="p-2">طبقه</th></tr></thead><tbody>
+              {[...(dossier.confirmed_positions||[]).map(x=>({...x,_tier:'تأییدشده'})),...(dossier.probable_positions||[]).map(x=>({...x,_tier:'پیوند احتمالی'}))].map((x,i)=><tr key={x.symbol+':'+i} className="border-t border-[var(--border-subtle)]"><td className="p-2 font-semibold text-blue-400 cursor-pointer" onClick={()=>onOpenStock(x.symbol)}>{x.symbol}</td><td className="p-2 num">{fmtNum(x.shares)}</td><td className="p-2 num">{x.ownership_percent_calculated==null?'—':fmtPct(x.ownership_percent_calculated)}</td><td className="p-2 num">{x.price==null?'—':fmtNum(x.price)}<small className="block text-[var(--text-secondary)]">{x.price_date_jalali||'—'}</small></td><td className="p-2 num">{x.holding_value_rial==null?'—':fmtMoney(x.holding_value_rial,'IRR')}</td><td className="p-2">{x.valuation_status==='valued'?'قیمت‌گذاری شد':'بدون قیمت'} · {x._tier}</td></tr>)}
+            </tbody></table></div>
+          </div>}
+          <div className="text-[10px] text-[var(--text-secondary)]">جمع ارزش چند سرمایه‌گذار دنبال‌شده ممکن است به‌دلیل سهام مشترک دوباره‌شماری شود؛ ارتباطات بین شناسه‌ها هنوز از API مالکیت متصل نشده است.</div>
+        </section>
+      );
+    }
+
+function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) {
       const [detail, setDetail] = useState(null);
+      const [followedEntities, setFollowedEntities] = useState(new Set());
+      const [followBusy, setFollowBusy] = useState({});
+      const [followNotice, setFollowNotice] = useState('');
+      useEffect(() => {
+        let active = true;
+        apiFetch('/api/v1/workspace/entities?entity_type=investor')
+          .then(res => { if (active) setFollowedEntities(new Set((res.entities || []).map(e => e.stable_entity_key))); })
+          .catch(() => { if (active) setFollowedEntities(new Set()); });
+        return () => { active = false; };
+      }, []);
+      const toggleFollow = async (holder) => {
+        if (!holder?.id_scheme || holder?.shareholder_id === null || holder?.shareholder_id === undefined) return;
+        const key = `investor:${holder.id_scheme}:${holder.shareholder_id}`;
+        if (followBusy[key]) return;
+        const wasFollowed = followedEntities.has(key);
+        setFollowBusy(prev => ({...prev,[key]:true}));
+        setFollowNotice('');
+        try {
+          if (wasFollowed) {
+            const res = await apiFetch('/api/v1/workspace/entities?entity_type=investor');
+            const entity = (res.entities || []).find(e => e.stable_entity_key === key);
+            if (entity) await apiFetch(`/api/v1/workspace/entities/${encodeURIComponent(entity.id)}`,{method:'DELETE'});
+            setFollowedEntities(prev => { const next=new Set(prev); next.delete(key); return next; });
+          } else {
+            await apiFetch('/api/v1/workspace/entities',{method:'POST',body:JSON.stringify({
+              entity_type:'investor',id_scheme:holder.id_scheme,shareholder_id:String(holder.shareholder_id),
+              display_name:holder.shareholder_name || 'سهام‌دار بدون نام'
+            })});
+            setFollowedEntities(prev => new Set(prev).add(key));
+          }
+          setFollowNotice(wasFollowed ? 'شناسه از پورتفوی من حذف شد.' : 'شناسه به پورتفوی من اضافه شد.');
+        } catch (error) {
+          setFollowNotice(error.message || 'ذخیره انجام نشد.');
+        } finally {
+          setFollowBusy(prev => { const next={...prev}; delete next[key]; return next; });
+        }
+      };
       const [holdersRes, setHoldersRes] = useState({ total: 0, rows: [], date_jalali: null });
       const [selectedDate, setSelectedDate] = useState('');
       const [seriesRes, setSeriesRes] = useState({ company_series: [], company_shares_series: [], holder_series: [], events: [] });
@@ -1199,7 +1458,10 @@
                 <table className="w-full text-xs text-right">
                   <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
                     <tr>
-                      <th className="p-2">نام سهام‌دار</th>
+                      
+                    
+                    <th className="p-2">★</th>
+                    <th className="p-2">نام سهام‌دار</th>
                       <th className="p-2">نوع</th>
                       <th className="p-2">تعداد سهام</th>
                       <th className="p-2">درصد مالکیت</th>
@@ -1211,7 +1473,8 @@
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {dedupedHolders.slice(0, 15).map(h => (
                       <tr key={`${h.id_scheme}-${h.shareholder_id}`} {...rowActivate(() => onOpenInvestor && onOpenInvestor(`${h.id_scheme}:${h.shareholder_id}`))} className="cursor-pointer hover:bg-[var(--bg-elevated)]" title="کلیک: پرتفوی این سهام‌دار">
-                        <td className="p-2 font-semibold">{h.shareholder_name}{h._merged > 1 ? <span className="text-[10px] text-[var(--text-secondary)]"> ({toFa(h._merged)} رکورد یک‌تا شد — {BASIS_FA[h.basis] || h.basis})</span> : ''}{h.unresolved ? <span className="text-[10px] text-amber-400" title="رکورد دیگری با همین سهام و نام وجود دارد که هویتش حل نشده؛ جمع ممکن است مضاعف باشد"> ⚠ نیاز به بررسی</span> : ''}</td>
+                      <td className="p-2"><FollowInvestorStar holder={h} followed={followedEntities.has(`investor:${h.id_scheme}:${h.shareholder_id}`)} busy={Boolean(followBusy[`investor:${h.id_scheme}:${h.shareholder_id}`])} onToggle={toggleFollow} compact /></td>
+                      <td className="p-2 font-semibold">{h.shareholder_name}{h._merged > 1 ? <span className="text-[10px] text-[var(--text-secondary)]"> ({toFa(h._merged)} رکورد یک‌تا شد — {BASIS_FA[h.basis] || h.basis})</span> : ''}{h.unresolved ? <span className="text-[10px] text-amber-400" title="رکورد دیگری با همین سهام و نام وجود دارد که هویتش حل نشده؛ جمع ممکن است مضاعف باشد"> ⚠ نیاز به بررسی</span> : ''}</td>
                         <td className="p-2">{h.shareholder_type === 'legal' ? 'حقوقی' : h.shareholder_type === 'individual' ? 'حقیقی' : '—'}</td>
                         <td className="p-2 num">{fmtNum(h.shares)}</td>
                         <td className="p-2 num">
@@ -1252,6 +1515,8 @@
               <table className="w-full text-xs text-right">
                 <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
                   <tr>
+                    
+                    <th className="p-2">★</th>
                     <th className="p-2">نام سهام‌دار</th>
                     <th className="p-2">نوع</th>
                     <th className="p-2">شناسه و اسکیما</th>
@@ -1261,10 +1526,12 @@
                     <th className="p-2">قیمت و ارزش مبنا</th>
                     <th className="p-2">وضعیت هویت و ورود</th>
                   </tr>
-                </thead>
+                
+                  </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {dedupedHolders.map(h => (
                     <tr key={`${h.id_scheme}-${h.shareholder_id}`} {...rowActivate(() => onOpenInvestor && onOpenInvestor(`${h.id_scheme}:${h.shareholder_id}`))} className="cursor-pointer hover:bg-[var(--bg-elevated)]" title="کلیک: پرتفوی این سهام‌دار">
+                      <td className="p-2"><FollowInvestorStar holder={h} followed={followedEntities.has(`investor:${h.id_scheme}:${h.shareholder_id}`)} busy={Boolean(followBusy[`investor:${h.id_scheme}:${h.shareholder_id}`])} onToggle={toggleFollow} compact /></td>
                       <td className="p-2 font-semibold">{h.shareholder_name}{h._merged > 1 ? <span className="text-[10px] text-[var(--text-secondary)]"> ({toFa(h._merged)} رکورد یک‌تا شد — {BASIS_FA[h.basis] || h.basis})</span> : ''}{h.unresolved ? <span className="text-[10px] text-amber-400" title="رکورد دیگری با همین سهام و نام وجود دارد که هویتش حل نشده؛ جمع ممکن است مضاعف باشد"> ⚠ نیاز به بررسی</span> : ''}</td>
                       <td className="p-2">{h.shareholder_type === 'legal' ? 'حقوقی' : h.shareholder_type === 'individual' ? 'حقیقی' : '—'}</td>
                       <td className="p-2 text-[10px] num text-[var(--text-secondary)]">{h.id_scheme}: {h.shareholder_id}</td>
@@ -3107,6 +3374,8 @@
       { id: 'stock', label: 'صفحهٔ نماد' },
       { id: 'shareholders', label: 'تحلیل سهام‌داران' },
       { id: 'portfolio', label: 'پرتفوی سرمایه‌گذاران' },
+      { id: 'my-portfolio', label: 'پورتفوی من' },
+      { id: 'watchlist-pro', label: 'واچ‌لیست' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
       { id: 'investor-network', label: 'شبکه سرمایه‌گذاران' },
       { id: 'account', label: 'خرید اشتراک' },
@@ -3139,6 +3408,20 @@
       const [, setDateModeTick] = useState(0);
       const [portfolioInvestor, setPortfolioInvestor] = useState('');
       const [authUser, setAuthUser] = useState(null);
+      const [proEntitled, setProEntitled] = useState(false);
+      const [workspaceUnavailable, setWorkspaceUnavailable] = useState(false);
+      useEffect(() => {
+        let active = true;
+        fetch(`${API_BASE}/api/v1/workspace/summary`,{credentials:'include',headers:{Accept:'application/json'}})
+          .then(response => {
+            if (response.status === 403) { if(active){setProEntitled(false);setWorkspaceUnavailable(false);} return null; }
+            if (!response.ok) throw new Error('Workspace unavailable');
+            if(active){setProEntitled(true);setWorkspaceUnavailable(false);}
+            return response.json();
+          })
+          .catch(() => { if(active){setProEntitled(false);setWorkspaceUnavailable(true);} });
+        return () => { active = false; };
+      }, []);
       const routeSnapshot = () => ({page, activeSymbol, portfolioInvestor, scrollY:window.scrollY});
       const restoreAppScroll = (targetY, attempt = 0) => {
         requestAnimationFrame(() => {
@@ -3343,7 +3626,7 @@
             </div>
             <div className="app-nav-wrap">
               <nav className="app-nav" aria-label="بخش‌های سامانه">
-                {NAV_PAGES.map(n => (
+                {NAV_PAGES.filter(n => !['my-portfolio','watchlist-pro'].includes(n.id) || proEntitled).map(n => (
                   <button key={n.id} onClick={() => navigateTo(n.id)} aria-current={page === n.id ? 'page' : undefined} className={`app-nav-item ${page === n.id ? 'is-active' : ''}`}>
                     {n.label}
                   </button>
@@ -3358,6 +3641,8 @@
             {page === 'stock' && <StockDetailPage symbol={activeSymbol} currency={currency} theme={theme} dateMode={dateMode} onOpenInvestor={openInvestor} />}
             {page === 'shareholders' && <ShareholderIntelligencePage currency={currency} theme={theme} onOpenStock={openStock} onOpenInvestor={openInvestor} dateMode={dateMode} />}
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
+            {page === 'my-portfolio' && (proEntitled ? <ProIdentityPortfolioPage currency={currency} onOpenInvestor={openInvestor} onOpenStock={openStock} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
+            {page === 'watchlist-pro' && (proEntitled ? <ProWatchlistPage onOpenStock={openStock} currency={currency} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
                   {page === 'investor-history' && <InvestorHistoryPage />}
             {page === 'investor-network' && <InvestorNetworkPage currency={currency} onOpenInvestor={openInvestor} />}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}

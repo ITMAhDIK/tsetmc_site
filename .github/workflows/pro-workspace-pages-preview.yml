@@ -1,0 +1,103 @@
+name: Deploy Pro Workspace branch preview to GitHub Pages
+
+on:
+  push:
+    branches:
+      - feat/pro-watchlist-identity-portfolio
+    paths:
+      - "docs/**"
+      - "tools/build_pro_workspace_pages_preview.py"
+      - ".github/workflows/pro-workspace-pages-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          path: workspace-source
+
+      - name: Checkout current production source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-source
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build additive preview with isolated demo data
+        run: |
+          python workspace-source/tools/build_pro_workspace_pages_preview.py \
+            --main-docs main-source/docs \
+            --feature-docs workspace-source/docs \
+            --output _site
+
+      - name: Validate preview JSX
+        run: |
+          npm install --prefix /tmp/tloomberg-js-check --no-save @babel/parser
+          NODE_PATH=/tmp/tloomberg-js-check/node_modules node - <<'NODE'
+          const fs = require("fs");
+          const parser = require("@babel/parser");
+          const html = fs.readFileSync("_site/previews/pro-watchlist/index.html", "utf8");
+          const start = html.indexOf('<script type="text/babel"');
+          if (start < 0) throw new Error("Dashboard Babel script was not found");
+          const bodyStart = html.indexOf(">", start) + 1;
+          const end = html.indexOf("</script>", bodyStart);
+          if (bodyStart <= start || end < 0) throw new Error("Dashboard Babel script was not closed");
+          parser.parse(html.slice(bodyStart, end), { sourceType: "script", plugins: ["jsx"] });
+          if (!html.includes("__proPreviewResponse")) throw new Error("Demo API isolation missing");
+          if (!html.includes("پیش‌نمایش آزمایشی Pro Workspace")) throw new Error("Preview banner missing");
+          console.log("Pro Workspace preview JSX syntax OK");
+          NODE
+
+      - name: Confirm production root is unchanged
+        run: |
+          cmp main-source/docs/index.html _site/index.html
+          test -f _site/CNAME
+          test -d _site/previews/pro-watchlist
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages-pro-workspace-preview
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy additive preview
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Print preview URL
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          echo "Preview root: $PAGE_URL"
+          echo "Pro Workspace path: /previews/pro-watchlist/"
