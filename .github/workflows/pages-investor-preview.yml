@@ -148,9 +148,19 @@ jobs:
                   raise SystemExit(f"Missing account menu behavior: {required}")
           if 'className="app-toolbar"' in page or 'app-tool-button' in page:
               raise SystemExit("Old standalone display settings remain in the top bar")
-          for required in ("app-theme-toggle", "app-drawer-close", "app-drawer-primary-nav", "investor-network-page", "InvestorNetworkPage", "/api/v1/portfolios/investors", "sector_affinity"):
+          for required in ("app-theme-toggle", "app-drawer-close", "investor-network-page", "InvestorNetworkPage", "/api/v1/portfolios/investors", "sector_affinity", "sectorGroupQuery", "matchingSectorGroups", "market-index-shortcut", "referralData?.code", "/api/v1/wallet/referrals", "hasAccountSession"):
               if required not in page:
-                  raise SystemExit(f"Missing responsive navigation or live investor network contract: {required}")
+                  raise SystemExit(f"Missing responsive navigation, searchable groups, indices shortcut or account behavior: {required}")
+          if "دسترسی سریع" in page or '<nav className="app-drawer-primary-nav"' in page:
+              raise SystemExit("The account drawer must not show the quick-access navigation block")
+          if "g.code||g.category_id||g.sector_code" in page or "item.lSecVal || code" in page:
+              raise SystemExit("An internal sector/group identifier is used as a visible label fallback")
+          if "hasAccountSession ? 'منو' : 'ورود یا ثبت‌نام'" not in page:
+              raise SystemExit("Header menu title must depend on the authenticated session")
+          if "return 'dark';" not in page:
+              raise SystemExit("Dark theme must be the first-visit default")
+          if "AUTH_API_BASE_SETTING === 'same-origin'" not in page:
+              raise SystemExit("Dashboard auth must use the same-origin protected session API when deployed on the primary host")
           if "function AccountMenuDrawer({ open, page," not in page:
               raise SystemExit("Account drawer does not receive the current page for active navigation")
           drawer_call_start = page.index("<AccountMenuDrawer")
@@ -161,7 +171,7 @@ jobs:
           if 'پوستهٔ سایت' in drawer_settings:
               raise SystemExit("Theme switching must not be inside settings")
           css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
-          for required in (".app-drawer-close", ".app-theme-toggle", ".investor-network-layout"):
+          for required in (".app-drawer-close", ".app-theme-toggle", ".investor-network-layout", ".sector-group-picker", ".sector-group-search-results", ".market-index-shortcut"):
               if required not in css:
                   raise SystemExit(f"Missing responsive style: {required}")
           css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
