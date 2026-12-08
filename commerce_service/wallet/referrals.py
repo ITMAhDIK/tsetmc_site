@@ -70,9 +70,9 @@ def ensure_referral_code(conn, user_id: UUID):
             raise RuntimeError("could not allocate a unique six-digit referral code")
 
 def attach_referral(conn, *, referred_user_id: UUID, code: str):
-    normalized = code.strip().upper()
-    if not normalized or len(normalized) > 24:
-        raise ValueError("invalid referral code")
+    normalized = code.strip()
+    if not re.fullmatch(r"[0-9]{6}", normalized):
+        raise ValueError("referral code must contain exactly six digits")
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
