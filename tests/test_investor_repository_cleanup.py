@@ -52,6 +52,6 @@ def test_pages_workflow_has_no_static_workbook_build_and_can_enable_pages():
         "tsetmc-affinity-test-data",
     ):
         assert marker not in workflow
-    assert "if: vars.PAGES_DEPLOY_ENABLED == 'true'" in workflow
+    assert "if: vars.PAGES_DEPLOY_ENABLED == 'true'" not in workflow
     deploy_start = workflow.index("\n  deploy:")
     assert workflow.index("uses: actions/configure-pages@v5") > deploy_start
