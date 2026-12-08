@@ -134,7 +134,7 @@
             <button type="button" class="mode-button active" id="loginModeButton" aria-pressed="true">ورود</button>
             <button type="button" class="mode-button" id="registerModeButton" aria-pressed="false">ثبت‌نام</button>
           </div>
-          <button class="google-button" id="googleButton" type="button"><span class="google-g" aria-hidden="true">G</span> ادامه با حساب گوگل</button>
+          <button class="google-button" id="googleButton" type="button" disabled aria-disabled="true" title="ورود با گوگل هنوز فعال نشده است"><span class="google-g" aria-hidden="true">G</span> ورود با گوگل به‌زودی</button>
           <div class="auth-divider">یا با شماره موبایل</div>
           <form id="phoneForm">
             <label for="phone">شماره موبایل</label>
@@ -197,8 +197,19 @@
       const DEMO_OTP_MODE = false;
       // This public hash is only a visual demo selector, never an auth secret.
       const DEMO_SUPERADMIN_PHONE_SHA256 = '363c2dd7650cfb7d22f3d624656f2bd69e79e16b4e0412bfaa75cea8490c10ce';
+      const authPageParams = new URLSearchParams(window.location.search);
+      const requestedPhone = authPageParams.get('phone') || '';
+      let safeReturnUrl = '';
+      const returnToValue = authPageParams.get('return_to') || '';
+      if (returnToValue) {
+        try {
+          const candidate = new URL(returnToValue, window.location.href);
+          if (candidate.origin === window.location.origin) safeReturnUrl = candidate.href;
+        } catch (_) {}
+      }
       const $ = id => document.getElementById(id);
       const phoneForm = $('phoneForm');
+      if (requestedPhone) $('phone').value = requestedPhone;
       const statusBox = $('status');
       let currentPhone = '';
       let challengeId = null;
@@ -295,6 +306,7 @@
           : '<div class="access-item">' + title + '<small>' + desc + '</small></div>').join('');
         if (data.demo) setStatus('حالت آزمایشی: این نقش فقط برای مشاهدهٔ ظاهر حساب است و دسترسی مدیریتی سمت سرور ایجاد نمی‌کند.', 'info', $('accountStatus'));
         else $('accountStatus').className = 'status';
+        if (!data.demo && safeReturnUrl) window.location.replace(safeReturnUrl);
       }
       async function sendCode() {
         try {
@@ -424,7 +436,7 @@
       $('otp').addEventListener('input', event => { event.target.value = toEnglishDigits(event.target.value).replace(/\D/g, '').slice(0, DEMO_OTP_MODE ? 4 : 6); });
       $('setupNote').style.display = 'none';
       if (!API_BASE) {
-        setStatus('سرویس احراز هویت هنوز به این وب‌سایت متصل نشده است. ورود و ثبت‌نام غیرفعال است.', 'error');
+        setStatus('این نسخه روی GitHub Pages فقط فایل‌های استاتیک را میزبانی می‌کند و به سرویس احراز هویت دسترسی ندارد. برای ورود واقعی باید API Identity روی دامنهٔ HTTPS اصلی مستقر و به همین دامنه متصل شود.', 'error');
       } else {
         request('/api/v1/auth/me')
           .then(data => renderAccount(data))
