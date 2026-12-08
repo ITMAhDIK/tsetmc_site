@@ -728,62 +728,7 @@
             </div>
           </section>
 
-          <details className="panel-collapsible" open={sectorOpen} onToggle={e => setSectorOpen(e.currentTarget.open)}>
-            <summary>
-              <span className="panel-collapsible-title">
-                <strong>گروه‌بندی رسمی نمادهای بازار</strong>
-                <small>{selectedSectorGroup ? `${selectedSectorGroup.label} · ${fmtNum(selectedSectorGroup.instruments.length)} نماد` : 'فهرست اعضای هر گروه بر اساس طبقه‌بندی رسمی TSETMC'}</small>
-              </span>
-              <span className="panel-collapsible-chevron" aria-hidden="true">‹</span>
-            </summary>
-            <div className="panel-collapsible-body">
-              <div className="sector-group-picker mb-3">
-                <input type="search" aria-label="جستجوی گروه بورسی بر اساس نام" value={sectorGroupQuery}
-                  onChange={e=>{setSectorGroupQuery(e.target.value);setActiveSectorGroupIndex(-1);}}
-                  onKeyDown={e=>handleSearchDropdownKeyDown(
-                    e,matchingSectorGroups,activeSectorGroupIndex,setActiveSectorGroupIndex,
-                    group=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');setActiveSectorGroupIndex(-1);setOffset(0);},
-                    ()=>{setSectorGroupQuery('');setActiveSectorGroupIndex(-1);}
-                  )}
-                  aria-expanded={Boolean(sectorGroupQuery.trim())}
-                  aria-activedescendant={activeSectorGroupIndex>=0 ? 'sector-group-option-'+matchingSectorGroups[activeSectorGroupIndex]?.code : undefined}
-                  placeholder="نام گروه بورسی را جستجو کنید…" autoComplete="off" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs w-full" />
-                {sectorGroupQuery.trim() && (
-                  <div className="sector-group-search-results" role="listbox" aria-label="گروه‌های منطبق">
-                    {matchingSectorGroups.length ? matchingSectorGroups.map((group,index)=>(
-                      <button id={'sector-group-option-'+group.code} type="button" role="option"
-                        aria-selected={activeSectorGroupIndex===index} key={group.code}
-                        onMouseEnter={()=>setActiveSectorGroupIndex(index)}
-                        onClick={()=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');setActiveSectorGroupIndex(-1);}}>
-                        {group.label}
-                      </button>
-                    )) : <div className="sector-group-search-empty">گروهی با این نام پیدا نشد.</div>}
-                  </div>
-                )}
-                {selectedSector && selectedSectorGroup && (
-                  <div className="sector-group-selected"><span>{selectedSectorGroup.label}</span><button type="button" onClick={()=>{setSelectedSector('');setSectorSearch('');}}>حذف انتخاب</button></div>
-                )}
-                {selectedSector && <input aria-label="جستجو در نمادهای گروه" value={sectorSearch} onChange={e=>setSectorSearch(e.target.value)} placeholder="جستجو در نمادهای گروه…" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs w-full" />}
-              </div>
-              {!sectorRegistry ? (
-                <EmptyState icon="!" title="رجیستری رسمی گروه‌ها بارگذاری نشد" hint="فایل data/instrument_sectors.json در دسترس نیست." />
-              ) : !selectedSectorGroup ? (
-                <EmptyState icon="▤" title="یک گروه را انتخاب کنید" hint="تمام نمادهای ثبت‌شده در آن گروه نمایش داده می‌شوند." />
-              ) : (
-                <div>
-                  <div className="text-xs text-[var(--text-secondary)] mb-3">{fmtNum(visibleSectorInstruments.length)} از {fmtNum(selectedSectorGroup.instruments.length)} نماد رسمی</div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-7 gap-2">
-                    {visibleSectorInstruments.map(item=>(
-                      <button key={item.ins_code} onClick={()=>onOpenStock(item.symbol)} className="text-right rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-blue-500 p-2">
-                        <span className="block font-bold text-blue-400 text-xs">{item.symbol || '—'}</span>
-                        <span className="block text-[10px] text-[var(--text-secondary)] mt-1 truncate">{item.lSoSecVal || 'زیرگروه ثبت نشده'}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </details>
+          
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
             <div className="lg:col-span-8 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden">
