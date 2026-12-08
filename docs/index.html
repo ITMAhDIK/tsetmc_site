@@ -2697,7 +2697,7 @@
         return q?investors.filter(x=>String(x.canonical_name||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLowerCase().includes(q)):investors;
       },[investors,query]);
       const affinity=portfolio?.sector_affinity||null;
-      const groups=Array.isArray(affinity?.groups)?affinity.groups:(Array.isArray(affinity?.sectors)?affinity.sectors:[]);
+      const groups=Array.isArray(affinity?.official_groups)?affinity.official_groups:(Array.isArray(affinity?.dashboard_categories)?affinity.dashboard_categories:[]);
       const sorted=[...groups].sort((a,b)=>Number(b.interest_score??b.current_weight_pct??0)-Number(a.interest_score??a.current_weight_pct??0));
       const summary=portfolio?.summary||{};
       return <div className="investor-network-page">
@@ -2736,9 +2736,9 @@
               <section className="investor-network-affinity"><div className="investor-network-section-head"><div><h3>گرایش به گروه‌های بورسی</h3><p>امتیاز ترکیبی تخصیص فعلی، گرایش تاریخی و چرخش اخیر</p></div><span>محاسبهٔ سمت سرور</span></div>
                 {!sorted.length&&<div className="investor-network-state">برای این شناسه هنوز دادهٔ کافی برای نمایش گرایش گروهی وجود ندارد.</div>}
                 {!!sorted.length&&<div className="investor-network-bars">{sorted.slice(0,18).map((g,i)=>{
-                  const label=g.category_label||g.sector_label||g.group_label||g.label||g.category_id||g.sector_code||'گروه نامشخص';
+                  const label=g.category_label||g.sector_label||g.group_label||g.label||g.code||g.category_id||g.sector_code||'گروه نامشخص';
                   const score=Number(g.interest_score??g.score??g.current_weight_pct??0);
-                  return <div className="investor-network-bar-row" key={g.category_id||g.sector_code||g.group_code||label+i}>
+                  return <div className="investor-network-bar-row" key={g.category_id||g.code||g.sector_code||g.group_code||label+i}>
                     <div className="investor-network-bar-label"><strong>{label}</strong><b>{toFa(score.toFixed(1))}</b></div>
                     <div className="investor-network-bar-track"><i style={{width:Math.max(0,Math.min(100,score))+'%'}}/></div>
                     <small>تخصیص فعلی: {fmtPct(g.current_weight_pct,2)} · گرایش تاریخی: {fmtPct(g.historical_affinity_pct,2)} · چرخش خالص: {fmtMoney(g.recent_net_change_value_rial,currency)}</small>
