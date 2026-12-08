@@ -50,7 +50,7 @@ test('subscription purchase requires the authenticated account phone to be verif
   assert.match(html, /id="subscription-phone"[^>]*required/);
   assert.match(html, /const phoneVerified = Boolean\(authUser\?\.user\?\.phone_verified_at\)/);
   assert.match(html, /normalizedPurchasePhone === verifiedPhone/);
-  assert.match(html, /return_to: '\.\.\/?purchase=1'/);
+  assert.ok(html.includes("return_to: '../?purchase=1'"));
   assert.match(html, /verified phone is required before purchase/);
 });
 
