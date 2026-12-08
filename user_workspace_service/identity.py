@@ -68,7 +68,7 @@ def current_user(request: FastAPIRequest, credentials: HTTPAuthorizationCredenti
                 "permissions": principal.get("permissions", [])}
     except PermissionError:
         raise HTTPException(status_code=401, detail="invalid or unauthorized session") from None
-    except (RuntimeError, TypeError, ValueError, KeyError):
+    except Exception:
         raise HTTPException(status_code=503, detail="Identity service is temporarily unavailable") from None
 
 
@@ -86,5 +86,5 @@ def require_pro(principal: dict) -> dict:
         return principal
     except PermissionError:
         raise HTTPException(status_code=403, detail="این قابلیت مخصوص کاربران دارای اشتراک فعال Pro است.") from None
-    except (RuntimeError, TypeError, ValueError, KeyError):
+    except Exception:
         raise HTTPException(status_code=503, detail="سرویس بررسی اشتراک موقتاً در دسترس نیست.") from None
