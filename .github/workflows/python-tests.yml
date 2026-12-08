@@ -41,7 +41,8 @@ jobs:
       COMMERCE_TEST_DATABASE_NAME: tloomberg_commerce_test
       COMMERCE_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_commerce_test
       COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce_test
-      WORKSPACE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_workspace_test
+      WORKSPACE_TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_workspace_test
+      WORKSPACE_TEST_RUNTIME_DATABASE_URL: postgresql://workspace_runtime:workspace-test-password@127.0.0.1:5432/tloomberg_workspace_test
       WORKSPACE_TEST_DATABASE_NAME: tloomberg_workspace_test
       WORKSPACE_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_workspace_test
       WORKSPACE_EXPECTED_DATABASE_NAME: tloomberg_workspace_test
@@ -80,14 +81,20 @@ jobs:
         run: |
           python scripts/manage_commerce_migrations.py --apply
           python scripts/manage_commerce_migrations.py --check
-      - name: Create and migrate the dedicated User Workspace test database
+      - name: Create the dedicated User Workspace test database and restricted runtime role
         run: |
           python - <<'PY'
           import psycopg
           with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres", autocommit=True) as conn:
               conn.execute("CREATE DATABASE tloomberg_workspace_test")
+              conn.execute(
+                  "CREATE ROLE workspace_runtime LOGIN PASSWORD 'workspace-test-password' "
+                  "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+              )
           PY
-          python scripts/manage_workspace_migrations.py --apply
+      - name: Apply and verify User Workspace migrations with runtime grants
+        run: |
+          python scripts/manage_workspace_migrations.py --apply --grant-role workspace_runtime
           python scripts/manage_workspace_migrations.py --check
       - name: Verify Pro Workspace PostgreSQL persistence and tenant isolation
         run: python -m pytest -q tests/user_workspace
