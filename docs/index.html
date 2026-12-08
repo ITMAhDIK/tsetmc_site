@@ -1477,6 +1477,10 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {dedupedHolders.slice(0, 15).map(h => (
                       <tr key={`${h.id_scheme}-${h.shareholder_id}`} {...rowActivate(() => onOpenInvestor && onOpenInvestor(`${h.id_scheme}:${h.shareholder_id}`))} className="cursor-pointer hover:bg-[var(--bg-elevated)]" title="کلیک: پرتفوی این سهام‌دار">
+                      <td className="p-2">
+                        <FollowInvestorStar holder={h} followed={followedEntities.has(`investor:${h.id_scheme}:${h.shareholder_id}`)} busy={Boolean(followBusy[`investor:${h.id_scheme}:${h.shareholder_id}`])} onToggle={toggleFollow} compact />
+                      </td>
+
                         <td className="p-2">
                         <FollowInvestorStar holder={h} followed={followedEntities.has(`investor:${h.id_scheme}:${h.shareholder_id}`)} busy={Boolean(followBusy[`investor:${h.id_scheme}:${h.shareholder_id}`])} onToggle={toggleFollow} compact />
                       </td>
@@ -1521,6 +1525,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
               <table className="w-full text-xs text-right">
                 <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
                   <tr>
+                    <th className="p-2">★</th>
                     <th className="p-2">★</th>
                     <th className="p-2">نام سهام‌دار</th>
                     <th className="p-2">نوع</th>
