@@ -1019,7 +1019,15 @@
           cooldown_seconds:Number(cooldown),channels:['in_app'],is_enabled:true
         })});load();}catch(e){setError(e.message);}
       };
-      const investors=entities.filter(x=>x.entity_type==='investor');
+async entity=>{
+ if(!entity||entity.entity_type!=='investor')return;
+ setDossierEntity(String(entity.id));setDossierLoading(true);setDossier(null);setDossierError('');
+ try{
+  const res=await apiFetch('/api/v1/workspace/entities/'+encodeURIComponent(entity.id)+'/dossier');
+  setDossier(res);
+ }catch(e){setDossierError(e.message||'دریافت جزئیات سرمایه‌گذار انجام نشد.');}
+ finally{setDossierLoading(false);}
+}      const investors=entities.filter(x=>x.entity_type==='investor');
       const companies=entities.filter(x=>x.entity_type==='company');
       return (
         <section className="space-y-3 text-xs">
@@ -1064,7 +1072,24 @@
             {events.map(x=><div key={x.id} className="border-t border-[var(--border-subtle)] py-2">{x.payload?.title||x.source_event_ref||x.event_key} <small className="text-[var(--text-secondary)]">{fmtDate(x.observed_at)}</small></div>)}
             {!events.length&&<p className="text-[var(--text-secondary)]">هنوز رویدادی ثبت نشده است.</p>}
           </div>
-          <div className="text-[10px] text-[var(--text-secondary)]">ارزش‌گذاری تجمیعی و گراف روابط در فاز بعدی از API پرتفوی/مالکیت اضافه می‌شود. ارزش سبد چند سرمایه‌گذار می‌تواند هم‌پوشانی داشته باشد.</div>
+          {dossierLoading&&<LoadingState label="در حال دریافت جزئیات و ارزش پرتفوی افشاشده…"/>}
+          {dossierError&&<ErrorBox error={dossierError}/>}
+          {dossier&&(
+            <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-3">
+              <div className="flex justify-between items-center gap-2"><div><h2 className="font-bold">{dossier.investor?.canonical_name||'سرمایه‌گذار'}</h2><small className="text-[var(--text-secondary)] num">{dossier.investor?.id} · وضعیت هویت: {dossier.investor?.verification_status||'نامشخص'}</small></div><button type="button" onClick={()=>{setDossier(null);setDossierEntity('');}} className="px-2 py-1 border rounded border-[var(--border-subtle)]">بستن</button></div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>ارزش تأییدشده</small><div className="text-lg font-bold num">{fmtMoney(dossier.summary.confirmed_combined_value_rial,currency)}</div></div>
+                <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>ارزش پیوندهای احتمالی</small><div className="text-lg font-bold num">{fmtMoney(dossier.summary.probable_combined_value_rial,currency)}</div></div>
+                <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>موقعیت‌های تأییدشده</small><div className="text-lg font-bold num">{fmtNum(dossier.summary.confirmed_companies_count)}</div></div>
+                <div className="p-3 rounded bg-[var(--bg-elevated)]"><small>موقعیت‌های بدون قیمت</small><div className="text-lg font-bold num">{fmtNum(dossier.summary.positions_missing_price_count)}</div></div>
+              </div>
+              <p className="text-[10px] text-[var(--text-secondary)]">ارزش بر پایهٔ افشاهای سهام‌داری و قیمت معتبر منبع در تاریخ مشاهده است؛ بخش احتمالی جدا از بخش تأییدشده نمایش داده شده. این عدد NAV حساب معاملاتی نیست و تغییر افشا الزاماً به معنای معامله نیست.</p>
+              <div className="overflow-x-auto"><table className="w-full text-right"><thead><tr className="bg-[var(--bg-elevated)]"><th className="p-2">نماد</th><th className="p-2">تعداد سهام</th><th className="p-2">درصد مالکیت</th><th className="p-2">قیمت و تاریخ</th><th className="p-2">ارزش (ریال)</th><th className="p-2">وضعیت</th></tr></thead><tbody>
+                {[...(dossier.confirmed_positions||[]).map(x=>({...x,_tier:'تأییدشده'})),...(dossier.probable_positions||[]).map(x=>({...x,_tier:'پیوند احتمالی'}))].map((x,i)=><tr key={x.symbol+':'+i} className="border-t border-[var(--border-subtle)]"><td className="p-2 font-semibold text-blue-400 cursor-pointer" onClick={()=>onOpenStock(x.symbol)}>{x.symbol}</td><td className="p-2 num">{fmtNum(x.shares)}</td><td className="p-2 num">{x.ownership_percent_calculated==null?'—':fmtPct(x.ownership_percent_calculated)}</td><td className="p-2 num">{x.price==null?'—':fmtNum(x.price)} <small className="block text-[var(--text-secondary)]">{x.price_date_jalali||'—'}</small></td><td className="p-2 num">{x.holding_value_rial==null?'—':fmtMoney(x.holding_value_rial,'IRR')}</td><td className="p-2">{x.valuation_status==='valued'?'قیمت‌گذاری شد':'بدون قیمت'} · {x._tier}</td></tr>)}
+              </tbody></table></div>
+            </div>
+          )}
+          <div className="text-[10px] text-[var(--text-secondary)]">جمع ارزش چند سرمایه‌گذار دنبال‌شده ممکن است به‌دلیل سهام مشترک دوباره‌شماری شود؛ ارتباطات بین شناسه‌ها هنوز از API مالکیت متصل نشده است.</div>
         </section>
       );
     }
