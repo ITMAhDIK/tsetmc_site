@@ -225,8 +225,8 @@ services:
       APP_ENV: production
       WORKSPACE_DATABASE_URL: ${WORKSPACE_DATABASE_URL:?Set separate low-privilege Workspace runtime database URL}
       WORKSPACE_EXPECTED_DATABASE_NAME: ${WORKSPACE_EXPECTED_DATABASE_NAME:?Set dedicated Workspace database name}
-      WORKSPACE_TRUSTED_HOSTS: ${SAAS_TRUSTED_HOSTS:?Set explicit public hostnames}
-      WORKSPACE_ALLOWED_ORIGINS: ${SAAS_ALLOWED_ORIGINS:?Set explicit HTTPS origins}
+      WORKSPACE_TRUSTED_HOSTS: ${WORKSPACE_TRUSTED_HOSTS:?Set dashboard/API and SaaS hostnames}
+      WORKSPACE_ALLOWED_ORIGINS: ${WORKSPACE_ALLOWED_ORIGINS:?Set explicit HTTPS frontend origins}
       WORKSPACE_DB_POOL_MIN: ${WORKSPACE_DB_POOL_MIN:-1}
       WORKSPACE_DB_POOL_MAX: ${WORKSPACE_DB_POOL_MAX:-8}
       WORKSPACE_DB_POOL_TIMEOUT_SECONDS: ${WORKSPACE_DB_POOL_TIMEOUT_SECONDS:-5}
@@ -271,6 +271,7 @@ services:
         max-file: "5"
     networks:
       - saas-backend
+      - market-backend
 
   saas-api:
     image: ${SAAS_API_IMAGE:?Set an immutable SaaS API image reference (prefer a registry digest)}
@@ -702,3 +703,6 @@ networks:
     ipam:
       config:
         - subnet: 172.31.240.0/24
+  market-backend:
+    external: true
+    name: tloomberg-market-backend
