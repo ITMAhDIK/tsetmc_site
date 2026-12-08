@@ -15,6 +15,7 @@ import server
 from server import ApiError, SiteApi
 from site_api.dispatch import dispatch_api
 from site_api.market_service import MarketService
+import site_api.market_service as market_service_module
 
 
 @pytest.fixture
@@ -226,6 +227,34 @@ def test_market_watch_filters_and_paginates_with_existing_row_shape(market_api):
     assert len(payload["rows"]) == 1
     assert payload["rows"][0]["symbol"] == "فولاد"
     assert payload["rows"][0]["resolved_ownership_percent_sum"] == 65.0
+
+
+def test_market_watch_filters_by_official_sector_group(market_api, monkeypatch):
+    monkeypatch.setattr(
+        market_service_module,
+        "_instrument_codes_for_group",
+        lambda group_code: ("1001",) if group_code == "34" else (),
+    )
+    payload = market_api.market_watch(
+        {"group_code": ["34"], "limit": ["50"], "sort_by": ["market_value"]}
+    )
+    assert payload["total"] == 1
+    assert [row["symbol"] for row in payload["rows"]] == ["فولاد"]
+
+    unknown = market_api.market_watch({"group_code": ["99"], "limit": ["50"]})
+    assert unknown["total"] == 0
+    assert unknown["rows"] == []
+
+
+def test_market_watch_defaults_to_company_market_value_descending(market_api):
+    payload = market_api.market_watch({"limit": ["50"]})
+    assert [row["symbol"] for row in payload["rows"]] == ["فملی", "فولاد"]
+
+
+def test_market_watch_rejects_non_numeric_sector_identifier(market_api):
+    with pytest.raises(ApiError) as error:
+        market_api.market_watch({"group_code": ["automotive"]})
+    assert error.value.status == 422
 
 
 def test_symbol_search_keeps_existing_response_contract(market_api):
