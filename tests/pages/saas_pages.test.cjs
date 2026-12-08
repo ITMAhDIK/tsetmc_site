@@ -47,6 +47,16 @@ test('market dashboard has indices to the right of market, value sorting and a n
   assert.match(html, /className="market-index-shortcut" onClick=\{onOpenIndices\}/);
 });
 
+test('Pro personal portfolio and watchlist navigation is visible before entitlement resolves', () => {
+  const html = read('docs/index.html');
+  assert.match(html, /\{ id: 'my-portfolio', label: 'پورتفوی من' \}/);
+  assert.match(html, /\{ id: 'watchlist-pro', label: 'واچ‌لیست' \}/);
+  assert.match(html, /NAV_PAGES\.map\(n => \(/);
+  assert.doesNotMatch(html, /NAV_PAGES\.filter\(n => !\['my-portfolio','watchlist-pro'\]/);
+  assert.match(html, /page === 'my-portfolio' && \(proEntitled \?/);
+  assert.match(html, /page === 'watchlist-pro' && \(proEntitled \?/);
+});
+
 test('custom search suggestion lists support Up, Down, Enter and Escape keyboard navigation', () => {
   const html = read('docs/index.html');
   assert.match(html, /function handleSearchDropdownKeyDown\(/);
