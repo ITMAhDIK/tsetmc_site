@@ -33,6 +33,37 @@ test('browser auth uses same-origin API and never falls back to demo authenticat
   assert.match(html, /ثبت‌نام تا زمان انتشار نسخهٔ نهایی/);
 });
 
+test('market dashboard exposes an indices tab and server-backed official group filtering', () => {
+  const html = read('docs/index.html');
+  assert.match(html, /\{ id: 'market', label: 'نمای کلی بازار' \},\s*\{ id: 'indices', label: 'شاخص‌ها' \}/);
+  assert.match(html, /function IndicesPage\(\)/);
+  assert.match(html, /\{page === 'indices' && <IndicesPage \/>\}/);
+  assert.match(html, /sortBy \|\| 'market_value'/);
+  assert.match(html, /qs\.set\('group_code', selectedSector\)/);
+  assert.match(html, /matchingWatchGroups/);
+  assert.match(html, /aria-label="جستجو و دسته‌بندی بر اساس گروه بورسی"/);
+});
+
+test('subscription purchase requires the authenticated account phone to be verified', () => {
+  const html = read('docs/index.html');
+  assert.match(html, /function AccountAndPlansPage\(\{ authUser \}\)/);
+  assert.match(html, /id="subscription-phone"[^>]*required/);
+  assert.match(html, /const phoneVerified = Boolean\(authUser\?\.user\?\.phone_verified_at\)/);
+  assert.match(html, /normalizedPurchasePhone === verifiedPhone/);
+  assert.match(html, /return_to: '\.\.\/?purchase=1'/);
+  assert.match(html, /verified phone is required before purchase/);
+});
+
+test('GitHub Pages login clearly reports missing API and Google OAuth stays disabled', () => {
+  const html = read('docs/saas/index.html');
+  assert.match(html, /فقط فایل‌های استاتیک را میزبانی می‌کند/);
+  assert.match(html, /id="googleButton"[^>]*disabled/);
+  assert.match(html, /ورود با گوگل به‌زودی/);
+  assert.match(html, /const requestedPhone = authPageParams\.get\('phone'\)/);
+  assert.match(html, /candidate\.origin === window\.location\.origin/);
+  assert.match(html, /window\.location\.replace\(safeReturnUrl\)/);
+});
+
 test('admin console is same-origin, MFA-first and points to real API route families', () => {
   const html = read('docs/saas/admin.html');
   assert.match(html, /name="tloomberg-admin-api" content="same-origin"/);
