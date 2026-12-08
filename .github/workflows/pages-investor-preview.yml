@@ -153,7 +153,9 @@ jobs:
                   raise SystemExit(f"Missing responsive navigation or live investor network contract: {required}")
           if "function AccountMenuDrawer({ open, page," not in page:
               raise SystemExit("Account drawer does not receive the current page for active navigation")
-          if "<AccountMenuDrawer\\n            open={menuOpen}\\n            page={page}" not in page:
+          drawer_call_start = page.index("<AccountMenuDrawer")
+          drawer_call_end = page.index("/>", drawer_call_start)
+          if "page={page}" not in page[drawer_call_start:drawer_call_end]:
               raise SystemExit("App does not pass the current page into AccountMenuDrawer")
           drawer_settings = page[page.index("{view === 'settings' && ("):page.index("{view === 'faq' && (")]
           if 'پوستهٔ سایت' in drawer_settings:
