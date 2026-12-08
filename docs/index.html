@@ -7,6 +7,8 @@
   <title>تلومبرگ | تحلیل بازار و مالکیت سهام</title>
   <meta name="description" content="تلومبرگ؛ پلتفرم تحلیل بازار سرمایه، سهام‌داران، مالکیت و پرتفوی." />
   <meta name="tloomberg-auth-api" content="same-origin" />
+  <!-- Public pages use their configured same-origin API gateway; override this with an absolute HTTPS API origin when hosted separately. -->
+  <meta name="tloomberg-api-base" content="same-origin" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -73,9 +75,15 @@
     const ChartAccessContext = React.createContext({ allowed: false, onUpgrade: () => {} });
 
     // --- 1. API Client ---
-    const API_BASE = window.location.protocol.startsWith('http') && window.location.port === '8000'
+    const API_BASE_SETTING = (document.querySelector('meta[name="tloomberg-api-base"]')?.content || '').trim();
+    const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+    const API_BASE = API_BASE_SETTING === 'same-origin'
       ? ''
-      : 'http://127.0.0.1:8000';
+      : API_BASE_SETTING
+        ? API_BASE_SETTING.replace(/\\/+$/, '')
+        : (LOCAL_DEV_HOSTS.has(window.location.hostname)
+          ? (window.location.port === '8000' ? '' : 'http://127.0.0.1:8000')
+          : '');
     const AUTH_API_BASE_SETTING = (document.querySelector('meta[name="tloomberg-auth-api"]')?.content || '').trim();
     const AUTH_API_BASE = AUTH_API_BASE_SETTING === 'same-origin'
       ? (window.location.hostname.endsWith('.github.io') ? '' : window.location.origin)
