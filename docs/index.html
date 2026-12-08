@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>تلومبرگ | تحلیل بازار و مالکیت سهام</title>
   <meta name="description" content="تلومبرگ؛ پلتفرم تحلیل بازار سرمایه، سهام‌داران، مالکیت و پرتفوی." />
-  <meta name="tloomberg-auth-api" content="" />
+  <meta name="tloomberg-auth-api" content="same-origin" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -76,7 +76,10 @@
     const API_BASE = window.location.protocol.startsWith('http') && window.location.port === '8000'
       ? ''
       : 'http://127.0.0.1:8000';
-    const AUTH_API_BASE = (document.querySelector('meta[name="tloomberg-auth-api"]')?.content || '').trim().replace(/\/+$/, '');
+    const AUTH_API_BASE_SETTING = (document.querySelector('meta[name="tloomberg-auth-api"]')?.content || '').trim();
+    const AUTH_API_BASE = AUTH_API_BASE_SETTING === 'same-origin'
+      ? (window.location.hostname.endsWith('.github.io') ? '' : window.location.origin)
+      : AUTH_API_BASE_SETTING.replace(/\/+$/, '');
 
     async function apiFetch(path, options = {}) {
       const res = await fetch(`${API_BASE}${path}`, {
@@ -612,6 +615,8 @@
       const [selectedSector, setSelectedSector] = useState(savedMarketState.selectedSector || '');
       const [sectorOpen, setSectorOpen] = useState(Boolean(savedMarketState.selectedSector));
       const [sectorSearch, setSectorSearch] = useState(savedMarketState.sectorSearch || '');
+      const [sectorGroupQuery, setSectorGroupQuery] = useState('');
+      const [indicesOpen, setIndicesOpen] = useState(false);
       const limit = 50;
 
       useEffect(() => {
@@ -625,8 +630,9 @@
         const groups = new Map();
         Object.values(sectorRegistry?.instruments || {}).forEach(item => {
           const code = String(item.cSecVal || '').trim();
-          if (!code) return;
-          if (!groups.has(code)) groups.set(code, {code, label:item.lSecVal || code, instruments:[]});
+          const label = String(item.lSecVal || '').trim();
+          if (!code || !label) return;
+          if (!groups.has(code)) groups.set(code, {code, label, instruments:[]});
           groups.get(code).instruments.push(item);
         });
         return [...groups.values()].map(group => ({
@@ -636,6 +642,9 @@
       }, [sectorRegistry]);
 
       const selectedSectorGroup = sectorGroups.find(group => group.code === selectedSector) || null;
+      const matchingSectorGroups = sectorGroups.filter(group =>
+        group.label.toLocaleLowerCase('fa').includes(sectorGroupQuery.trim().toLocaleLowerCase('fa'))
+      ).slice(0, 12);
       const visibleSectorInstruments = (selectedSectorGroup?.instruments || []).filter(item => {
         const q = sectorSearch.trim().toLowerCase();
         return !q || String(item.symbol||'').toLowerCase().includes(q) ||
@@ -644,9 +653,9 @@
 
       useEffect(() => {
         window.history.replaceState({...window.history.state,marketDashboard:{
-          q,market,sortBy,sortDir,offset,selectedSector,sectorSearch
+          q,market,sortBy,sortDir,offset,selectedSector,sectorSearch,sectorGroupQuery
         }},'');
-      }, [q,market,sortBy,sortDir,offset,selectedSector,sectorSearch]);
+      }, [q,market,sortBy,sortDir,offset,selectedSector,sectorSearch,sectorGroupQuery]);
 
       useEffect(() => {
         apiFetch('/api/v1/market/overview').then(setOverview).catch(e => setError(e.message));
@@ -693,9 +702,8 @@
               <span className="stat-sub stat-sub--ok">منبع: SQLite محلی</span>
             </div>
             <div className="stat stat--muted">
-              <span className="stat-label">شاخص‌های بازار (TSE / IFB)</span>
-              <strong className="stat-value stat-value--sm">در انتظار اتصال فید</strong>
-              <span className="stat-sub">شاخص کل و حجم معاملات هنوز در داده‌های جمع‌آوری‌شده نیست.</span>
+              <button type="button" className="market-index-shortcut" onClick={() => setIndicesOpen(value => !value)} aria-expanded={indicesOpen}>شاخص‌ها</button>
+              {indicesOpen && <span className="stat-sub">در دست تعمیر</span>}
             </div>
           </section>
 
@@ -708,12 +716,21 @@
               <span className="panel-collapsible-chevron" aria-hidden="true">‹</span>
             </summary>
             <div className="panel-collapsible-body">
-              <div className="flex flex-wrap gap-2 mb-3">
-                <select aria-label="انتخاب گروه بورسی" value={selectedSector} onChange={e=>{setSelectedSector(e.target.value);setSectorSearch('');}} className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs min-w-56">
-                  <option value="">انتخاب گروه بورسی…</option>
-                  {sectorGroups.map(group=><option key={group.code} value={group.code}>{group.label} ({fmtNum(group.instruments.length)})</option>)}
-                </select>
-                {selectedSector && <input aria-label="جستجو در نمادهای گروه" value={sectorSearch} onChange={e=>setSectorSearch(e.target.value)} placeholder="جستجو در نمادهای گروه…" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs" />}
+              <div className="sector-group-picker mb-3">
+                <input type="search" aria-label="جستجوی گروه بورسی بر اساس نام" value={sectorGroupQuery} onChange={e=>setSectorGroupQuery(e.target.value)} placeholder="نام گروه بورسی را جستجو کنید…" autoComplete="off" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs w-full" />
+                {sectorGroupQuery.trim() && (
+                  <div className="sector-group-search-results" role="listbox" aria-label="گروه‌های منطبق">
+                    {matchingSectorGroups.length ? matchingSectorGroups.map(group=>(
+                      <button type="button" role="option" aria-selected={selectedSector===group.code} key={group.code} onClick={()=>{setSelectedSector(group.code);setSectorSearch('');setSectorGroupQuery('');}}>
+                        {group.label}
+                      </button>
+                    )) : <div className="sector-group-search-empty">گروهی با این نام پیدا نشد.</div>}
+                  </div>
+                )}
+                {selectedSector && selectedSectorGroup && (
+                  <div className="sector-group-selected"><span>{selectedSectorGroup.label}</span><button type="button" onClick={()=>{setSelectedSector('');setSectorSearch('');}}>حذف انتخاب</button></div>
+                )}
+                {selectedSector && <input aria-label="جستجو در نمادهای گروه" value={sectorSearch} onChange={e=>setSectorSearch(e.target.value)} placeholder="جستجو در نمادهای گروه…" className="px-3 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs w-full" />}
               </div>
               {!sectorRegistry ? (
                 <EmptyState icon="!" title="رجیستری رسمی گروه‌ها بارگذاری نشد" hint="فایل data/instrument_sectors.json در دسترس نیست." />
@@ -1888,7 +1905,7 @@
                                 <tr><td colSpan="4" className="p-3 text-center text-[var(--text-secondary)]">گروه رسمی قابل‌محاسبه‌ای وجود ندارد.</td></tr>
                               ) : portfolio.sector_affinity.official_groups.map(group => (
                                 <tr key={group.code}>
-                                  <td className="p-2"><div className="font-semibold">{group.label}</div></td>
+                                  <td className="p-2"><div className="font-semibold">{group.label || 'گروه نامشخص'}</div></td>
                                   <td className="p-2 num">{fmtPct(group.current_weight_pct, 2)}</td>
                                   <td className="p-2 num">{fmtPct(group.historical_affinity_pct, 2)}</td>
                                   <td className="p-2"><div className={group.rotation_direction === 'increasing' ? 'text-emerald-400' : group.rotation_direction === 'decreasing' ? 'text-rose-400' : 'text-[var(--text-secondary)]'}>{group.rotation_direction === 'increasing' ? 'افزایش خالص' : group.rotation_direction === 'decreasing' ? 'کاهش خالص' : 'خنثی'}</div><div className="num text-[10px]">{fmtMoney(group.recent_net_change_value_rial, currency)}</div></td>
@@ -2736,7 +2753,7 @@
               <section className="investor-network-affinity"><div className="investor-network-section-head"><div><h3>گرایش به گروه‌های بورسی</h3><p>امتیاز ترکیبی تخصیص فعلی، گرایش تاریخی و چرخش اخیر</p></div><span>محاسبهٔ سمت سرور</span></div>
                 {!sorted.length&&<div className="investor-network-state">برای این شناسه هنوز دادهٔ کافی برای نمایش گرایش گروهی وجود ندارد.</div>}
                 {!!sorted.length&&<div className="investor-network-bars">{sorted.slice(0,18).map((g,i)=>{
-                  const label=g.category_label||g.sector_label||g.group_label||g.label||g.code||g.category_id||g.sector_code||'گروه نامشخص';
+                  const label=g.category_label||g.sector_label||g.group_label||g.label||'گروه نامشخص';
                   const score=Number(g.interest_score??g.score??g.current_weight_pct??0);
                   return <div className="investor-network-bar-row" key={g.category_id||g.code||g.sector_code||g.group_code||label+i}>
                     <div className="investor-network-bar-label"><strong>{label}</strong><b>{toFa(score.toFixed(1))}</b></div>
@@ -2756,6 +2773,14 @@
     function AccountMenuDrawer({ open, page, onClose, demoMenuRole, authUser, dateMode, setDateMode, currency, setCurrency, theme, setTheme, onNavigate, onLogout }) {
       const [view, setView] = useState('home');
       const [supportExpanded, setSupportExpanded] = useState(true);
+      const [referralData, setReferralData] = useState(null);
+      const [referralLoading, setReferralLoading] = useState(false);
+      const [referralError, setReferralError] = useState('');
+      const demo = Boolean(demoMenuRole);
+      const user = authUser?.user || (authUser?.public_id ? authUser : null);
+      const authenticated = Boolean(authUser && !authUser.demo && user);
+      const signedIn = demo || authenticated;
+      const superadminPreview = demoMenuRole === 'superadmin' || authUser?.role === 'superadmin';
 
       const [rendered, setRendered] = useState(open);
       const [closing, setClosing] = useState(false);
@@ -2770,17 +2795,40 @@
         return () => window.clearTimeout(timer);
       }, [open]);
       useEffect(() => {
+        if (!open || view !== 'profile' || !signedIn) {
+          setReferralLoading(false);
+          return;
+        }
+        if (!AUTH_API_BASE) {
+          setReferralData(null);
+          setReferralError('برای بارگذاری کد دعوت و ذخیرهٔ اطلاعات حساب، اتصال API احراز هویت و Commerce روی دامنهٔ اصلی لازم است.');
+          return;
+        }
+        let active = true;
+        setReferralLoading(true);
+        setReferralError('');
+        fetch(`${AUTH_API_BASE}/api/v1/wallet/referrals`, {
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        })
+          .then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.detail || 'دریافت کد دعوت ناموفق بود.');
+            return payload;
+          })
+          .then(payload => { if (active) setReferralData(payload); })
+          .catch(error => { if (active) setReferralError(error.message); })
+          .finally(() => { if (active) setReferralLoading(false); });
+        return () => { active = false; };
+      }, [open, view, signedIn]);
+
+      useEffect(() => {
         if (!rendered) return;
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         return () => { document.body.style.overflow = previousOverflow; };
       }, [rendered]);
       if (!rendered) return null;
-      const demo = Boolean(demoMenuRole);
-      const user = authUser?.user || (authUser?.public_id ? authUser : null);
-      const authenticated = Boolean(authUser && !authUser.demo && user);
-      const signedIn = demo || authenticated;
-      const superadminPreview = demoMenuRole === 'superadmin' || authUser?.role === 'superadmin';
       const SettingChoice = ({ label, aLabel, aValue, bLabel, bValue, value, onChange }) => (
         <div className="app-drawer-setting-row">
           <span>{label}</span>
@@ -2803,9 +2851,7 @@
             <div className="app-drawer-scroll">
               {view === 'home' && (
                 <>
-                  <nav className="app-drawer-primary-nav" aria-label="ناوبری اصلی"><span>دسترسی سریع</span>
-                    {NAV_PAGES.filter(item => !['stock','account'].includes(item.id)).map(item => <button type="button" key={item.id} className={page===item.id?'is-active':''} onClick={() => { onNavigate(item.id); onClose(); }}><span>{item.label}</span><b>‹</b></button>)}
-                  </nav>
+
                   <section className="app-drawer-user-card">
                     <div className="app-drawer-user-avatar">{superadminPreview ? 'مد' : demo ? 'ک' : 'م'}</div>
                     <div className="app-drawer-user-copy">
@@ -2881,11 +2927,11 @@
                   </div>
                   <div className="app-drawer-detail-card">
                     <div className="app-drawer-card-title">دعوت از دوستان</div>
-                    <div className="app-drawer-invite-code">کد دعوت پس از ساخت حساب ایجاد می‌شود</div>
-                    <p className="app-drawer-note">پس از ثبت‌نام و تأیید شمارهٔ یک کاربر جدید با کد شما، ۱۰۰٬۰۰۰ تومان اعتبار هدیه به کیف پول شما اضافه می‌شود. هدیه قابل برداشت نیست و پیامک اطلاع‌رسانی برای دعوت‌کننده ارسال می‌شود.</p>
-                    <label className="app-drawer-field-label">شمارهٔ دوست برای دعوت</label>
-                    <input type="tel" disabled placeholder="پس از اتصال سرویس دعوت فعال می‌شود" />
-                    <button type="button" className="app-drawer-disabled-button" disabled>ثبت دعوت / کپی کد</button>
+                    <div className="app-drawer-invite-code">{referralLoading ? 'در حال دریافت کد دعوت…' : referralData?.code || (AUTH_API_BASE ? 'کد دعوت هنوز ایجاد نشده است' : 'کد دعوت پس از اتصال سرویس حساب نمایش داده می‌شود')}</div>
+                    {referralError && <p className="app-drawer-note" role="status">{referralError}</p>}
+                    {referralData?.summary && <p className="app-drawer-note">دعوت‌ها: {fmtNum(referralData.summary.total || 0)} · در انتظار: {fmtNum(referralData.summary.pending || 0)} · پاداش‌گرفته: {fmtNum(referralData.summary.rewarded || 0)}</p>}
+                    <p className="app-drawer-note">با تکمیل شرایط دعوت، ۱۰۰٬۰۰۰ تومان اعتبار هدیه به کیف پول شما اضافه می‌شود. این اعتبار در بخش هدیه ثبت می‌شود و قابل برداشت نقدی نیست.</p>
+                    {!signedIn && <p className="app-drawer-note">برای دریافت کد اختصاصی خود، ابتدا وارد حساب کاربری شو.</p>}
                   </div>
                   <div className="app-drawer-detail-card">
                     <div className="app-drawer-card-title">تاریخچهٔ کیف پول</div>
@@ -2967,11 +3013,13 @@
                 </section>
               )}
 
-              <div className="app-drawer-menu-end">
-                {signedIn ? <button type="button" className="app-drawer-logout" onClick={onLogout}>{demo ? 'خروج از حساب آزمایشی' : 'خروج از حساب'} <span>↪</span></button>
-                  : <a href="./saas/" className="app-drawer-footer-login">ورود به حساب کاربری</a>}
-                <small>اطلاعات مالی و دسترسی‌ها فقط پس از اتصال سرویس حساب نمایش داده می‌شوند.</small>
-              </div>
+              {view === 'home' && (
+                <div className="app-drawer-menu-end">
+                  {signedIn ? <button type="button" className="app-drawer-logout" onClick={onLogout}>{demo ? 'خروج از حساب آزمایشی' : 'خروج از حساب'} <span>↪</span></button>
+                    : <a href="./saas/" className="app-drawer-footer-login">ورود به حساب کاربری</a>}
+                  <small>اطلاعات مالی و دسترسی‌ها فقط پس از اتصال سرویس حساب نمایش داده می‌شوند.</small>
+                </div>
+              )}
             </div>
 
           </aside>
@@ -2995,7 +3043,7 @@
         const saved = window.localStorage.getItem('tloomberg-theme');
         if (saved === 'light' || saved === 'dark') return saved;
       } catch (_) {}
-      return 'light';
+      return 'dark';
     }
     function getInitialPreference(key, allowed, fallback) {
       try {
@@ -3059,6 +3107,7 @@
         const value = entry ? decodeURIComponent(entry.split('=').slice(1).join('=')) : '';
         return value === 'superadmin' || value === 'user' ? value : '';
       });
+      const hasAccountSession = Boolean(demoMenuRole || (authUser && !authUser.demo && (authUser.user || authUser.public_id)));
       const logoutDemoMenu = async () => {
         if (AUTH_API_BASE && authUser && !authUser.demo) {
           try {
@@ -3207,8 +3256,8 @@
                 <button type="button" className="app-theme-toggle" onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'تغییر به پوستهٔ روشن' : 'تغییر به پوستهٔ تیره'} title={theme === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره'} aria-pressed={theme === 'light'}>
                   <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span><small>{theme === 'dark' ? 'روشن' : 'تیره'}</small>
                 </button>
-                <div className="app-user-menu"><button type="button" className="app-menu-trigger" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-haspopup="dialog" aria-label="باز کردن منوی اصلی">
-                  <span className="app-menu-trigger-icon" aria-hidden="true">☰</span><strong>منو</strong><span className="app-menu-trigger-hint" aria-hidden="true">ناوبری و حساب</span>
+                <div className="app-user-menu"><button type="button" className="app-menu-trigger" onClick={() => { if (hasAccountSession) setMenuOpen(true); else window.location.assign('./saas/'); }} aria-expanded={hasAccountSession ? menuOpen : false} aria-haspopup={hasAccountSession ? 'dialog' : undefined} aria-label={hasAccountSession ? 'باز کردن منوی حساب کاربری' : 'ورود یا ثبت‌نام'}>
+                  <span className="app-menu-trigger-icon" aria-hidden="true">☰</span><strong>{hasAccountSession ? 'منو' : 'ورود یا ثبت‌نام'}</strong>
                 </button></div>
               </div>
             </div>
