@@ -13,39 +13,43 @@
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }
 
-    # Serve the browser and the API from one HTTPS origin. This preserves
-    # first-party HttpOnly cookies and avoids dependence on third-party cookies.
+    # Serve browser and APIs from one HTTPS origin for first-party secure session cookies.
     root * /srv/saas
 
-    # Never expose internal service endpoints, even through the /api/v1 prefix.
+    # Never expose internal service endpoints, even through versioned public prefixes.
     @private path /api/v1/internal/* /api/v1/notifications/internal/* /internal/* /openapi.json /docs /redoc
     handle @private {
         respond 404
     }
 
-    # Identity is a separate upstream and owns all browser authentication routes.
-    # Strip only the /api/v1 prefix so Identity receives /auth/* unchanged.
+    # Identity owns public browser authentication routes; strip API version prefix.
     @identity path /api/v1/auth /api/v1/auth/*
     handle @identity {
         uri strip_prefix /api/v1
         reverse_proxy identity-api:8000
     }
 
-    # Commercial APIs are served by the independent Subscription & Payment service.
+    # Subscription, payment and wallet endpoints.
     @commerce path /api/v1/payments /api/v1/payments/* /api/v1/wallet /api/v1/wallet/* /api/v1/plans /api/v1/subscriptions
     handle @commerce {
         uri strip_prefix /api/v1
         reverse_proxy commerce-api:8000
     }
 
-    # Notification inbox and preferences are served by the isolated Notification service.
+    # Notification inbox and preferences.
     @notifications path /api/v1/notifications /api/v1/notifications/*
     handle @notifications {
         uri strip_prefix /api/v1
         reverse_proxy notification-api:8000
     }
 
-    # CRM APIs are routed to the isolated CRM service.
+    # Pro Workspace owns the complete versioned route; preserve /api/v1 here.
+    @workspace path /api/v1/workspace /api/v1/workspace/*
+    handle @workspace {
+        reverse_proxy workspace-api:8000
+    }
+
+    # CRM routes are routed to the isolated CRM service.
     @crm path /api/v1/crm /api/v1/crm/*
     handle @crm {
         uri strip_prefix /api/v1
@@ -56,8 +60,6 @@
     handle_path /api/v1/* {
         reverse_proxy saas-api:8000
     }
-
-    # Private API paths are denied above; only named public API prefixes are proxied.
 
     try_files {path} {path}/ /index.html
     file_server
