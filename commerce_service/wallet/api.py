@@ -15,7 +15,7 @@ class WithdrawalBody(BaseModel):
     bank_account_id: UUID
 
 class ReferralAttachBody(BaseModel):
-    code: str = Field(min_length=4,max_length=24)
+    code: str = Field(min_length=6,max_length=6,pattern=r"^[0-9]{6}$")
 
 @router.get("")
 def wallet(user=Depends(current_user),conn=Depends(get_conn)):
