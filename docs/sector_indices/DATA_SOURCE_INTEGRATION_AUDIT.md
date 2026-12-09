@@ -139,9 +139,10 @@ Total Return remains blocked while verified cash-dividend events are missing. Ph
 
 Latest completed CI on the current feature branch:
 
-- Run [48381684602](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48381684602), commit 1400f0d04dae3912fca45185872073f192763697: **9 focused snapshot/export tests passed**; **499 full project tests passed**.
-- The focused set covers WAL-scoped snapshot behavior, read-only source and sidecar preservation, read-only source audit, manifest/checksum export, source row-basis preservation and related guards.
-- The test uses a small synthetic SQLite fixture. It is not a production database audit.
+- Run [48382361760](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48382361760), commit a804642fa7bace9af276108c85990f2cbb8e33f8: both the focused snapshot/export test stage and the full project test stage completed successfully.
+- This run includes a new compatibility test using the original `corporate_actions` DDL from the repository, without the later `event_date`, `effective_date`, `share_change_amount`, `source`, `verification_status`, and `notes` columns. It confirms that the exporter falls back to the original `date` field and preserves the missing extended evidence as NULL/empty output rather than requiring a migration.
+- The immediately preceding completed run [48381684602](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48381684602), commit 1400f0d04dae3912fca45185872073f192763697, reported **9 focused tests passed** and **499 full project tests passed** before that extra compatibility test was added.
+- These tests use small synthetic SQLite fixtures. They are not a production database audit.
 
 Intermediate failed CI attempts during development exposed and corrected:
 1. A shares date predicate incorrectly qualified the alias twice (s.s.date).
