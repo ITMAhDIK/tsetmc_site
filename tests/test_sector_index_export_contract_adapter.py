@@ -286,6 +286,51 @@ def test_checksum_tampering_is_rejected_before_staging(tmp_path):
     assert not (tmp_path/"staging.sqlite").exists()
 
 
+def test_duplicate_logical_price_rows_are_rejected_without_publishing_staging_db(tmp_path):
+    bundle=make_bundle(tmp_path/"bundle")
+    manifest_path=bundle/"manifest.json"
+    manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    price_item=next(item for item in manifest["datasets"] if item["dataset"]=="prices")
+    price_path=bundle/price_item["path"]
+    rows=[]
+    with gzip.open(price_path,"rt",encoding="utf-8",newline="") as stream:
+        reader=csv.DictReader(stream)
+        columns=reader.fieldnames
+        rows=list(reader)
+    rows.append(dict(rows[0]))
+    with gzip.open(price_path,"wt",encoding="utf-8",newline="") as stream:
+        writer=csv.DictWriter(stream,fieldnames=columns,lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+    digest=hashlib.sha256(price_path.read_bytes()).hexdigest()
+    price_item["row_count"]=2
+    price_item["unique_key_count"]=2
+    price_item["duplicate_key_count"]=0
+    price_item["sha256"]=digest
+    price_item["size_bytes"]=price_path.stat().st_size
+    compact=next(item for item in manifest["files"] if item["path"]==price_item["path"])
+    compact.update({"sha256":digest,"size_bytes":price_path.stat().st_size,"row_count":2})
+    manifest_path.write_text(json.dumps(manifest),encoding="utf-8")
+
+    checksum_rows=[]
+    for item in manifest["datasets"]:
+        file_path=bundle/item["path"]
+        checksum_rows.append((hashlib.sha256(file_path.read_bytes()).hexdigest(),item["path"]))
+    checksum_rows.append((hashlib.sha256(manifest_path.read_bytes()).hexdigest(),"manifest.json"))
+    (bundle/"checksums.sha256").write_text(
+        "".join(f"{value}  {relative}\n" for value,relative in sorted(checksum_rows,key=lambda pair:pair[1])),
+        encoding="ascii",
+    )
+
+    target=tmp_path/"staging"/"must-not-exist.sqlite"
+    with pytest.raises(ExportBundleError,match="duplicate logical key"):
+        stage_export_bundle(bundle,target)
+    assert not target.exists()
+    assert not list(target.parent.glob(".must-not-exist.sqlite.staging-*"))
+
+
 def test_rejects_nonfull_bundle_and_existing_staging_target(tmp_path):
     bundle=make_bundle(tmp_path/"bundle")
     manifest_path=bundle/"manifest.json"
