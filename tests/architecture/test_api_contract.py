@@ -67,7 +67,7 @@ def test_contract_manifest_has_unique_method_and_path_pairs(contract):
     assert contract["contract_version"] == 1
     assert contract["base_path"] == "/api/v1"
     assert contract["baseline_commit"] == "ff062cf18fa4953ddd9bebeb9cbbb776741a8258"
-    assert len(routes) == 27
+    assert len(routes) == 28
     assert len(keys) == len(set(keys))
 
 
