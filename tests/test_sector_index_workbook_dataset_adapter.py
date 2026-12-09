@@ -10,7 +10,7 @@ from sector_index_service.adapters.workbook_dataset_adapter import (
 )
 
 
-def make_workbook(path, ins_code, rows, *, action_status="source_feed", share_rows=None, data_gaps=None):
+def make_workbook(path, ins_code, rows, *, action_status="source_feed", share_rows=None, data_gaps=None, prices_rows=None):
     workbook = Workbook()
     metadata = workbook.active
     metadata.title = "metadata"
@@ -23,6 +23,15 @@ def make_workbook(path, ins_code, rows, *, action_status="source_feed", share_ro
         holdings.append(["SYM", day, price, day])
         # Holder rows repeat the same official closing price; they must deduplicate.
         holdings.append(["SYM", day, price, day])
+
+    if prices_rows is not None:
+        prices = workbook.create_sheet("prices")
+        prices.append([
+            "ins_code", "date_gregorian", "date_jalali", "p_closing",
+            "is_trading_day", "price_basis", "source_endpoint", "data_status",
+        ])
+        for row in prices_rows:
+            prices.append([ins_code, *row])
 
     company = workbook.create_sheet("company_history")
     company.append(["symbol", "date_gregorian", "total_company_shares"])
@@ -338,6 +347,66 @@ class WorkbookDatasetAdapterTests(unittest.TestCase):
             ["2026-01-01", "2026-01-05"],
         )
         self.assertTrue(any("conflicting issued-share counts" in warning for warning in group.warnings))
+
+
+    def test_dedicated_prices_sheet_is_primary_and_no_trade_references_are_not_fresh_closes(self):
+        official_basis = "raw_unadjusted_official_close"
+        endpoint = "ClosingPrice/GetClosingPriceDailyList"
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 999)],  # Legacy holder-row value must not override official prices.
+            prices_rows=[
+                ("2026-01-01", "1404/10/11", 100, True, official_basis, endpoint, "observed"),
+                ("2026-01-02", "1404/10/12", 110, True, official_basis, endpoint, "observed"),
+                ("2026-01-02", "1404/10/12", 110, True, official_basis, endpoint, "observed"),
+                ("2026-01-03", "1404/10/13", 115, False, official_basis, endpoint, "no_trade_reference"),
+                ("2026-01-05", "1404/10/15", 120, True, official_basis, endpoint, "observed"),
+                ("2026-01-06", "1404/10/16", 130, True, "adjusted_close", endpoint, "observed"),
+            ],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2026-01-01", 200), ("2026-01-02", 210), ("2026-01-05", 220)],
+        )
+
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        a_rows = {
+            row.date: row.close for row in group.observations
+            if row.instrument_id == self.ids[0]
+        }
+        self.assertEqual(a_rows, {
+            "2026-01-01": 100.0,
+            "2026-01-02": 110.0,
+            "2026-01-05": 120.0,
+        })
+        self.assertNotIn("2026-01-03", a_rows)  # no_trade_reference is not a fresh close
+        self.assertNotIn("2026-01-06", a_rows)  # adjusted basis is not silently mixed
+        self.assertTrue(any("no_trade_reference" in warning for warning in group.warnings))
+        self.assertTrue(any("unsupported_price_basis" in warning for warning in group.warnings))
+
+    def test_conflicting_dedicated_daily_prices_are_excluded(self):
+        official_basis = "raw_unadjusted_official_close"
+        endpoint = "ClosingPrice/GetClosingPriceDailyList"
+        make_workbook(
+            self.dataset / f"A_{self.ids[0]}.xlsx", self.ids[0],
+            [("2026-01-01", 100), ("2026-01-02", 110)],
+            prices_rows=[
+                ("2026-01-01", "1404/10/11", 100, True, official_basis, endpoint, "observed"),
+                ("2026-01-02", "1404/10/12", 110, True, official_basis, endpoint, "observed"),
+                ("2026-01-02", "1404/10/12", 110, True, official_basis, endpoint, "observed"),
+                ("2026-01-02", "1404/10/12", 111, True, official_basis, endpoint, "observed"),
+            ],
+        )
+        make_workbook(
+            self.dataset / f"B_{self.ids[1]}.xlsx", self.ids[1],
+            [("2026-01-01", 200), ("2026-01-02", 210)],
+        )
+        group = load_workbook_dataset(self.dataset, self.reference)["10"]
+        a_dates = {
+            row.date for row in group.observations if row.instrument_id == self.ids[0]
+        }
+        self.assertEqual(a_dates, {"2026-01-01"})
+        self.assertTrue(any("conflicting same-day close" in warning for warning in group.warnings))
 
 if __name__ == "__main__":
     unittest.main()
