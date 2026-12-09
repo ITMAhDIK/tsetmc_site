@@ -114,7 +114,7 @@ Import entry point:
 
 The staging path must be explicit, new and separate from the operational Sidecar. The adapter:
 
-1. Requires contract v1.0 and required manifest metadata.
+1. Requires contract v1.0, required manifest metadata and origin lineage from the scoped snapshot helper; arbitrary manually copied or unscoped databases are rejected.
 2. Verifies SHA-256 for every declared file and manifest.
 3. Rejects path traversal, schema/column mismatch, row-count mismatch and invalid numeric/date/ID values.
 4. Validates observed and sampled share bases separately.
