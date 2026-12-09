@@ -113,6 +113,49 @@ This targeted test does not certify historical group membership or complete cash
 The previous Phase 1–3 workflow used 48 workbooks and is outside the current authorized sample. Its prior evidence (including [run 47550644786](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644786)) is historical only and must not supersede the current exact-47 report. No further 48-file or 249-file run is authorized under the current task.
 
 
+## Latest exact-47 Phase 1–3 real-workbook result (2026-12-09)
+
+**Workflow:** [48396535206](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396535206) — completed successfully on branch `own_index`, commit `4bdad85724594ef65f3ee6b27e63e7174da32a75`. The machine-readable artifact is `sector-index-phase123-47-real-data-report` (artifact ID `16334600584`).
+
+This run supersedes the earlier exact-47 integration result for the current authorized scope. It checked out dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2` and selected exactly the 47 smallest XLSX files pinned by the current manifest.
+
+| Measure | Result |
+|---|---:|
+| Selected workbooks | 47 / 47 |
+| Selected workbook bytes | 651,422,876 |
+| File-integrity failures | 0 |
+| Workbook-structure failures | 0 |
+| Workbooks mapped to a current sector code | 47 / 47 |
+| Unmapped workbooks | 0 |
+| Conflicting workbook group metadata | 0 |
+| Sector groups exercised | 20 |
+| Groups completing all four series through Phase 1, 2 and 3 | 11 |
+| Groups with valid-prefix Phase 1/3 comparison before a data block | 9 |
+| Groups with verified Phase 1–3 integration behavior | 20 |
+| Unexpected integration errors / warnings | 0 / 0 |
+
+The separate TSETMC sector-resolution audit resolved 21 workbooks that were absent from the base sector reference by using explicit current `cSecVal/lSecVal` metadata. This is a current classification snapshot only; it does not establish effective-dated historical group membership.
+
+Nine groups correctly stopped at the configured three-session stale-price limit. Phase 1 and Phase 3 stopped at the same missing active observation; Phase 3 wrote no point for the failed date, did not advance the checkpoint, and resumed idempotently. The blocking observations were:
+
+| Group | Workbook / symbol | First blocking date |
+|---|---|---|
+| 27 | فجر2 — `33973158128384967` | 2026-11-10 |
+| 29 | وتوشه3 — `32558370076411121` | 2026-11-10 |
+| 31 | بكاب — `70219663893822560` | 2009-04-28 |
+| 34 | ختور — `50185721305191887` | 2026-11-10 |
+| 44 | جم2 — `10589770805157298` | 2026-11-10 |
+| 54 | کپشیر — `57639364758870873` | 2026-11-11 |
+| 56 | وسپه3 — `15395217608228230` | 2026-11-09 |
+| 66 | ملت — `13611044044646901` | 2026-11-10 |
+| 70 | ثامان3 — `33691604510941113` | 2026-11-10 |
+
+The workflow conclusion `success` means the controlled integration and fail-closed assertions passed. The report conclusion is still `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`: these nine group histories are not complete across the selected input horizon.
+
+The run explicitly reports `historical_membership_verified=false` and `complete_cash_dividend_history_verified=false`. Its dividend fixture is synthetic and only proves the Phase 1/2/3 integration path; it does not certify actual dividends or production Total Return. This run is not production-data validation and does not authorize a full backfill or publication.
+
+---
+
 ## Current exact-47 workbook acceptance scope (2026-12-09)
 
 The only authorized workbook set is the 47-file manifest `tests/fixtures/sector_index_phase123_47_manifest.json` (dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`). The Phase 0 TSV manifest is now generated from those same 47 entries; the two manifests must remain identical by filename and expected size. The previously appended 48th workbook is excluded. The Phase 1–3 workflow asserts exactly 47 files and uploads a 47-file report. The current 47-file result remains a controlled dataset integration test, not production coverage, historical membership certification, or dividend verification.
