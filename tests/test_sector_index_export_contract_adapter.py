@@ -190,7 +190,9 @@ def make_bundle(root: Path) -> Path:
 
     reconciliation_path = root/"quality"/"reconciliation.json"
     reconciliation_path.write_text(json.dumps({
-        "scope":"synthetic test only","eligible_ordinary_equity_count":1,
+        "scope":"synthetic test only",
+        "universe_categories":[{"market":"TSE","kind":"ordinary_equity","decision":"eligible","instruments":1}],
+        "eligible_ordinary_equity_count":1,
         "eligible_missing_current_sector_code":0,
         "historical_membership_status":"not supplied",
     }), encoding="utf-8")
