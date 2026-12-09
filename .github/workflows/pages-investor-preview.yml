@@ -181,9 +181,17 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'my-portfolio', 'watchlist-pro', 'investor-history', 'investor-network', 'account']
+          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'my-portfolio', 'watchlist-pro', 'investor-history', 'investor-network', 'investor-network-47-lab', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
+          if "شبکه تعاملی · آزمایش داده" not in page or './labs/investor-network-47.html' not in page:
+              raise SystemExit("Isolated 47-workbook investor lab tab is not wired")
+          for required_lab_asset in ("docs/labs/investor-network-47.html",
+                                     "docs/labs/investor-network-47.js",
+                                     "docs/labs/investor-network-47.css",
+                                     "docs/labs/investor-network-47-config.js"):
+              if not Path(required_lab_asset).is_file() or Path(required_lab_asset).stat().st_size == 0:
+                  raise SystemExit(f"Missing investor lab asset: {required_lab_asset}")
           share_start = page.index("function ShareholderIntelligencePage")
           share_end = page.index("function PortfolioReconstructionPage", share_start)
           if "<AdvancedScreenerPanel onOpenStock={onOpenStock} />" not in page[share_start:share_end]:
@@ -222,6 +230,11 @@ jobs:
               raise SystemExit("Primary navigation is not centered")
           PY
           node --check /tmp/tloomberg-auth.js
+
+      - name: Validate isolated investor workbook lab JavaScript
+        run: |
+          node --check docs/labs/investor-network-47.js
+          node --check docs/labs/investor-network-47-config.js
 
       - name: Upload static investor preview
         uses: actions/upload-pages-artifact@v4
