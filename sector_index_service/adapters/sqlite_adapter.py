@@ -347,6 +347,7 @@ def load_group_inputs(
             dividend_verify = _choose(dividend_cols, ("verification_status", "verified", "status"))
             if all((dividend_id, dividend_date, dividend_cash, dividend_verify)):
                 dividend_source = (candidate, dividend_id, dividend_date, dividend_cash, dividend_verify)
+                has_authoritative_dividend_source = True
                 break
         separate_dividend_rows = []
         separate_dividend_keys: set[tuple[str, str]] = set()
@@ -392,6 +393,11 @@ def load_group_inputs(
             old_col = _choose(cols, ("old_total_shares", "old_shares"))
             new_col = _choose(cols, ("new_total_shares", "new_shares"))
             cash_col = _choose(cols, ("cash_per_share", "dividend_per_share"))
+            if (
+                id_col and date_col in {"effective_date", "ex_date"}
+                and type_col and verify_col and cash_col
+            ):
+                has_authoritative_dividend_source = True
             if id_col and date_col and type_col:
                 query = f'SELECT * FROM "corporate_actions" ORDER BY "{date_col}"'
                 for row in conn.execute(query):
@@ -421,11 +427,15 @@ def load_group_inputs(
                     verified = _verified(row[verify_col]) if verify_col else False
                     if action_type == CorporateActionType.CASH_DIVIDEND:
                         dividend_rows_seen += 1
-                        # Only an explicitly effective-dated or ex-dated action can
-                        # be used as dividend evidence; event_date/date are not
-                        # silently promoted to an ex-date.
-                        if date_col in {"effective_date", "ex_date"}:
-                            has_authoritative_dividend_source = True
+                        # Never promote a generic event date to an ex/effective date.
+                        if date_col not in {"effective_date", "ex_date"}:
+                            dividend_rows_valid = False
+                            all_dividend_rows_verified = False
+                            warnings.append(
+                                f"Cash-dividend evidence for {instrument_id} on {row[date_col]} "
+                                "has no authoritative ex/effective-date column."
+                            )
+                            continue
                         try:
                             date.fromisoformat(str(row[date_col]))
                             if not cash_col:
@@ -452,7 +462,6 @@ def load_group_inputs(
         total_return_ready = bool(
             certify_total_return_history
             and has_authoritative_dividend_source
-            and dividend_rows_seen > 0
             and all_dividend_rows_verified
             and dividend_rows_valid
         )
