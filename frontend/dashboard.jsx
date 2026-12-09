@@ -2046,20 +2046,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
                           </table>
                         </div>
                       </div>
-                      <div className="p-3 text-[10px] text-[var(--text-secondary)] space-y-1">
-                        <div>تعداد موقعیت ارزش‌گذاری‌شده: {fmtNum(portfolio.sector_affinity.data_quality?.valued_positions)}؛ تعارض هویت: {fmtNum(portfolio.sector_affinity.data_quality?.identity_conflicts)}؛ تعارض CISIN: {fmtNum(portfolio.sector_affinity.data_quality?.cisin_alias_conflicts)}؛ تغییرات قابل‌استفاده برای چرخش: {fmtNum(portfolio.sector_affinity.data_quality?.rotation_eligible)}.</div>
-                        <div>وزن امتیاز: ۵۰٪ تخصیص فعلی، ۳۰٪ گرایش تاریخی با نیمه‌عمر شش‌ماهه و ۲۰٪ چرخش خالص ۹۰ روز اخیر. تغییر خالص تعداد سهام × قیمت مرجع است، نه قیمت اجرای معامله.</div>
-                        {(portfolio.sector_affinity.warnings || []).map(warning => <div key={warning} className="text-amber-300">{warning}</div>)}
-                      </div>
                     </>
-                  )}
-                </section>
-              )}
-
-              {portfolio.historical_summary && (
-                <section className="portfolio-history-panel rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden">
-                  <div className="p-3 border-b border-[var(--border-subtle)]">
-                    <h3 className="font-bold text-sm">تاریخچهٔ تمام نمادهای مشاهد                    </>
                   )}
                 </section>
               )}
