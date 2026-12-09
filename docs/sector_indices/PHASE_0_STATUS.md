@@ -1,7 +1,7 @@
 # Phase 0 — Data Audit Status
 
 **Branch:** `own_index`  
-**Status:** Audit tooling is implemented. The exact-47 Phase 1–3 real-workbook integration validation completed successfully (run 48396535206). The dedicated Phase 0 workbook audit has been re-triggered with a 60-minute limit (run 48408252376; in progress when this document was updated). Live production SQLite acceptance remains pending.
+**Status:** The dedicated exact-47 workbook structural audit (run 48408252376) and exact-47 Phase 1–3 integration (run 48396535206) both completed successfully. These are controlled workbook/sample results only. Live production SQLite acceptance remains pending.
 
 ## Implemented
 
@@ -36,6 +36,24 @@ The prior dedicated Phase 0 workflow [run 48395825664](https://github.com/ITMAhD
 The workflow time limit was increased from 12 to 60 minutes in commit `f270abdf0c4c108fe2180899efeb72589912d817`. This change does not alter the manifest or audit logic. It automatically triggered [run 48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376), restricted to the 47 entries in `sector_index_phase0_workbooks.tsv`. At the time of this document update, compilation and synthetic SQLite tests had passed and the real-workbook audit step was in progress. Its result is not counted as complete until GitHub Actions reports a final conclusion and the report artifact is available.
 
 The Phase 1–3 exact-47 workflow [run 48396535206](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396535206) remains a separate, successful cross-phase integration result; it does not substitute for this dedicated Phase 0 workbook audit or the live production SQLite audit.
+
+## Final dedicated exact-47 workbook audit (2026-12-10)
+
+The dedicated Phase 0 workbook audit is [run 48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376) and completed successfully. Its artifact is `sector-index-phase0-workbook-audit` (artifact ID `16338381941`).
+
+| Measure | Result |
+|---|---:|
+| Authorized workbooks | 47 / 47 |
+| Total selected bytes | 651,422,876 |
+| Required sheet/schema failures | 0 |
+| Exact JSON/TSV manifest match | Yes |
+| Dataset source commit | `679ecac29ecf182da00c64c2400ef84664947ab2` |
+
+The artifact was inspected directly. Each selected workbook has the eight legacy sheets required by the Phase 0 schema (`company_history`, `shareholders`, `holdings_history`, `corporate_actions`, `reconciliation`, `data_gaps`, `errors`, `metadata`). None of the 47 contains a dedicated `prices` worksheet. This is a structural result, not proof that `holdings_history.price` contains every official daily close. The selected workbooks are shareholder-history exports and cannot substitute for a dedicated daily-price archive.
+
+The nine blocked target workbooks do have `holdings_history` and `company_history` rows extending into Jalali 1405/08. That proves the holder/share snapshots continue after the reported stop dates for most targets; it does not prove a daily close exists on each intervening session.
+
+Run 48408252376 supersedes the earlier Phase 0 job 48395825664 whose real-workbook step was cancelled. The old cancellation is historical only.
 
 ## Remaining acceptance gate
 
