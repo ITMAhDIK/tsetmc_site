@@ -201,7 +201,7 @@ jobs:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           if "investor-network-47-lab" in page or "./labs/investor-network-47.html" in page:
               raise SystemExit("Removed Excel investor lab must not be part of the dashboard")
-          if "tsetmc-affinity-test-data" in page or "SELECTED_47" in page or "holdings_history" in page:
+          if ("tsetmc-" + "affinity-test-data") in page or "SELECTED_47" in page or "holdings_history" in page:
               raise SystemExit("Workbook-based investor network references remain in the dashboard")
           for required_network in ("/api/v1/investor-network", "source !== 'sqlite_sidecar'",
                                    "window.vis.Network", "networkRef.current", "inw-live-graph"):
