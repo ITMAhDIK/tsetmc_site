@@ -1,7 +1,7 @@
 # Phase 0 → Phase 1 → Phase 2 Integration Report
 
 **Branch:** `own_index`  
-**Latest integration workflow:** [47423795632](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423795632)  
+**Latest synthetic integration workflow:** [47423795632](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423795632)  
 **Result:** **PASS for the tested source contract and scenarios.**
 
 ## What the integration test does
@@ -72,6 +72,24 @@ The additional Phase 1–3 integration run is [47437483034](https://github.com/I
 
 The overall report is `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`, not a production pass. Missing price observations and the 21 unresolved sector mappings remain source-data blockers. Historical membership and complete verified cash-dividend coverage are still not certified by this test.
 
+
+## Current exact-47 Phase 1–3 real-data result (2026-12-09)
+
+The current exact-47 workflow is [48396535206](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396535206), on `own_index` commit `4bdad85724594ef65f3ee6b27e63e7174da32a75`. It completed successfully and uploaded artifact `sector-index-phase123-47-real-data-report` (artifact ID `16334600584`). This result supersedes the earlier 47-file run described above for the current authorized sample.
+
+- Exactly 47 workbooks (651,422,876 bytes) were checked from dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`.
+- File-integrity failures: 0. Workbook-structure failures: 0.
+- All 47 workbooks were mapped to a current sector code; there were 0 unmapped workbooks and 0 conflicting metadata records.
+- The 47 instruments exercised 20 current sector groups. The sector-resolution audit used explicit current TSETMC `cSecVal/lSecVal` metadata to resolve 21 instruments previously absent from the base reference. This is not historical membership evidence.
+- Eleven groups completed all four series through the Phase 1/2/3 pipeline. Nine other groups passed the Phase 1/3 valid-prefix comparison and correctly failed closed at a stale-price gap exceeding the three-session limit.
+- Phase 2 persistence/event adaptation and checkpoint safety were verified for all 20 groups. Failed sessions produced no partial index point and did not advance their checkpoints; retry/resume was idempotent.
+- Unexpected integration errors and warnings: 0.
+
+The overall result remains `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`, not a production pass. The report explicitly leaves historical membership and complete verified cash-dividend history unverified. The synthetic dividend fixture is integration-only and does not support real Total Return publication.
+
+For the exact blocking symbols, dates and price-coverage percentages, see the current run table in `PHASE_3_STATUS.md`. The older run [47437483034](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47437483034) and its 26-mapped/21-unmapped counts are historical and must not be used as the current exact-47 result.
+
+---
 
 ## Current authorized sample correction (2026-12-09)
 
