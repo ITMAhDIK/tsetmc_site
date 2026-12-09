@@ -294,7 +294,7 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
             dividend_cols = set(tables[candidate])
             dividend_fields = {
                 "instrument_id": _pick(dividend_cols, ("ins_code", "instrument_id")),
-                "effective_date": _pick(dividend_cols, ("ex_date", "effective_date", "date")),
+                "effective_date": _pick(dividend_cols, ("ex_date", "effective_date")),
                 "cash_per_share": _pick(dividend_cols, ("cash_per_share", "dividend_per_share", "amount_per_share")),
                 "verification": _pick(dividend_cols, ("verification_status", "verified", "status")),
             }
@@ -315,11 +315,16 @@ def audit_database(db_path, reference_path=REFERENCE_DEFAULT):
             "corporate_actions": action_contract,
             "cash_dividend_source": dividend_contract,
             "price_indices_structurally_loadable": price_index_ready,
+            "dividend_source_schema_present": dividend_contract["ready"],
             "total_return_structurally_loadable": total_return_ready,
+            "total_return_history_certified": False,
+            "total_return_ready": False,
             "membership_is_historical": False,
             "limitations": [
                 "The sector table/reference is a current snapshot unless a dated classification-history source is separately supplied.",
                 "Structural readiness does not establish row-level completeness, point-in-time action verification, or final production suitability.",
+                "This auditor never certifies Total Return: a schema match is not evidence of complete verified dividend rows or complete dividend-free intervals.",
+                "Generic date/event_date columns are not promoted to cash-dividend Ex-dates; only ex_date/effective_date is considered structurally usable.",
             ],
         }
         phase2_membership_contract = contract_source("sector_index_constituents", {
