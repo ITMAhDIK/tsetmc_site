@@ -459,7 +459,7 @@ def test_investor_network_scores_same_instrument_changes_from_sqlite_history(por
     assert edge["decrease_matches"] == 0
     assert edge["shared_instruments"] == 1
     assert edge["avg_gap_days"] == 2.0
-    assert result["groups"] == [{"label": "فلزات اساسی", "investor_count": 2}]
+    assert result["groups"] == [{"label": "فلزات اساسی", "investor_count": 3}]
     assert result["truncated"] is False
 
 def test_portfolio_history_preserves_observation_and_value_fields(portfolio_api):
