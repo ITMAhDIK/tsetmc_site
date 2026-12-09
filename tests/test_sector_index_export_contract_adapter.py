@@ -14,6 +14,7 @@ from sector_index_service.adapters.export_contract_adapter import (
     inspect_export_bundle,
     stage_export_bundle,
 )
+from sector_index_service.adapters.sqlite_adapter import load_group_inputs
 
 
 INS = "1234567890123456"
@@ -256,6 +257,24 @@ def test_bundle_validation_and_staging_import_preserve_data_basis(tmp_path):
         assert "sector_index_events" not in tables
         integrity=con.execute("PRAGMA integrity_check").fetchone()[0]
         assert integrity=="ok"
+
+
+def test_staged_export_loads_through_existing_read_adapter(tmp_path):
+    bundle=make_bundle(tmp_path/"bundle")
+    staged=tmp_path/"staging"/"sector_index_staging.sqlite"
+    stage_export_bundle(bundle,staged)
+
+    loaded=load_group_inputs(str(staged),"10")
+
+    assert loaded.group_code=="10"
+    assert len(loaded.observations)==1
+    assert loaded.observations[0].instrument_id==INS
+    assert loaded.observations[0].close==125.5
+    assert loaded.observations[0].shares==1000
+    assert loaded.membership_basis=="current_snapshot"
+    assert loaded.total_return_ready is False
+    assert loaded.actions==()
+    assert any("current sector snapshot" in warning for warning in loaded.warnings)
 
 
 def test_checksum_tampering_is_rejected_before_staging(tmp_path):
