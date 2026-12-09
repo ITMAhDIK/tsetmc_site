@@ -611,6 +611,11 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
         if target.exists():
             raise FileExistsError(f"staging database appeared during import: {target}")
         os.replace(temporary,target)
+    except sqlite3.IntegrityError as exc:
+        temporary.unlink(missing_ok=True)
+        raise ExportBundleError(
+            "duplicate logical key or relational constraint violation while staging the export bundle"
+        ) from exc
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
