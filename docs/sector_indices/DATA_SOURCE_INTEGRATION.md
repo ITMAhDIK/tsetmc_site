@@ -147,3 +147,28 @@ A scoped read transaction can still delay WAL checkpoint progress while it runs.
 ## Verification scope
 
 Synthetic tests exercise manifest parsing, checksums, staging, point-in-time shares, current classification, unresolved classification, evidence separation, source non-modification, duplicate-key rejection and the existing Site SQLite read adapter. These tests are fixtures, not production-data coverage. The Site's designated 48-workbook and 249-workbook validation pipelines remain separate from this adapter-only contract.
+
+
+## Live audit runbook
+
+The source repository's dedicated read-only auditor is available on branch
+\`feature/sector-index-export-integration\` at:
+
+\`tools/sector_index_live_source_audit.py\`
+
+It accepts an explicit SQLite filename and opens it with \`mode=ro\` plus
+\`PRAGMA query_only=ON\`. It inspects schemas, indexes, logical-key duplicates,
+selected null/numeric/date anomalies, row counts and universe reconciliation.
+Full \`integrity_check\` is opt-in because it scans the entire database.
+
+Run it against the active source database and the active Sidecar separately,
+only after verifying the actual host paths from the running container mounts.
+Do not infer active paths from .env examples or filenames. The source-side
+snapshot helper separately requires readable WAL and SHM files, enforces a
+minimum free-space floor, a maximum read duration and maximum WAL growth, and
+writes only to a new scoped snapshot file.
+
+No production source audit or scoped snapshot has been run as part of this
+code-only integration session. The historical paths and row counts in
+\`DATA_SOURCE_INTEGRATION_AUDIT.md\` remain prior-report evidence, not current
+live measurements. See that report for the remaining blocked runtime checks.
