@@ -1,0 +1,175 @@
+# Sector Index Data Source Integration Audit
+
+**Status:** implementation foundation in progress; live-production acceptance blocked.  
+**Contract:** v1.0 (compressed UTF-8 CSV + JSON + SHA-256).  
+**Branch restrictions observed:** holders feature/sector-index-export-integration; site own_index.
+
+## 1. Repository and branch baseline
+
+The integration session read and verified the repository branches and source code through GitHub.
+
+| Repository | Baseline at start of implementation | Target branch |
+|---|---|---|
+| ITMAhDIK/tsetmc_holders | main HEAD 6edc8b60fc8701b40a322454e0dd27a07bf490c0 | feature/sector-index-export-integration, created from that main |
+| ITMAhDIK/tsetmc_site | own_index HEAD 632712211332635dca9fbec6319218eb073ce179 | own_index only |
+
+No branch was merged, reset, rebased or force-pushed. No changes were made to either repository's main. The existing feature/sector-index-data-readiness branch in holders was inspected for its implemented contract but was not merged.
+
+Current branch heads should be read from GitHub at the time of review; this document is committed as part of the same implementation work and does not claim a permanently fixed HEAD.
+
+## 2. Live paths and database identity
+
+**BLOCKED — no fresh runtime SSH/host shell was available in this session.**
+
+A prior owner-supplied read-only report named:
+
+- Source DB: /srv/tloomberg/source/tsetmc_holdings.sqlite.
+- Host-reported Site Sidecar: /opt/tloomberg/app/site_data.sqlite.
+- Compose/container-referenced Sidecar path: /var/lib/tloomberg/site_data.sqlite.
+
+Those are historical report values, not fresh live verification. The integration session could not inspect the active container, docker inspect mounts, process arguments, live environment, bind mounts or filesystem inode/device IDs. It therefore cannot certify whether /opt/tloomberg/app/site_data.sqlite and /var/lib/tloomberg/site_data.sqlite refer to the same physical file, nor certify whether the currently active Site Sidecar is distinct from any other database path.
+
+No production DB was opened, queried, snapshotted, integrity-checked or modified in this session. No Sidecar was opened or modified. Runtime database identity and distinct-file proof remain BLOCKED.
+
+## 3. Operational universe and prior measurements
+
+The following are previously reported values, not fresh live results:
+
+- Source database size: 11,003,727,872 bytes.
+- Reported journal mode: WAL.
+- Reported page count: 2,686,457; page size: 4,096; freelist count: 0.
+- companies: 4,161 rows; equity_universe: 4,161 rows.
+- trading_days: 161,459 rows; company_daily: 176,368 rows.
+- Previously reported eligible ordinary equities: 1,184:
+  - TSE: 657
+  - IFB: 390
+  - IFB_BASE: 137
+
+No current live row-count, date-range, distinct-ID, data-quality, null-rate, duplicate-key or integrity-check result is claimed. The new scoped snapshot utility and export-time reconciliation can produce current counts only after the runtime source path is independently verified and a guarded production read is approved.
+
+## 4. Current-classification reconciliation
+
+The historical reference comparisons supplied in the prior owner report were:
+
+| Comparison | Matched IDs | Eligible IDs missing from reference | Reference IDs not in eligible universe |
+|---|---:|---:|---:|
+| Eligible universe vs 724-ID reference | 600 | 584 | 124 |
+| Eligible universe vs 794-ID enriched reference | 656 | 528 | 138 |
+
+These counts are not freshly reproduced against the live database in this session. The new export provides the full universe, separate classifications, and an exact unresolved_classification ID register so the live difference can be recomputed without ticker matching or inference.
+
+Current classification is not historical membership. No valid_from/valid_to intervals were invented or imported.
+
+## 5. Source repository audit — verified from repository code
+
+The source schema and repository methods were inspected on the holders main baseline. Canonical source tables and semantics used by the exporter:
+
+| Dataset | Canonical persisted source | Important contract semantics |
+|---|---|---|
+| Prices | trading_days | Raw TSETMC daily price fields; original price scale retained |
+| Dated shares | company_share_counts | Primary key (ins_code,date); basis distinguishes dated observations, bracketed samples and unavailable |
+| Universe | equity_universe | Stored market, kind, decision and classification evidence |
+| Current industry metadata | instrument_classifications | c_sec_val, l_sec_val, c_so_sec_val, l_so_sec_val and raw source provenance |
+| Corporate actions | corporate_actions | Feed and dated-share-derived events may coexist; source schemas vary |
+| Price-adjustment evidence | price_adjustment_observations | Raw adjusted/unadjusted price evidence, not automatically a verified event |
+| Dividend notices | dividend_notices | CODAL notice discovery; Ex-date and verified event economics may be absent |
+| Collection coverage | collection_coverage | Per-instrument endpoint/request status |
+| Data gaps | data_gaps | Explicit missing/unavailable source observations |
+
+The existing collectors are reused, not duplicated: collectors/prices.py, collectors/total_shares.py, collectors/industry.py, collectors/corporate_actions.py, collectors/dividends.py. The exporter has no HTTP client and makes no acquisition requests.
+
+## 6. Site input contract — verified from repository code
+
+The existing sector_index_service/adapters/sqlite_adapter.py reads trading_days and company_daily. It reads current classification from equity_universe (or an explicitly supplied reference) and only uses historical membership when an effective-dated sector_index_constituents table exists.
+
+The new Site staging adapter maps:
+
+- trading_days → Site staging trading_days.
+- Positive dated observed shares as-of each price date → engine-facing company_daily.
+- All share observations including sampled/unavailable rows → sector_index_source_share_counts.
+- Per-price as-of states, source date and session age → sector_index_source_share_asof.
+- instrument_classifications → current-only staging classification.
+- unresolved_classification → explicit unresolved-ID staging table.
+- Raw corporate actions, raw price adjustments and CODAL notices → separate sector_index_source_* evidence tables.
+- collection_coverage and data_gaps → separate Site staging quality tables.
+
+It does not create sector_index_constituents, sector_index_events, verified dividends, or published index series.
+
+## 7. Export and staging implementation
+
+Implemented in holders:
+
+- sector_index_export.py
+- tools/create_sector_index_snapshot.py
+- main.py CLI gates
+- docs/SECTOR_INDEX_EXPORT_INTEGRATION.md
+- tests/test_sector_index_export.py
+- tests/test_sector_index_snapshot.py
+- .github/workflows/sector-index-export-integration.yml
+
+Implemented in Site:
+
+- sector_index_service/adapters/export_contract_adapter.py
+- tests/test_sector_index_export_contract_adapter.py
+- .github/workflows/sector-index-export-adapter.yml
+
+The source export uses gzip CSV and JSON without adding a Parquet dependency. The adapter checks manifest version, checksums, file/path safety, required columns, record counts, date/number/ID rules, share basis and as-of share semantics. Staging uses a new explicit path, source-evidence tables, unique constraints, and a final SQLite integrity check. Existing staging targets are never replaced.
+
+### Precision and units limitation
+
+The holder repository's utils.numbers.db_num() converts non-integral Decimal values to Python float before SQLite persistence. The exporter preserves the stored value and adds no further rounding, but cannot reconstruct upstream precision already lost. Currency is not independently verified by this source contract. Manifest unit_verification_status is unverified; Site staging records price_currency_verified=false.
+
+## 8. Data status matrix
+
+| Area | Current evidence status | What remains |
+|---|---|---|
+| Historical price coverage | Prior report only: 161,459 trading_days rows | Fresh live dates, distinct instrument coverage, holes and no-trade/suspension reconciliation |
+| Issued-share observations | Source table and basis semantics verified from code; live counts unavailable | Fresh observed/bracketed/unavailable counts, age distribution and missing-as-of register |
+| Historical sector membership | No effective-dated source export supplied | Official effective dates and source evidence |
+| Corporate actions | Raw/derived/price-adjustment distinctions verified in code | Production verification-state counts and instrument/date evidence |
+| Dividends | CODAL notice-discovery implementation verified in code | Complete verified DPS + Ex-date + effective-date coverage; legacy attachment formats and pagination limitations |
+| Official benchmarks | Site documentation describes sources/importer | Archived official series and full methodology alignment |
+| Currency and native price-unit certification | Unverified in the new contract | Explicit authoritative unit/currency confirmation |
+
+Total Return remains blocked while verified cash-dividend events are missing. Phase 4 remains methodology-gated; synthetic behavioral tests do not establish numerical parity with official history.
+
+## 9. Test evidence
+
+The initial holders export CI runs exposed two issues:
+
+1. A shares date predicate accidentally qualified the alias twice (s.s.date). It was corrected.
+2. The synthetic fixture's PRAGMA user_version defaulted to zero while the test expected version 3. The fixture now sets its version explicitly.
+
+A later holders CI run on the corrected fixture completed successfully (the run and commit should be rechecked at review time). Site adapter CI initially exposed:
+- missing pytest in the new targeted workflow;
+- a reconciliation JSON fixture whose declared row count did not match its universe-category count.
+
+Both were corrected and the targeted Site workflow rerun. Final run IDs and exact pass counts must be confirmed from the latest Actions state at review time.
+
+Synthetic tests are VERIFIED FROM FIXTURE, not production coverage. Existing engine regressions on own_index have passed; full designated-data runs are separate.
+
+## 10. Safety and operational outcome
+
+- Source production DB writes: none.
+- Operational Site Sidecar writes: none.
+- Migrations run on source DB: none.
+- Deployment or merge: none.
+- Production index publication: none.
+- Full historical collection or live provider requests: none.
+- Scoped snapshot utility: implemented; not run against Production.
+- Export: synthetic SQLite fixtures only; no production export generated.
+- Site import: synthetic staging DB only; no operational Sidecar import.
+
+The snapshot helper uses a read-only WAL-mode source connection and a bounded read transaction to copy only the relevant tables/rows, monitors elapsed read time and WAL growth, checks destination space, and writes a new scoped snapshot. It has not been invoked against the live host.
+
+## 11. Required next gated tasks
+
+1. Live runtime audit: use the authorized operator/Muse host session to confirm active source and Sidecar paths, actual bind mounts, database_list, WAL/SHM sizes, current load, disk space and inodes.
+2. Universe reconciliation: create a scoped snapshot only after the operator approves the host/load/WAL/time limits; recompute actual counts and produce the ID-level unresolved classification register.
+3. Price and shares coverage: report date ranges, unique instrument counts, missing price rows and observed/bracketed/unavailable share counts; compute as-of ages.
+4. Historical membership: acquire official effective-dated classification evidence; do not infer dates from current metadata.
+5. Corporate actions and dividends: acquire/verify source documents, old/new shares, adjustment factors, Ex-date and cash-per-share events. Keep raw evidence separate until certified.
+6. Benchmark: archive exact official TSETMC benchmark codes, history, constituent membership and methodology, then complete Phase 4 alignment.
+7. Separate production approval: only after the above evidence and restore/rollback review may any future process write to index storage. This task does not authorize that step.
+
+**Overall acceptance:** not complete. The code-level, synthetic, read-only integration foundation is implemented; fresh live-source verification and the data requirements needed for certified historical indices remain blocked.
