@@ -18,6 +18,7 @@ on:
       - 'tests/test_sector_index_integration.py'
       - 'tests/test_sector_index_phase2.py'
       - 'tests/test_sector_index_engine.py'
+      - '.github/workflows/sector-index-phase123-47.yml'
   workflow_dispatch:
 
 concurrency:
