@@ -70,3 +70,5 @@ jobs:
             tests/test_sector_index_phase3_checkpoint.py \
             tests/test_sector_index_phase4_validation.py \
             tests/test_sector_index_phase5_api.py
+
+# Current remediation regression trigger: 2026-12-09 exact-scope and readiness gates.
