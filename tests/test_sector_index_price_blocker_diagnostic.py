@@ -1,10 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from openpyxl import Workbook
 
 from tools.sector_index_price_blocker_diagnostic import (
     summarize_official_prices_sheet,
     summarize_price_rows,
+    write_reports,
 )
 from sector_index_service.adapters.workbook_dataset_adapter import _jalali_to_iso
 
@@ -71,6 +74,58 @@ class PriceBlockerDiagnosticSyntheticTests(unittest.TestCase):
         self.assertFalse(report["present"])
         self.assertEqual(report["status"], "missing_sheet")
         self.assertIsNone(report["accepted_price_on_reported_stop"])
+
+    def test_markdown_report_uses_instrument_observation_key(self):
+        report = {
+            "dataset_commit": "679ecac29ecf182da00c64c2400ef84664947ab2",
+            "authorized_file_count": 47,
+            "phase0_manifest_count": 47,
+            "blocked_instruments_inspected": 1,
+            "demonstrated_code_defects": 0,
+            "instruments": [{
+                "group_code": "27", "group_name": "test", "ins_code": "12345678",
+                "symbol": "TEST", "workbook": "test_12345678.xlsx",
+                "reported_stop_date": "2026-11-10",
+                "current_group_mapping_source": "synthetic",
+                "phase1_data_gap": "missing required price",
+                "first_failure_stage": "source_price_observation",
+                "root_cause_category": "no_same_day_source_price_observation_at_stop",
+                "is_code_defect": False, "recommended_action": "obtain official price evidence",
+                "accepted_prices_exist_after_reported_stop": False,
+                "first_accepted_price_after_reported_stop": None,
+                "price_row_audit": {
+                    "accepted_price_observation_count": 2,
+                    "earliest_valid_accepted_price_date": "2026-11-01",
+                    "latest_valid_accepted_price_date": "2026-11-04",
+                    "positive_numeric_price_rows": 10,
+                    "duplicate_same_day_same_value_rows_removed": 8,
+                    "conflicting_same_day_dates": [],
+                    "positive_price_rows_with_price_date_mismatch": 0,
+                    "jalali_vs_gregorian_date_mismatch_rows": 0,
+                },
+                "share_input_status": {
+                    "valid_price_dates_with_asof_shares": 2,
+                    "valid_price_dates_without_asof_shares": 0,
+                },
+                "data_gaps_evidence": {
+                    "price_gap_rows_covering_reported_stop_date": [],
+                },
+                "adapter_reconciliation": {
+                    "local_instrument_observations_within_14_calendar_days": [
+                        {"date": "2026-11-04", "adapter_state": "fresh_accepted_price",
+                         "close": 100.0, "source_gap_verified": False},
+                    ],
+                },
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            write_reports(report, Path(temp))
+            markdown = (Path(temp) / "price_blockers.md").read_text(encoding="utf-8")
+            self.assertIn("2026-11-04", markdown)
+            self.assertIn("Target instrument accepted price date", markdown)
+            self.assertNotIn("local_group_session_sequence", markdown)
+            self.assertTrue((Path(temp) / "price_blockers.json").is_file())
+            self.assertTrue((Path(temp) / "price_blockers.csv").is_file())
 
 
 if __name__ == "__main__":
