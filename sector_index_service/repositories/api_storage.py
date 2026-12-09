@@ -22,7 +22,7 @@ class SectorIndexStorage:
             return_type TEXT NOT NULL,
             base_value REAL NOT NULL CHECK(base_value > 0),
             base_date TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'active',
+            status TEXT NOT NULL DEFAULT 'provisional',
             weighting_method TEXT NOT NULL,
             rebalance_frequency TEXT NOT NULL,
             shares_basis TEXT NOT NULL,
@@ -62,22 +62,30 @@ class SectorIndexStorage:
         definition = series.definition
         index_id = self.index_id(series)
         first_date = series.points[0].date
+        requested_status = str(
+            dict(series.points[0].metadata or {}).get("readiness_status") or "provisional"
+        ).strip().lower()
+        if requested_status not in {
+            "verified", "provisional", "blocked", "unavailable",
+            "pending_methodology_alignment",
+        }:
+            requested_status = "provisional"
         self.connection.execute("""
             INSERT INTO sector_indices
             (index_id, sector_code, index_type, return_type, base_value, base_date,
              status, weighting_method, rebalance_frequency, shares_basis, currency, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(index_id) DO UPDATE SET
                 sector_code=excluded.sector_code, index_type=excluded.index_type,
                 return_type=excluded.return_type, base_value=excluded.base_value,
-                base_date=excluded.base_date, status='active',
+                base_date=excluded.base_date, status=excluded.status,
                 weighting_method=excluded.weighting_method,
                 rebalance_frequency=excluded.rebalance_frequency,
                 shares_basis=excluded.shares_basis, currency=excluded.currency,
                 updated_at=CURRENT_TIMESTAMP
         """, (index_id, definition.group_code, definition.code,
               definition.return_method.value, definition.base_value, first_date,
-              definition.weighting.value, definition.rebalance_frequency,
+              requested_status, definition.weighting.value, definition.rebalance_frequency,
               definition.shares_basis, definition.currency))
         if replace:
             self.connection.execute("DELETE FROM sector_index_daily WHERE index_id=?", (index_id,))
