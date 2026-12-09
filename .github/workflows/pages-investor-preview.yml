@@ -196,7 +196,7 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'my-portfolio', 'watchlist-pro', 'investor-history', 'investor-network', 'account']
+          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'my-portfolio', 'watchlist-pro', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
           if "investor-network-47-lab" in page or "./labs/investor-network-47.html" in page:

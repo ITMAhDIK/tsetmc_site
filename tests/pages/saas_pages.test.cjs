@@ -51,6 +51,10 @@ test('Pro personal portfolio and watchlist navigation is visible before entitlem
   const html = read('docs/index.html');
   assert.match(html, /\{ id: 'my-portfolio', label: 'پورتفوی من' \}/);
   assert.match(html, /\{ id: 'watchlist-pro', label: 'واچ‌لیست' \}/);
+  const nav = html.match(/const NAV_PAGES = \[([\s\S]*?)\];/);
+  assert.ok(nav, 'main navigation is present');
+  const navIds = [...nav[1].matchAll(/\{ id: '([^']+)', label:/g)].map((match) => match[1]);
+  assert.deepEqual(navIds, ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'my-portfolio', 'watchlist-pro', 'account']);
   assert.match(html, /NAV_PAGES\.map\(n => \(/);
   assert.doesNotMatch(html, /NAV_PAGES\.filter\(n => !\['my-portfolio','watchlist-pro'\]/);
   assert.match(html, /page === 'my-portfolio' && \(proEntitled \?/);
