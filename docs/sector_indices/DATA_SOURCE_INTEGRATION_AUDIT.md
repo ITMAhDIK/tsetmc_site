@@ -15,7 +15,14 @@ The integration session read and verified the repository branches and source cod
 
 No branch was merged, reset, rebased or force-pushed. No changes were made to either repository's main. The existing feature/sector-index-data-readiness branch in holders was inspected for its implemented contract but was not merged.
 
-Current branch heads should be read from GitHub at the time of review; this document is committed as part of the same implementation work and does not claim a permanently fixed HEAD.
+Current branch heads at final review:
+
+- holders `feature/sector-index-export-integration`: `3ee88cd9159bba482ddce05be1f8fc7b828c60bb`.
+- site `own_index`: `2da941cf9fe20ea397e032baa5094f05d2a904de`.
+- holders `main` remained at `6edc8b60fc8701b40a322454e0dd27a07bf490c0`.
+- site `main` remained at `d2505d1214ad86edde0fec27e43665f4f849bfd0`.
+
+The connected GitHub API exposes committed branch contents, branch refs, PRs and Actions, but no user-local clone or shell was mounted in this session. Therefore `git status --short` and local working-tree cleanliness were not independently inspected; no claim is made about a separate local workstation working tree.
 
 ## 2. Live paths and database identity
 
