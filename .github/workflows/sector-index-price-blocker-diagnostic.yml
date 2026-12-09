@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: sector-index-price-blocker-diagnostic-own_index
-  cancel-in-progress: false
+  # Diagnostic-only runs are read-only; a newer code revision supersedes an older scan.
+  cancel-in-progress: true
 
 jobs:
   diagnose-exact-47:
