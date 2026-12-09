@@ -1,0 +1,89 @@
+name: Sector Index — Exact-47 Price Blocker Diagnostics
+
+on:
+  push:
+    branches: [own_index]
+    paths:
+      - 'tools/sector_index_price_blocker_diagnostic.py'
+      - 'tests/test_sector_index_price_blocker_diagnostic.py'
+      - 'tests/fixtures/sector_index_phase123_47_manifest.json'
+      - 'tests/fixtures/sector_index_phase0_workbooks.tsv'
+      - '.github/workflows/sector-index-price-blocker-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sector-index-price-blocker-diagnostic-own_index
+  cancel-in-progress: false
+
+jobs:
+  diagnose-exact-47:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Site implementation
+        uses: actions/checkout@v4
+        with:
+          ref: own_index
+
+      - name: Sparse-checkout exactly the 47 owner-designated workbooks
+        env:
+          DATASET_COMMIT: 679ecac29ecf182da00c64c2400ef84664947ab2
+        run: |
+          set -euo pipefail
+          mkdir -p designated-dataset
+          cd designated-dataset
+          git init
+          git remote add origin https://github.com/ITMAhDIK/tsetmc-affinity-test-data.git
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("../tests/fixtures/sector_index_phase123_47_manifest.json").read_text(encoding="utf-8"))
+          files = manifest["files"]
+          assert len(files) == 47 and len({x["filename"] for x in files}) == 47
+          assert manifest["dataset_commit"] == "679ecac29ecf182da00c64c2400ef84664947ab2"
+          paths = ["/" + item["filename"] for item in files]
+          Path(".git/info/sparse-checkout").write_text("\n".join(paths) + "\n", encoding="utf-8")
+          PY
+          git config core.sparseCheckout true
+          git fetch --depth=1 origin "$DATASET_COMMIT"
+          git checkout --detach FETCH_HEAD
+          actual="$(find . -maxdepth 1 -type f -name '*.xlsx' | wc -l | tr -d ' ')"
+          test "$actual" -eq 47
+
+      - name: Download the previously verified exact-47 Phase 1-3 integration artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sector-index-phase123-47-real-data-report
+          path: prior-phase123-report
+          repository: ITMAhDIK/tsetmc_site
+          run-id: 48396535206
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run synthetic diagnostic regression tests
+        run: python -m unittest discover -s tests -p 'test_sector_index_price_blocker_diagnostic.py' -v
+
+      - name: Diagnose all nine blocked instruments using only the exact 47 workbooks
+        run: |
+          set -euo pipefail
+          python tools/sector_index_price_blocker_diagnostic.py \
+            --dataset-root designated-dataset \
+            --manifest tests/fixtures/sector_index_phase123_47_manifest.json \
+            --phase0-manifest tests/fixtures/sector_index_phase0_workbooks.tsv \
+            --sector-reference prior-phase123-report/sector_reference_enriched.json \
+            --integration-report prior-phase123-report/sector_index_phase123_47_report.json \
+            --output-dir output/sector_index_price_blockers
+
+      - name: Upload nine-instrument diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-index-exact-47-price-blockers
+          path: |
+            output/sector_index_price_blockers/price_blockers.json
+            output/sector_index_price_blockers/price_blockers.md
+            output/sector_index_price_blockers/price_blockers.csv
+          if-no-files-found: warn
