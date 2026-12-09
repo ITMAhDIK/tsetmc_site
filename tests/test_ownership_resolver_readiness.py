@@ -27,7 +27,7 @@ class OwnershipResolverReadinessTests(unittest.TestCase):
     def test_ready_requires_completion_marker_and_expected_resolver_schema(self):
         self.put_meta("last_refresh", "2026-11-22T10:00:00")
         self.put_meta(
-            "ownership_resolver_schema", "resolved-v1-source-exclusions"
+            "ownership_resolver_schema", "resolved-v2-over100-exact-pairs"
         )
         self.put_meta("sidecar_version", "10")
         self.api.require_ready(self.sc)
@@ -40,7 +40,7 @@ class OwnershipResolverReadinessTests(unittest.TestCase):
 
     def test_wrong_resolver_schema_is_not_ready(self):
         self.put_meta("last_refresh", "2026-11-22T10:00:00")
-        self.put_meta("ownership_resolver_schema", "some-other-layout")
+        self.put_meta("ownership_resolver_schema", "resolved-v1-source-exclusions")
         with self.assertRaises(ApiError) as raised:
             self.api.require_ready(self.sc)
         self.assertEqual(raised.exception.status, 503)
@@ -48,7 +48,7 @@ class OwnershipResolverReadinessTests(unittest.TestCase):
     def test_failed_early_refresh_cannot_leave_stale_ready_markers(self):
         self.put_meta("last_refresh", "2026-11-21T10:00:00")
         self.put_meta(
-            "ownership_resolver_schema", "resolved-v1-source-exclusions"
+            "ownership_resolver_schema", "resolved-v2-over100-exact-pairs"
         )
         self.sc.execute(
             "CREATE TABLE site_excluded_holder_rows ("
