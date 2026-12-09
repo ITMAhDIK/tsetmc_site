@@ -65,7 +65,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertTrue(audit["phase1_input_contract"]["total_return_structurally_loadable"])
         self.assertFalse(audit["phase1_input_contract"]["membership_is_historical"])
 
-        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit,
+                                   certify_total_return_history=True)
         self.assertEqual(len(inputs.constituents), 2)
         self.assertNotIn("R", {item.instrument_id for item in inputs.constituents})
         self.assertEqual(len(inputs.observations), 6)
@@ -113,7 +114,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(DataAdapterError, "no point-in-time share count"):
             load_group_inputs(str(self.db_path), "10", str(self.reference_path))
 
-    def test_incomplete_dividend_source_blocks_four_series(self):
+    def test_incomplete_dividend_source_allows_price_series_and_blocks_total_return(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("ALTER TABLE corporate_actions RENAME TO corporate_actions_old")
         conn.execute("""CREATE TABLE corporate_actions (
@@ -124,8 +125,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn.close()
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
         self.assertFalse(inputs.total_return_ready)
-        with self.assertRaisesRegex(DataAdapterError, "total-return source contract is incomplete"):
-            calculate_loaded_indices(inputs)
+        calculated = calculate_loaded_indices(inputs)
+        self.assertEqual(set(calculated), {"sector_cap_price", "sector_equal_price"})
 
     def test_separate_verified_dividend_table_is_supported_without_double_counting(self):
         conn = sqlite3.connect(self.db_path)
@@ -138,7 +139,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         audit = audit_database(str(self.db_path), str(self.reference_path))
         self.assertTrue(audit["phase1_input_contract"]["total_return_structurally_loadable"])
         self.assertEqual(audit["phase1_input_contract"]["cash_dividend_source"]["table"], "dividends")
-        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit,
+                                   certify_total_return_history=True)
         self.assertTrue(inputs.total_return_ready)
         cash_events = [a for a in inputs.actions if a.action_type.value == "cash_dividend"]
         self.assertEqual(len(cash_events), 1)
@@ -176,8 +178,9 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn.commit()
         conn.close()
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
-        with self.assertRaisesRegex(ValueError, "unverified"):
-            calculate_loaded_indices(inputs)
+        calculated = calculate_loaded_indices(inputs)
+        self.assertEqual(set(calculated), {"sector_cap_price", "sector_equal_price"})
+        self.assertFalse(inputs.total_return_ready)
 
 
 
@@ -264,6 +267,9 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         self.assertTrue(capital[0].verified)
         self.assertEqual(len(dividends), 1)
         self.assertEqual(dividends[0].cash_per_share, 3.0)
+        self.assertFalse(inputs.total_return_ready)  # Phase 2 events alone do not certify full dividend coverage.
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path),
+                                   certify_total_return_history=True)
         self.assertTrue(inputs.total_return_ready)
 
         conn = sqlite3.connect(self.db_path)
@@ -317,7 +323,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         source.commit()
         source.close()
         audit = audit_database(str(self.db_path), str(self.reference_path))
-        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit)
+        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path), audit_report=audit,
+                                   certify_total_return_history=True)
         self.assertEqual(inputs.membership_basis, "effective_dated_history")
         self.assertTrue(audit["phase2_input_contract"]["membership_history"]["ready"])
 
@@ -419,8 +426,8 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
 
         inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
         self.assertFalse(inputs.total_return_ready)
-        with self.assertRaisesRegex(DataAdapterError, "total-return source contract is incomplete"):
-            calculate_loaded_indices(inputs)
+        calculated = calculate_loaded_indices(inputs)
+        self.assertEqual(set(calculated), {"sector_cap_price", "sector_equal_price"})
 
 
 
