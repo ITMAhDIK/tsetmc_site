@@ -24,7 +24,7 @@ INS_CODE_RE = re.compile(r"^\d{14,17}$")
 DATE_FIELDS = {
     "date_gregorian", "date", "date_from", "date_to", "effective_date",
     "event_date", "announcement_date", "assembly_date", "ex_date",
-    "payment_date", "price_date", "observation_date",
+    "payment_date", "price_date", "observation_date", "valid_from", "valid_to",
 }
 NUMERIC_FIELDS = {
     "p_closing", "p_last", "p_first", "p_min", "p_max", "p_yesterday",
@@ -35,9 +35,9 @@ NUMERIC_FIELDS = {
     "is_trading_day", "flow",
 }
 EXPECTED_DATASETS = {
-    "universe", "prices", "shares", "shares_asof", "corporate_actions",
-    "price_adjustments", "dividend_notices", "quality", "coverage",
-    "reconciliation",
+    "universe", "classifications", "unresolved_classification", "prices",
+    "shares", "shares_asof", "corporate_actions", "price_adjustments",
+    "dividend_notices", "quality", "coverage", "reconciliation",
 }
 
 
@@ -110,6 +110,20 @@ def _validate_row(dataset: str, row: dict[str, str], line: int) -> None:
                 )
         elif status not in {"unavailable", "unknown", "missing_not_collected"}:
             raise ExportBundleError(f"shares row {line}: unsupported availability status {status!r}")
+    elif dataset == "shares_asof":
+        status = row.get("availability_status", "")
+        total = _number(row.get("total_shares", ""), "shares_asof.total_shares")
+        age = _number(row.get("age_trading_sessions", ""), "shares_asof.age_trading_sessions")
+        if status == "observed_asof":
+            if row.get("observation_basis") != "dated_instrument_history" or not row.get("observation_date"):
+                raise ExportBundleError(f"shares_asof row {line}: observed_asof requires its dated source observation")
+            if total is None or total <= 0 or age is None or age < 0 or age != age.to_integral_value():
+                raise ExportBundleError(f"shares_asof row {line}: observed_asof requires positive shares and a non-negative integer age")
+        elif status == "missing_asof":
+            if total is not None or row.get("observation_date"):
+                raise ExportBundleError(f"shares_asof row {line}: missing_asof must not contain a share value or source date")
+        else:
+            raise ExportBundleError(f"shares_asof row {line}: unsupported status {status!r}")
     elif dataset == "prices":
         close = _number(row.get("p_closing", ""), "prices.p_closing")
         if close is not None and close <= 0:
@@ -129,6 +143,14 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], dict[str, str]]:
         raise ExportBundleError(
             f"unsupported contract version: {manifest.get('contract_version')!r}"
         )
+    if not manifest.get("source_database", {}).get("schema_sha256"):
+        raise ExportBundleError("manifest source_database.schema_sha256 is required")
+    if not manifest.get("source_database", {}).get("user_version") is not None:
+        raise ExportBundleError("manifest source_database.user_version is required")
+    if not manifest.get("price_units") or not manifest.get("currency") or not manifest.get("unit_verification_status"):
+        raise ExportBundleError("manifest must state price_units, currency, and unit_verification_status")
+    if manifest.get("unit_verification_status") not in {"verified", "unverified"}:
+        raise ExportBundleError("unsupported unit_verification_status")
     records = manifest.get("datasets")
     if not isinstance(records, list):
         raise ExportBundleError("manifest.datasets must be an array")
@@ -152,6 +174,12 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], dict[str, str]]:
     if checksums.get("manifest.json") != _sha256(manifest_path):
         raise ExportBundleError("manifest.json checksum mismatch")
     for item in records:
+        if int(item.get("row_count", -1)) < 0:
+            raise ExportBundleError(f"invalid row_count for dataset {item.get('dataset')!r}")
+        if int(item.get("unique_key_count", -1)) != int(item.get("row_count", -2)):
+            raise ExportBundleError(f"unique-key count mismatch for dataset {item.get('dataset')!r}")
+        if int(item.get("duplicate_key_count", -1)) != 0:
+            raise ExportBundleError(f"duplicate logical keys reported for dataset {item.get('dataset')!r}")
         relative = str(item.get("path") or "")
         path = _safe_child(root, relative)
         expected = str(item.get("sha256") or "")
@@ -189,10 +217,15 @@ def inspect_export_bundle(bundle_dir: str | Path) -> dict[str, Any]:
         expected_columns = item.get("columns")
         if item.get("format", "csv.gz") == "json":
             try:
-                json.loads(path.read_text(encoding="utf-8"))
+                payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
                 raise ExportBundleError(f"invalid JSON dataset: {item['path']}") from exc
-            actual_count = int(item.get("row_count", 0))
+            if dataset == "coverage":
+                actual_count = len(payload.get("records", []))
+            elif dataset == "reconciliation":
+                actual_count = len(payload.get("universe_categories", []))
+            else:
+                actual_count = int(item.get("row_count", 0))
         else:
             actual_count = 0
             try:
@@ -225,6 +258,9 @@ def inspect_export_bundle(bundle_dir: str | Path) -> dict[str, Any]:
         "dataset_row_counts": dataset_counts,
         "eligible_ordinary_equity_count": manifest.get("eligible_ordinary_equity_count"),
         "selected_eligible_ordinary_equity_count": manifest.get("selected_eligible_ordinary_equity_count"),
+        "price_units": manifest.get("price_units"),
+        "currency": manifest.get("currency"),
+        "unit_verification_status": manifest.get("unit_verification_status"),
     }
 
 
