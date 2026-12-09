@@ -9,8 +9,16 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Any
+import sys
 
 from openpyxl import load_workbook
+
+# Running this file as `python tools/...py` sets sys.path[0] to tools/.
+# Add the repository root so the sector_index_service package is importable
+# both in GitHub Actions and in direct local invocations.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from sector_index_service.adapters.workbook_dataset_adapter import (
     _align_shares_asof, _iso, _jalali_to_iso, _metadata,
