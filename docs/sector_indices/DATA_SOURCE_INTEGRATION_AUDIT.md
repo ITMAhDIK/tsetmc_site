@@ -174,16 +174,6 @@ The 48-file workflow is not the user's designated 47-file test set and is **not*
 The six heavy push/PR workflows now explicitly exclude changes to `sector_index_service/adapters/export_contract_adapter.py` and its focused test from their broad adapter-path triggers. This prevents future adapter-only edits from automatically launching the designated-data jobs; it does not retroactively cancel existing runs.
 
 All integration-specific CI evidence in this section is VERIFIED FROM FIXTURE or VERIFIED FROM REPOSITORY TESTS. None of it is VERIFIED LIVE production coverage.
-### Designated workbook workflows
-
-Two runs from an earlier broad path trigger were already queued/in progress before the adapter-only workflow exclusions were added:
-
-- 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), status last checked: in_progress.
-- Full 249-workbook / scale / security / UI validation: [48377791811](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791811), status last checked: pending.
-
-No further 249-workbook workflow was manually dispatched for this integration task. The heavy workflow path filters were narrowed so future export-adapter-only changes do not trigger those expensive workbook runs. The pre-existing run statuses above are not treated as completion evidence.
-
-All CI evidence in this section is VERIFIED FROM FIXTURE or VERIFIED FROM REPOSITORY TESTS. None of it is VERIFIED LIVE production coverage.
 
 ## 10. Safety and operational outcome
 
