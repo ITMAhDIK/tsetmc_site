@@ -1,10 +1,10 @@
 name: Python tests
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches:
-      - main
       - refactor/architecture-stabilization-phase0
 
 concurrency:
@@ -47,8 +47,8 @@ jobs:
       WORKSPACE_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tloomberg_workspace_test
       WORKSPACE_EXPECTED_DATABASE_NAME: tloomberg_workspace_test
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
           python-version: "3.12"
       - name: Install SaaS test dependencies
