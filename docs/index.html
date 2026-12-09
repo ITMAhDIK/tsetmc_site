@@ -15,6 +15,7 @@
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone@7.28.5/babel.min.js"></script>
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
   <style>
     :root {
       --bg-canvas: #0b0e14;
@@ -3037,83 +3038,277 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
     }
 
 
-    // Investor Network: reads only the established Portfolio API.
+    // Investor Network: built from the live read-only SQLite Sidecar API.
     function InvestorNetworkPage({ currency, onOpenInvestor }) {
-      const [query,setQuery]=useState(''), [investors,setInvestors]=useState([]), [selectedId,setSelectedId]=useState('');
-      const [portfolio,setPortfolio]=useState(null), [loading,setLoading]=useState(true), [detailLoading,setDetailLoading]=useState(false);
-      const [error,setError]=useState(''), [sortBy,setSortBy]=useState('linked');
-      const loadInvestors=useCallback(()=>{
-        setLoading(true); setError('');
-        apiFetch('/api/v1/portfolios/investors?limit=60&sort_by='+encodeURIComponent(sortBy))
-          .then(d=>setInvestors(Array.isArray(d.investors)?d.investors:[]))
-          .catch(e=>setError(e.message||'دریافت فهرست سرمایه‌گذاران ناموفق بود.')).finally(()=>setLoading(false));
-      },[sortBy]);
-      useEffect(()=>{loadInvestors();},[loadInvestors]);
-      useEffect(()=>{
-        if(!selectedId){setPortfolio(null);return;}
-        let alive=true; setDetailLoading(true); setPortfolio(null);
-        apiFetch('/api/v1/portfolios/'+encodeURIComponent(selectedId))
-          .then(d=>{if(alive)setPortfolio(d);})
-          .catch(e=>{if(alive)setError(e.message||'دریافت جزئیات سرمایه‌گذار ناموفق بود.');})
-          .finally(()=>{if(alive)setDetailLoading(false);});
-        return ()=>{alive=false;};
-      },[selectedId]);
-      const visible=useMemo(()=>{
-        const q=query.trim().toLocaleLowerCase('fa');
-        return q?investors.filter(x=>String(x.canonical_name||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLowerCase().includes(q)):investors;
-      },[investors,query]);
-      const affinity=portfolio?.sector_affinity||null;
-      const groups=Array.isArray(affinity?.official_groups)?affinity.official_groups:(Array.isArray(affinity?.dashboard_categories)?affinity.dashboard_categories:[]);
-      const sorted=[...groups].sort((a,b)=>Number(b.interest_score??b.current_weight_pct??0)-Number(a.interest_score??a.current_weight_pct??0));
-      const summary=portfolio?.summary||{};
+      const [data,setData] = useState(null);
+      const [loading,setLoading] = useState(true);
+      const [error,setError] = useState('');
+      const [days,setDays] = useState('180');
+      const [limit,setLimit] = useState('350');
+      const [query,setQuery] = useState('');
+      const [selectedId,setSelectedId] = useState('');
+      const [sector,setSector] = useState('');
+      const [reload,setReload] = useState(0);
+      const graphRef = useRef(null);
+      const networkRef = useRef(null);
+
+      useEffect(() => {
+        const controller = new AbortController();
+        setLoading(true);
+        setError('');
+        setData(null);
+        setSelectedId('');
+        const url = '/api/v1/investor-network?days=' + encodeURIComponent(days) +
+          '&limit=' + encodeURIComponent(limit);
+        apiFetch(url,{signal:controller.signal})
+          .then(result => {
+            if (result.source !== 'sqlite_sidecar' || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
+              throw new Error('ساختار پاسخ شبکه معتبر نیست یا منبع دادهٔ عملیاتی تأیید نشد.');
+            }
+            setData(result);
+          })
+          .catch(err => { if (err.name !== 'AbortError') setError(err.message || 'دریافت شبکه از دیتابیس ناموفق بود.'); })
+          .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        return () => controller.abort();
+      },[days,limit,reload]);
+
+      const searchResults = useMemo(() => {
+        if (!data || !query.trim() || selectedId) return [];
+        const q = query.trim().toLocaleLowerCase('fa');
+        return data.nodes.filter(node =>
+          String(node.name || '').toLocaleLowerCase('fa').includes(q) ||
+          String(node.id || '').toLocaleLowerCase('fa').includes(q)
+        ).slice(0,10);
+      },[data,query,selectedId]);
+
+      const visibleNodes = useMemo(() => {
+        if (!data) return [];
+        let nodes = sector
+          ? data.nodes.filter(node => (node.sector_labels || []).includes(sector))
+          : data.nodes;
+        if (selectedId) {
+          const linked = new Set([selectedId]);
+          data.edges.forEach(edge => {
+            if (edge.from === selectedId) linked.add(edge.to);
+            if (edge.to === selectedId) linked.add(edge.from);
+          });
+          nodes = nodes.filter(node => linked.has(node.id));
+        }
+        return nodes;
+      },[data,sector,selectedId]);
+
+      const visibleEdges = useMemo(() => {
+        if (!data) return [];
+        const ids = new Set(visibleNodes.map(node => node.id));
+        return data.edges.filter(edge => ids.has(edge.from) && ids.has(edge.to) &&
+          (!selectedId || edge.from === selectedId || edge.to === selectedId));
+      },[data,visibleNodes,selectedId]);
+
+      useEffect(() => {
+        if (!data || !graphRef.current) return;
+        if (!window.vis || !window.vis.Network || !window.vis.DataSet) {
+          setError('کتابخانهٔ نمایش شبکه بارگذاری نشد؛ اتصال به CDN را بررسی کنید.');
+          return;
+        }
+        const selected = new Set(selectedId ? [selectedId] : []);
+        const nodes = visibleNodes.map(node => ({
+          id: node.id,
+          label: selectedId ? String(node.name || node.id).slice(0,20) : '',
+          title: [
+            node.name || 'نامشخص',
+            node.id,
+            'ارتباط مستقیم: ' + (node.degree || 0),
+            'تغییرات افشاشده: ' + (node.event_count || 0),
+            'نمادها: ' + (node.instrument_count || 0)
+          ].join('\\n'),
+          value: 7 + Math.sqrt(Number(node.degree || 0)) * 5,
+          color: selected.has(node.id)
+            ? {background:'#dcae55',border:'#ffe0a0'}
+            : {background:'#3978bb',border:'#8bbcff'},
+          font:{color:'#f4f7ff',size:12,face:'Vazirmatn'},
+          borderWidth:selected.has(node.id)?3:1.5
+        }));
+        const edges = visibleEdges.map((edge,index) => ({
+          id:'edge-'+index,
+          from:edge.from,
+          to:edge.to,
+          width:1 + Math.min(5,Number(edge.score || 0)/22),
+          color:{color:'#6384a6',opacity:0.62},
+          title:[
+            'امتیاز ارتباط: '+toFa(edge.score),
+            'نمادهای مشترک: '+toFa(edge.shared_instruments),
+            'شواهد تغییر هم‌جهت: '+toFa(edge.evidence_count),
+            'افزایش‌ها: '+toFa(edge.increase_matches),
+            'کاهش‌ها: '+toFa(edge.decrease_matches),
+            'میانگین فاصلهٔ بازه‌ها: '+toFa(edge.avg_gap_days)+' روز',
+            'نمونه نمادها: '+(edge.instrument_examples||[]).join('، ')
+          ].join('\\n')
+        }));
+        if (networkRef.current) {
+          networkRef.current.destroy();
+          networkRef.current = null;
+        }
+        networkRef.current = new window.vis.Network(
+          graphRef.current,
+          {nodes:new window.vis.DataSet(nodes),edges:new window.vis.DataSet(edges)},
+          {
+            autoResize:true,
+            interaction:{hover:true,tooltipDelay:150,navigationButtons:true,keyboard:{enabled:true},hideEdgesOnDrag:true},
+            nodes:{shape:'dot',borderWidth:1.5,scaling:{min:7,max:34},font:{strokeWidth:0}},
+            edges:{smooth:{type:'continuous'},selectionWidth:2},
+            physics:{
+              enabled:true,
+              solver:'forceAtlas2Based',
+              forceAtlas2Based:{gravitationalConstant:-65,springLength:selectedId?145:105,springConstant:0.055,avoidOverlap:0.8},
+              stabilization:{iterations:180,fit:true},
+              minVelocity:0.8
+            }
+          }
+        );
+        networkRef.current.on('click',params => {
+          if (params.nodes && params.nodes.length) {
+            const id=String(params.nodes[0]);
+            const node=data.nodes.find(item=>item.id===id);
+            setSelectedId(id);
+            setQuery(node?.name || id);
+          } else {
+            setSelectedId('');
+          }
+        });
+        return () => {
+          if (networkRef.current) {
+            networkRef.current.destroy();
+            networkRef.current = null;
+          }
+        };
+      },[data,visibleNodes,visibleEdges,selectedId]);
+
+      const nodeMap = useMemo(() => new Map((data?.nodes || []).map(node=>[node.id,node])),[data]);
+      const selectedNode = selectedId ? nodeMap.get(selectedId) : null;
+      const connections = useMemo(() => {
+        if (!data || !selectedId) return [];
+        return data.edges.filter(edge=>edge.from===selectedId || edge.to===selectedId)
+          .sort((a,b)=>Number(b.score||0)-Number(a.score||0))
+          .map(edge=>({edge,other:nodeMap.get(edge.from===selectedId?edge.to:edge.from)}))
+          .filter(item=>item.other);
+      },[data,selectedId,nodeMap]);
+
+      const chooseInvestor = node => {
+        if (!node) return;
+        setSelectedId(node.id);
+        setQuery(node.name || node.id);
+      };
+      const resetGraph = () => { setSelectedId('');setQuery('');setSector(''); };
+
       return <div className="investor-network-page">
-        <section className="investor-network-hero"><div><span className="investor-network-eyebrow">TLOOMBERG / INVESTOR NETWORK</span>
-          <h1>شبکه ارتباطی و گرایش سرمایه‌گذاران</h1><p>تحلیل تمرکز سرمایه در گروه‌های بورسی بر پایهٔ افشای مالکیت و محاسبات واقعی سرویس پرتفوی</p></div>
-          <div className="investor-network-live"><i/> داده از API پرتفوی</div></section>
-        {error&&<div className="investor-network-error" role="alert">{error}</div>}
-        <div className="investor-network-layout">
-          <aside className="investor-network-panel investor-network-investors">
-            <div className="investor-network-panel-head"><div><h2>سرمایه‌گذاران</h2><small>{toFa(investors.length)} نتیجهٔ دریافت‌شده</small></div>
-              <button type="button" onClick={loadInvestors} aria-label="بارگذاری مجدد فهرست">↻</button></div>
-            <input className="investor-network-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="جستجوی نام یا شناسه..." aria-label="جستجوی سرمایه‌گذار"/>
-            <div className="investor-network-sort">
-              <button type="button" className={sortBy==='linked'?'is-active':''} onClick={()=>setSortBy('linked')}>بیشترین سابقه</button>
-              <button type="button" className={sortBy==='inferred'?'is-active':''} onClick={()=>setSortBy('inferred')}>پیوندهای استنتاجی</button></div>
-            <div className="investor-network-list" aria-live="polite">
-              {loading&&<div className="investor-network-state">در حال دریافت اطلاعات...</div>}
-              {!loading&&!visible.length&&<div className="investor-network-state">سرمایه‌گذاری مطابق جستجو یافت نشد.</div>}
-              {!loading&&visible.map(item=><button type="button" key={item.id} className={'investor-network-investor'+(selectedId===item.id?' is-active':'')} onClick={()=>setSelectedId(item.id)}>
-                <span className="investor-network-avatar">◉</span><span className="investor-network-investor-copy"><strong>{item.canonical_name||'نامشخص'}</strong><small className="num">{item.id}</small></span>
-                <span className="investor-network-count">{toFa(item.linked_records_count||0)}</span></button>)}
+        <header className="inw-live-header">
+          <div>
+            <span className="inw-live-eyebrow">TLOOMBERG / INVESTOR NETWORK</span>
+            <h1>شبکه تعاملی سرمایه‌گذاران</h1>
+            <p>ارتباط سرمایه‌گذاران بر پایهٔ هم‌زمانی تغییرات افشاشدهٔ مالکیت در داده‌های عملیاتی بازار</p>
+          </div>
+          <div className="inw-live-source"><i/> اتصال خواندنی به دیتابیس</div>
+        </header>
+
+        {error && <div className="investor-network-error" role="alert">{error}</div>}
+
+        <section className="inw-live-toolbar">
+          <div className="inw-live-search-wrap">
+            <label htmlFor="inw-live-search">جستجوی سرمایه‌گذار</label>
+            <input id="inw-live-search" value={query}
+              onChange={event=>{setQuery(event.target.value);setSelectedId('');}}
+              onKeyDown={event=>{if(event.key==='Enter'&&searchResults.length)chooseInvestor(searchResults[0]);}}
+              placeholder="نام یا شناسهٔ سرمایه‌گذار"/>
+            {searchResults.length>0&&<div className="inw-live-search-results">
+              {searchResults.map(node=><button type="button" key={node.id} onClick={()=>chooseInvestor(node)}>
+                <strong>{node.name}</strong><small>{node.id}</small>
+              </button>)}
+            </div>}
+          </div>
+          <label className="inw-live-field">بازهٔ تحلیل
+            <select value={days} onChange={event=>setDays(event.target.value)}>
+              <option value="90">۹۰ روز</option><option value="180">۱۸۰ روز</option>
+              <option value="365">یک سال</option><option value="730">دو سال</option>
+            </select>
+          </label>
+          <label className="inw-live-field">تعداد گره‌ها
+            <select value={limit} onChange={event=>setLimit(event.target.value)}>
+              <option value="150">۱۵۰</option><option value="350">۳۵۰</option>
+              <option value="600">۶۰۰</option><option value="1000">۱۰۰۰</option>
+            </select>
+          </label>
+          <label className="inw-live-field">گروه بورسی
+            <select value={sector} onChange={event=>{setSector(event.target.value);setSelectedId('');}}>
+              <option value="">همهٔ گروه‌ها</option>
+              {(data?.groups||[]).map(group=><option key={group.label} value={group.label}>{group.label}</option>)}
+            </select>
+          </label>
+          <button type="button" className="inw-live-action" onClick={()=>setReload(value=>value+1)} disabled={loading}>↻ به‌روزرسانی</button>
+          <button type="button" className="inw-live-reset" onClick={resetGraph}>نمای کلی</button>
+        </section>
+
+        <section className="inw-live-metrics">
+          <article><small>سرمایه‌گذاران در گراف</small><strong>{toFa(data?.counts?.investors||0)}</strong></article>
+          <article><small>ارتباطات شناسایی‌شده</small><strong>{toFa(data?.counts?.edges||0)}</strong></article>
+          <article><small>تغییرات افشاشده</small><strong>{toFa(data?.counts?.events||0)}</strong></article>
+          <article><small>افق داده</small><strong>{toFa(data?.window_days||Number(days))} روز</strong></article>
+        </section>
+
+        <div className="inw-live-layout">
+          <section className="inw-live-graph-panel">
+            <div className="inw-live-panel-head">
+              <div><h2>{selectedNode ? 'ارتباطات مستقیم '+selectedNode.name : 'نقشهٔ ارتباط سرمایه‌گذاران'}</h2>
+                <p>{loading?'در حال خواندن اطلاعات دیتابیس…':(selectedNode?'گره انتخاب‌شده و ارتباطات مستقیم آن':'برای مشاهدهٔ ارتباطات یک سرمایه‌گذار روی گره او کلیک کن.')}</p>
+              </div>
+              <span>{data?.source==='sqlite_sidecar'?'SQLite · Read-only':'در انتظار داده'}</span>
             </div>
-            <p className="investor-network-disclaimer">هویت‌ها براساس شناسه‌های حل‌شدهٔ سمت سرور هستند؛ نام مشابه به‌تنهایی مبنای ادغام نیست.</p>
-          </aside>
-          <section className="investor-network-detail">
-            {!selectedId&&<div className="investor-network-empty"><span>◎</span><h2>یک سرمایه‌گذار را انتخاب کن</h2><p>تخصیص فعلی، گرایش تاریخی و چرخش اخیر سرمایه در گروه‌های بورسی نمایش داده می‌شود.</p></div>}
-            {selectedId&&detailLoading&&<div className="investor-network-empty">در حال دریافت داده‌های سرمایه‌گذار...</div>}
-            {selectedId&&!detailLoading&&portfolio&&<>
-              <div className="investor-network-detail-head"><div><span>سرمایه‌گذار انتخاب‌شده</span><h2>{portfolio.investor?.canonical_name||selectedId}</h2><small className="num">{selectedId}</small></div>
-                <button type="button" onClick={()=>onOpenInvestor(selectedId)}>مشاهدهٔ پرتفوی کامل ↗</button></div>
-              <div className="investor-network-kpis">
-                <article><small>شرکت‌های تأییدشده</small><strong>{fmtNum(summary.confirmed_companies_count)}</strong></article>
-                <article><small>شرکت‌های دارای پیوند احتمالی</small><strong>{fmtNum(summary.probable_companies_count)}</strong></article>
-                <article><small>نامزدهای نامطمئن</small><strong>{fmtNum(summary.uncertain_candidates_count)}</strong></article>
-                <article><small>ارزش تأییدشده</small><strong>{fmtMoney(summary.confirmed_combined_value_rial,currency)}</strong></article></div>
-              <section className="investor-network-affinity"><div className="investor-network-section-head"><div><h3>گرایش به گروه‌های بورسی</h3><p>امتیاز ترکیبی تخصیص فعلی، گرایش تاریخی و چرخش اخیر</p></div><span>محاسبهٔ سمت سرور</span></div>
-                {!sorted.length&&<div className="investor-network-state">برای این شناسه هنوز دادهٔ کافی برای نمایش گرایش گروهی وجود ندارد.</div>}
-                {!!sorted.length&&<div className="investor-network-bars">{sorted.slice(0,18).map((g,i)=>{
-                  const label=g.category_label||g.sector_label||g.group_label||g.label||'گروه نامشخص';
-                  const score=Number(g.interest_score??g.score??g.current_weight_pct??0);
-                  return <div className="investor-network-bar-row" key={g.category_id||g.code||g.sector_code||g.group_code||label+i}>
-                    <div className="investor-network-bar-label"><strong>{label}</strong><b>{toFa(score.toFixed(1))}</b></div>
-                    <div className="investor-network-bar-track"><i style={{width:Math.max(0,Math.min(100,score))+'%'}}/></div>
-                    <small>تخصیص فعلی: {fmtPct(g.current_weight_pct,2)} · گرایش تاریخی: {fmtPct(g.historical_affinity_pct,2)} · چرخش خالص: {fmtMoney(g.recent_net_change_value_rial,currency)}</small>
-                  </div>;
-                })}</div>}</section>
-              <div className="investor-network-method"><strong>محدودیت داده</strong><p>این نما ارتباط مستقیم معاملاتی میان دو شخص را ادعا نمی‌کند. دادهٔ موجود افشای دوره‌ای مالکیت است، نه دفتر معاملات لحظه‌ای؛ افزایش یا کاهش تعداد سهام به‌تنهایی اثبات خرید یا فروش نیست.</p></div>
-            </>}
+            {loading&&!data&&<div className="inw-live-placeholder">در حال خواندن Sidecar عملیاتی…</div>}
+            {!loading&&data&&!visibleNodes.length&&<div className="inw-live-placeholder">برای این فیلتر دادهٔ تغییر مالکیت قابل‌مقایسه‌ای پیدا نشد.</div>}
+            <div ref={graphRef} className="inw-live-graph" aria-label="گراف تعاملی ارتباط سرمایه‌گذاران"/>
+            <div className="inw-live-legend">
+              <span><i className="inw-dot-investor"/> سرمایه‌گذار</span>
+              <span><i className="inw-dot-selected"/> انتخاب‌شده</span>
+              <span>ضخامت یال = امتیاز ارتباط</span>
+            </div>
+            {data?.truncated&&<p className="inw-live-warning">برای کنترل زمان پاسخ، بخشی از رویدادهای کاندید محدود شده است؛ بازه یا تعداد گره‌ها را کاهش بده.</p>}
           </section>
+
+          <aside className="inw-live-detail">
+            {selectedNode ? <>
+              <div className="inw-live-detail-head"><small>سرمایه‌گذار انتخاب‌شده</small><h2>{selectedNode.name}</h2><code>{selectedNode.id}</code></div>
+              <div className="inw-live-detail-stats">
+                <div><small>ارتباط مستقیم</small><strong>{toFa(connections.length)}</strong></div>
+                <div><small>افزایش‌های افشاشده</small><strong>{toFa(selectedNode.increase_events)}</strong></div>
+                <div><small>کاهش‌های افشاشده</small><strong>{toFa(selectedNode.decrease_events)}</strong></div>
+                <div><small>نمادهای دارای سابقه</small><strong>{toFa(selectedNode.instrument_count)}</strong></div>
+              </div>
+              <button type="button" className="inw-live-portfolio" onClick={()=>onOpenInvestor(selectedNode.id)}>مشاهدهٔ پرتفوی سرمایه‌گذار ↗</button>
+              <h3>ارتباط‌های نزدیک‌تر</h3>
+              <div className="inw-live-connections">
+                {connections.length===0&&<p>برای این سرمایه‌گذار ارتباط قابل‌نمایشی در این بازه پیدا نشد.</p>}
+                {connections.slice(0,30).map(({edge,other})=><button type="button" key={other.id} onClick={()=>chooseInvestor(other)}>
+                  <span><strong>{other.name}</strong><small>{other.id}</small></span>
+                  <b>{toFa(edge.score)}</b>
+                  <small className="inw-live-connection-meta">{toFa(edge.shared_instruments)} نماد · {toFa(edge.evidence_count)} شاهد</small>
+                </button>)}
+              </div>
+            </> : <>
+              <div className="inw-live-detail-head"><small>نمای کلی شبکه</small><h2>انتخاب یک گره</h2></div>
+              <p>با انتخاب هر گره، ارتباطات مستقیم، جهت تغییرات مالکیت و نمادهای مشترک نمایش داده می‌شود.</p>
+              <div className="inw-live-scope">
+                <strong>دامنهٔ داده</strong>
+                <span>تا {toFa(data?.candidate_investors_scanned||0)} شناسهٔ کاندید از جدول سرمایه‌گذاران بررسی شده است.</span>
+                <span>تعداد گره‌ها با سقف انتخابی محدود می‌شود تا گراف خوانا و پاسخ‌گو بماند.</span>
+              </div>
+            </>}
+          </aside>
         </div>
+
+        <footer className="inw-live-method">
+          <strong>روش‌شناسی و محدودیت داده</strong>
+          <p>منبع، تاریخچهٔ مالکیت عملیاتی در SQLite Sidecar است. ارتباط زمانی یعنی دو شناسه در یک ابزار بورسی، در بازه‌های افشای متوالی و با جهت تغییر یکسان، حداکثر ۳۰ روز فاصله داشته‌اند. این داده دفتر معاملات لحظه‌ای نیست؛ بنابراین افزایش سهام اثبات خرید و کاهش سهام اثبات فروش نیست و ارتباط شبکه نیز به‌معنای هماهنگی یا رابطهٔ علّی نیست.</p>
+          <small>آخرین تاریخ مبنا: {data?.cutoff_date||'—'} · {data?.sector_registry?.available?'رجیستری گروه‌های رسمی در دسترس است':'رجیستری گروه‌ها در این محیط در دسترس نیست'}</small>
+        </footer>
       </div>;
     }
 
@@ -3387,7 +3582,6 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       { id: 'watchlist-pro', label: 'واچ‌لیست' },
       { id: 'investor-history', label: 'تاریخچه و گرایش سرمایه‌گذار' },
       { id: 'investor-network', label: 'شبکه سرمایه‌گذاران' },
-      { id: 'investor-network-47-lab', label: 'شبکه تعاملی · آزمایش داده' },
       { id: 'account', label: 'خرید اشتراک' },
     ];
 
@@ -3655,7 +3849,6 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             {page === 'watchlist-pro' && (proEntitled ? <ProWatchlistPage onOpenStock={openStock} currency={currency} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
                   {page === 'investor-history' && <InvestorHistoryPage />}
             {page === 'investor-network' && <InvestorNetworkPage currency={currency} onOpenInvestor={openInvestor} />}
-            {page === 'investor-network-47-lab' && <section className="w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" style={{height:'calc(100vh - 190px)',minHeight:'760px'}}><iframe title="شبکه تعاملی سرمایه‌گذاران؛ آزمایش داده" src="./labs/investor-network-47.html" style={{width:'100%',height:'100%',border:0,background:'var(--bg-canvas)'}} /></section>}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
             {page === 'account' && <AccountAndPlansPage authUser={authUser} />}
             {page === 'admin' && <AdminDashboardPage />}
