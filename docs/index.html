@@ -2999,7 +2999,7 @@
         setLoading(true); setError('');
         try {
           const [list, rank, analytics, analyticsTotal, registry] = await Promise.all([
-            apiFetch('/api/v1/sector-indices?status=active'),
+            apiFetch('/api/v1/sector-indices'),
             apiFetch('/api/v1/sector-indices/rankings?index_type=sector_cap_price'),
             apiFetch('/api/v1/sector-indices/analytics?index_type=sector_cap_price&window=20'),
             apiFetch('/api/v1/sector-indices/analytics?index_type=sector_cap_total_return&window=20'),
@@ -3116,7 +3116,7 @@
         {previewMode && <div className="si-alert" role="note">این پیش‌نمایش از داده‌های واقعی فایل‌های دیتاست ساخته شده است، اما دادهٔ زنده نیست. عضویت تاریخی گروه‌ها و شاخص‌های بازده کل هنوز تأیید نشده‌اند.</div>}
         {loading ? <div className="si-loading">در حال دریافت داده‌های واقعی شاخص‌ها…</div> : groups.length === 0 ? <div className="si-empty"><strong>هنوز داده‌ای برای نمایش وجود ندارد</strong><span>پس از محاسبه و ذخیرهٔ شاخص‌ها توسط موتور فازهای قبل، گروه‌های فعال در این صفحه ظاهر می‌شوند. هیچ مقدار نمونه‌ای جایگزین دادهٔ واقعی نمی‌شود.</span></div> : <>
           <div className="si-kpis">
-            <article><small>گروه‌های فعال</small><strong>{fmtNum(groups.length)}</strong><span>دارای حداقل یک سری ثبت‌شده</span></article>
+            <article><small>گروه‌های دارای داده</small><strong>{fmtNum(groups.length)}</strong><span>دارای حداقل یک سری ثبت‌شده</span></article>
             <article><small>بهترین گروه امروز</small><strong className="si-up">{best?.name || '—'}</strong><span>{best ? fmtPct(best.daily_return*100) : 'بازده روزانه در دسترس نیست'}</span></article>
             <article><small>ضعیف‌ترین گروه امروز</small><strong className="si-down">{worst?.name || '—'}</strong><span>{worst ? fmtPct(worst.daily_return*100) : 'بازده روزانه در دسترس نیست'}</span></article>
             <article><small>بیشترین مومنتوم ۲۰روزه</small><strong>{momentum ? (names[momentum.sector_code] || momentum.sector_code) : '—'}</strong><span>{momentum ? fmtPct(momentum.return_pct) : 'تاریخچهٔ کافی موجود نیست'}</span></article>
@@ -3127,7 +3127,7 @@
             <div className="si-section-head"><div><h2>نمای کلی گروه‌ها</h2><p>مقادیر شاخص آخرین روز موجود؛ بازده ماهانه بر مبنای ۲۰ مشاهدهٔ معاملاتی.</p></div><span className="si-live-dot">{previewMode ? "پیش‌نمایش دیتاست" : "دادهٔ API"}</span></div>
             <div className="si-table-wrap"><table className="si-table"><thead><tr><th>گروه</th><th>شاخص وزنی</th><th>شاخص هم‌وزن</th><th>بازده روزانه</th><th>بازده ماهانه</th><th>نمادها</th><th></th></tr></thead>
               <tbody>{groups.map(g=><tr key={g.sector_code} className={selected===g.sector_code?'is-selected':''}>
-                <td><strong>{g.name}</strong><small>کد گروه: {toFa(g.sector_code)}</small></td>
+                <td><strong>{g.name}</strong><small>کد گروه: {toFa(g.sector_code)}</small><small>وضعیت: {g.status==='verified'?'تأییدشده':g.status==='blocked'?'مسدود':g.status==='unavailable'?'ناموجود':g.status==='pending_methodology_alignment'?'در انتظار تطبیق روش':'موقت · نیازمند تأیید'}</small></td>
                 <td className="num">{fmtNum(g.cap?.latest_value)}</td><td className="num">{fmtNum(g.equal?.latest_value)}</td>
                 <td className={g.daily_return>0?'si-up':g.daily_return<0?'si-down':''}>{g.daily_return==null?'—':fmtPct(g.daily_return*100)}</td>
                 <td>{g.monthly_return==null?'—':fmtPct(g.monthly_return*100)}</td><td>{fmtNum(g.cap?.constituent_count ?? g.equal?.constituent_count)}</td>
