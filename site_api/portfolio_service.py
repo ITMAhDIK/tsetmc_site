@@ -74,6 +74,7 @@ class PortfolioService:
         limit = self._q_int(params, "limit", 350, 50, 1000)
         min_score = self._q_int(params, "min_score", 0, 0, 100)
         max_events = 40000
+        cutoff = (date.today() - timedelta(days=days)).isoformat()
         sc = self.sidecar()
         try:
             self.require_ready(sc)
