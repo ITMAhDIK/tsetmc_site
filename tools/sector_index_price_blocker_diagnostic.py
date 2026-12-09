@@ -143,6 +143,123 @@ def summarize_price_rows(rows: list[dict[str, Any]], stop_date: str) -> dict[str
     }
 
 
+def summarize_official_prices_sheet(ws, stop_date: str) -> dict[str, Any]:
+    """Inspect the provider's dedicated raw daily-price export, if this workbook has it."""
+    if ws is None:
+        return {
+            "present": False,
+            "status": "missing_sheet",
+            "accepted_price_observation_count": 0,
+            "earliest_valid_price_date": None,
+            "latest_valid_price_date": None,
+            "accepted_price_on_reported_stop": None,
+            "accepted_price_dates_after_stop": [],
+            "rows_with_valid_close": 0,
+            "duplicate_same_value_rows": 0,
+            "conflicting_same_day_dates": [],
+            "invalid_or_nonpositive_close_rows": 0,
+            "date_parse_error_rows": 0,
+            "data_status_counts": {},
+            "price_basis_counts": {},
+            "is_trading_day_counts": {},
+            "source_endpoint_counts": {},
+            "local_rows": [],
+            "_accepted_prices": {},
+        }
+    headers, indexes = _sheet_headers(ws)
+    required = {"date_gregorian", "p_closing"}
+    missing = sorted(required - set(indexes))
+    if missing:
+        return {
+            "present": True,
+            "status": "missing_required_columns",
+            "missing_columns": missing,
+            "accepted_price_observation_count": 0,
+            "earliest_valid_price_date": None,
+            "latest_valid_price_date": None,
+            "accepted_price_on_reported_stop": None,
+            "accepted_price_dates_after_stop": [],
+            "rows_with_valid_close": 0,
+            "duplicate_same_value_rows": 0,
+            "conflicting_same_day_dates": [],
+            "invalid_or_nonpositive_close_rows": 0,
+            "date_parse_error_rows": 0,
+            "data_status_counts": {},
+            "price_basis_counts": {},
+            "is_trading_day_counts": {},
+            "source_endpoint_counts": {},
+            "local_rows": [],
+            "_accepted_prices": {},
+        }
+    max_column = max(indexes[name] for name in required |
+                     {x for x in ("data_status", "price_basis", "is_trading_day", "source_endpoint")
+                      if x in indexes}) + 1
+    daily: dict[str, Counter] = defaultdict(Counter)
+    invalid = date_errors = valid_rows = 0
+    data_status, price_basis, trading_flags, endpoints = Counter(), Counter(), Counter(), Counter()
+    local_rows = []
+    target = date.fromisoformat(stop_date)
+    radius_start = target.fromordinal(max(1, target.toordinal() - 4))
+    radius_end = target.fromordinal(target.toordinal() + 4)
+    for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
+        if not any(value is not None and value != "" for value in row):
+            continue
+        raw_day = row[indexes["date_gregorian"]]
+        day = _iso(raw_day)
+        if day is None:
+            date_errors += 1
+            continue
+        raw_close = row[indexes["p_closing"]]
+        close = _positive(raw_close)
+        if close is None:
+            if raw_close not in (None, ""):
+                invalid += 1
+            continue
+        valid_rows += 1
+        daily[day][round(close, 8)] += 1
+        for field, counter in (
+            ("data_status", data_status), ("price_basis", price_basis),
+            ("is_trading_day", trading_flags), ("source_endpoint", endpoints)
+        ):
+            if field in indexes:
+                value = row[indexes[field]]
+                if value is not None:
+                    counter[str(value).strip() or "<blank>"] += 1
+        current = date.fromisoformat(day)
+        if radius_start <= current <= radius_end:
+            local_rows.append({
+                "date": day, "p_closing": close,
+                "data_status": row[indexes["data_status"]] if "data_status" in indexes else None,
+                "price_basis": row[indexes["price_basis"]] if "price_basis" in indexes else None,
+                "is_trading_day": row[indexes["is_trading_day"]] if "is_trading_day" in indexes else None,
+                "source_endpoint": row[indexes["source_endpoint"]] if "source_endpoint" in indexes else None,
+            })
+    accepted = {day: next(iter(values)) for day, values in daily.items() if len(values) == 1}
+    conflicts = sorted(day for day, values in daily.items() if len(values) > 1)
+    duplicates = sum(max(0, count - 1) for values in daily.values() for count in values.values())
+    return {
+        "present": True,
+        "status": "parsed" if not missing else "missing_required_columns",
+        "columns": headers,
+        "rows_with_valid_close": valid_rows,
+        "invalid_or_nonpositive_close_rows": invalid,
+        "date_parse_error_rows": date_errors,
+        "duplicate_same_value_rows": duplicates,
+        "conflicting_same_day_dates": conflicts,
+        "accepted_price_observation_count": len(accepted),
+        "earliest_valid_price_date": min(accepted) if accepted else None,
+        "latest_valid_price_date": max(accepted) if accepted else None,
+        "accepted_price_on_reported_stop": accepted.get(stop_date),
+        "accepted_price_dates_after_stop": [x for x in sorted(accepted) if x > stop_date][:30],
+        "data_status_counts": dict(data_status),
+        "price_basis_counts": dict(price_basis),
+        "is_trading_day_counts": dict(trading_flags),
+        "source_endpoint_counts": dict(endpoints),
+        "local_rows": sorted(local_rows, key=lambda x: x["date"]),
+        "_accepted_prices": accepted,
+    }
+
+
 def _data_gap_summary(ws, stop_date: str) -> dict[str, Any]:
     all_rows = list(_dict_rows(ws)) if ws is not None else []
     matches = []
@@ -255,12 +372,19 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             metadata = _metadata(wb)
             if str(metadata.get("ins_code") or instrument_id) != instrument_id:
                 raise RuntimeError(f"metadata ins_code mismatch in {item['filename']}")
+            workbook_sheet_names = list(wb.sheetnames)
             holdings = list(_dict_rows(wb["holdings_history"]))
             price_summary = summarize_price_rows(holdings, stop_date)
             accepted_prices = price_summary.pop("_accepted_prices")
+            official_price_summary = summarize_official_prices_sheet(
+                wb["prices"] if "prices" in wb.sheetnames else None, stop_date
+            )
+            official_prices = official_price_summary.pop("_accepted_prices")
             shares, share_conflicts = _read_share_history(wb["company_history"], warnings, instrument_id)
             shares_asof = _align_shares_asof(accepted_prices, shares, share_conflicts)
             without_asof = sorted(set(accepted_prices) - set(shares_asof))
+            official_prices_asof = _align_shares_asof(official_prices, shares, share_conflicts)
+            official_price_without_shares = sorted(set(official_prices) - set(official_prices_asof))
             gaps = _data_gap_summary(wb["data_gaps"] if "data_gaps" in wb.sheetnames else None, stop_date)
         finally:
             wb.close()
@@ -297,7 +421,14 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
         )
         price_at_stop = accepted_prices.get(stop_date)
         share_at_stop = shares_asof.get(stop_date)
-        if price_at_stop is not None and share_at_stop is None:
+        official_price_at_stop = official_prices.get(stop_date)
+        official_share_at_stop = official_prices_asof.get(stop_date)
+        if official_price_at_stop is not None and official_share_at_stop is not None and stop_date not in adapter_rows:
+            root = "dedicated_prices_sheet_ignored_by_adapter"
+            stage = "workbook_sheet_selection"
+            defect = True
+            action = "The workbook has a valid official daily close and as-of shares on the blocked date, but the adapter reads holdings_history instead of prices. Add a real-workbook regression and consume the prices contract."
+        elif price_at_stop is not None and share_at_stop is None:
             root = "point_in_time_share_count_unavailable"
             stage = "historical_share_reconciliation"
             defect = False
@@ -344,8 +475,22 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             "metadata_ins_code": metadata.get("ins_code"),
             "metadata_source": metadata.get("source"),
             "metadata_retrieved_at": metadata.get("retrieved_at"),
+            "workbook_sheet_names": workbook_sheet_names,
             "price_field_selection": "holdings_history.price; adapter requires price_date == date_gregorian",
             "price_row_audit": price_summary,
+            "official_prices_sheet_audit": {
+                **official_price_summary,
+                "accepted_price_dates_without_asof_shares": len(official_price_without_shares),
+                "accepted_price_dates_without_asof_shares_sample": official_price_without_shares[:30],
+                "official_price_and_asof_shares_on_stop": bool(
+                    official_price_at_stop is not None and official_share_at_stop is not None
+                ),
+                "holdings_vs_prices_sheet_overlap_dates": len(set(accepted_prices) & set(official_prices)),
+                "holdings_vs_prices_sheet_value_mismatch_dates": [
+                    day for day in sorted(set(accepted_prices) & set(official_prices))
+                    if accepted_prices[day] != official_prices[day]
+                ][:30],
+            },
             "share_input_status": {
                 "company_history_dates_with_valid_shares": len(shares),
                 "conflicting_share_dates": sorted(share_conflicts),
