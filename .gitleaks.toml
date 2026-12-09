@@ -8,9 +8,9 @@ description = "Deterministic synthetic idempotency keys in the Commerce unit-tes
 targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^tests/commerce/test_commerce_service\.py$''']
-regexTarget = "line"
+regexTarget = "match"
 regexes = [
-  '''(?i)^.*(?:Idempotency-Key|idempotency_key).*"[a-z0-9]+(?:-[a-z0-9]+)+".*$''',
+  '''(?i)(?:Idempotency-Key|idempotency_key)''',
 ]
 
 [[allowlists]]

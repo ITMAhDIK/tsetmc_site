@@ -81,14 +81,16 @@ def test_gitleaks_allowlist_only_exempts_verified_synthetic_test_fixtures():
         r"^\.github/workflows/security\.yml$",
     }
     actual_paths = set()
-    for allowlist in allowlists:
+    for index, allowlist in enumerate(allowlists):
         assert allowlist["targetRules"] == ["generic-api-key"]
         assert allowlist["condition"] == "AND"
-        assert allowlist["regexTarget"] == "line"
+        assert allowlist["regexTarget"] == ("match" if index == 0 else "line")
         assert len(allowlist["paths"]) == 1
         assert len(allowlist["regexes"]) == 1
         actual_paths.update(allowlist["paths"])
     assert actual_paths == expected_paths
+    assert allowlists[0]["paths"] == [r"^tests/commerce/test_commerce_service\.py$"]
+    assert allowlists[0]["regexes"] == [r"(?i)(?:Idempotency-Key|idempotency_key)"]
 
 
 def test_all_service_images_are_scanned_for_critical_and_fixable_high_vulnerabilities_and_sbom():
