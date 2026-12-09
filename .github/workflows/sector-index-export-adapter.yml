@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install focused test dependency
+        run: python -m pip install --upgrade pip pytest
       - name: Compile contract adapter
         run: python -m py_compile sector_index_service/adapters/export_contract_adapter.py
       - name: Validate and stage synthetic contract bundles
