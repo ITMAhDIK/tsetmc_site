@@ -11,7 +11,9 @@ def test_investor_workbook_samples_are_not_committed():
 
 
 def test_dashboard_uses_database_backed_investor_network_not_workbook_demo():
-    page = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    page_html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    dashboard_source = (ROOT / "frontend" / "dashboard.jsx").read_text(encoding="utf-8")
+    page = page_html + "\\n" + dashboard_source
     for marker in (
         "tsetmc-affinity-test-data",
         "SELECTED_47",

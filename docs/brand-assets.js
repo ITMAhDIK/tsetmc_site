@@ -1,31 +1,28 @@
 (() => {
   const loader = document.getElementById('tloomberg-page-loader');
   if (!loader) return;
-
-  const startedAt = Date.now();
-  let hideScheduled = false;
-
+  const root = document.getElementById('root');
+  let hidden = false;
+  let observer = null;
   const hideLoader = () => {
-    if (hideScheduled) return;
-    hideScheduled = true;
-
-    // Keep the animated mark visible briefly, but never block a slow/offline page.
-    const minimumDisplayMs = 420;
-    const delay = Math.max(0, minimumDisplayMs - (Date.now() - startedAt));
-
-    window.setTimeout(() => {
-      loader.classList.add('is-hidden');
-      loader.setAttribute('aria-hidden', 'true');
-      window.setTimeout(() => loader.remove(), 360);
-    }, delay);
+    if (hidden) return;
+    hidden = true;
+    if (observer) observer.disconnect();
+    loader.classList.add('is-hidden');
+    loader.setAttribute('aria-hidden', 'true');
+    window.setTimeout(() => loader.remove(), 190);
   };
-
-  if (document.readyState === 'complete') {
-    hideLoader();
-  } else {
-    window.addEventListener('load', hideLoader, { once: true });
+  const checkRoot = () => {
+    if (root && root.childElementCount > 0) {
+      window.requestAnimationFrame(hideLoader);
+      return true;
+    }
+    return false;
+  };
+  if (checkRoot()) return;
+  if (root && 'MutationObserver' in window) {
+    observer = new MutationObserver(checkRoot);
+    observer.observe(root, { childList: true, subtree: true });
   }
-
-  // A failed external resource must not leave a permanent full-screen overlay.
-  window.setTimeout(hideLoader, 10000);
+  window.setTimeout(hideLoader, 5000);
 })();

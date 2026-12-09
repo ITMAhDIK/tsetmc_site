@@ -8,6 +8,9 @@ on:
       - main
     paths:
       - "docs/**"
+      - "frontend/**"
+      - "scripts/build_pages.mjs"
+      - "tests/pages/**"
       - "server.py"
       - "ai_studio_code.html"
       - "tests/test_screener_export_xlsx.py"
@@ -23,6 +26,9 @@ on:
       - main
     paths:
       - "docs/**"
+      - "frontend/**"
+      - "scripts/build_pages.mjs"
+      - "tests/pages/**"
       - "server.py"
       - "ai_studio_code.html"
       - "tests/test_screener_export_xlsx.py"
@@ -58,8 +64,24 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Install test dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-saas.txt openpyxl
+
+      - name: Install pinned frontend build dependencies
+        run: |
+          npm install --prefix /tmp/tloomberg-build --no-save --no-package-lock --no-audit --no-fund \
+            @babel/core@7.28.5 @babel/preset-react@7.28.5 \
+            tailwindcss@3.4.17 esbuild@0.24.2 \
+            react@18.3.1 react-dom@18.3.1 \
+            lightweight-charts@4.2.3 vis-network@9.1.9 vazirmatn@33.0.3
+
+      - name: Build minified dashboard, CSS, fonts and local vendor assets
+        run: node scripts/build_pages.mjs . /tmp/tloomberg-build
 
       - name: Test SaaS, schema and screener XLSX contracts
         run: python -m pytest tests/saas tests/test_screener_export_xlsx.py -q
@@ -90,20 +112,32 @@ jobs:
           print(f"Validated {parsed} PostgreSQL migration files")
           PY
 
-      - name: Validate dashboard JSX syntax
+      - name: Validate dashboard source and compiled production assets
         run: |
-          npm install --prefix /tmp/tloomberg-js-check --no-save @babel/parser
-          NODE_PATH=/tmp/tloomberg-js-check/node_modules node - <<'NODE'
+          NODE_PATH=/tmp/tloomberg-build/node_modules node - <<'NODE'
           const fs = require("fs");
           const parser = require("@babel/parser");
+          const source = fs.readFileSync("frontend/dashboard.jsx", "utf8");
           const html = fs.readFileSync("docs/index.html", "utf8");
-          const start = html.indexOf('<script type="text/babel"');
-          if (start < 0) throw new Error("Dashboard Babel script was not found");
-          const bodyStart = html.indexOf(">", start) + 1;
-          const end = html.indexOf("</script>", bodyStart);
-          if (bodyStart <= start || end < 0) throw new Error("Dashboard Babel script was not closed");
-          parser.parse(html.slice(bodyStart, end), { sourceType: "script", plugins: ["jsx"] });
-          console.log("Dashboard JSX syntax OK");
+          const compiled = fs.readFileSync("docs/assets/dashboard.js", "utf8");
+          parser.parse(source, { sourceType: "script", plugins: ["jsx"] });
+          parser.parse(compiled, { sourceType: "script" });
+          for (const file of [
+            "docs/assets/app.css",
+            "docs/assets/fonts/vazirmatn-variable.woff2",
+            "docs/assets/fonts/OFL.txt",
+            "docs/assets/vendor/react.production.min.js",
+            "docs/assets/vendor/react-dom.production.min.js",
+            "docs/assets/vendor/lightweight-charts.standalone.production.js",
+            "docs/assets/vendor/vis-network.min.js",
+            "docs/assets/build-manifest.json"
+          ]) {
+            if (!fs.existsSync(file) || fs.statSync(file).size === 0) throw new Error("Missing production asset: " + file);
+          }
+          if (/cdn\.tailwindcss\.com|@babel\/standalone|type="text\/babel"|unpkg\.com/.test(html)) {
+            throw new Error("The production dashboard still contains a runtime compiler or third-party script CDN");
+          }
+          console.log("Dashboard JSX, compiled JavaScript and local assets are valid");
           NODE
 
       - name: Validate login demo, shareholder screener merge and navigation
@@ -120,21 +154,29 @@ jobs:
           if "+989306311461" in auth:
               raise SystemExit("The owner phone must not appear in public source")
           page_source = Path("docs/index.html").read_text(encoding="utf-8")
+          dashboard_source = Path("frontend/dashboard.jsx").read_text(encoding="utf-8")
           auth_source = auth
           expected_dashboard_logo = './assets/tloomberg-logo.png'
           expected_auth_logo = '../assets/tloomberg-logo.png'
-          if f'src="{expected_dashboard_logo}"' not in page_source:
+          dashboard_public_source = page_source + "\\n" + dashboard_source
+          if f'src="{expected_dashboard_logo}"' not in dashboard_public_source:
               raise SystemExit("Main dashboard is not using the Minimal Tloomberg Finance logo")
           if f'src="{expected_auth_logo}"' not in auth_source:
               raise SystemExit("Auth page is not using the Minimal Tloomberg Finance logo")
-          if "LegoV3.png" in page_source or "LegoV3.png" in auth_source or "tloomberg.webp" in page_source or "tloomberg.webp" in auth_source:
+          if "LegoV3.png" in dashboard_public_source or "LegoV3.png" in auth_source or "tloomberg.webp" in dashboard_public_source or "tloomberg.webp" in auth_source:
               raise SystemExit("Previous logo reference remains")
-          if '<link rel="icon" type="image/png" href="./assets/tloomberg-favicon.png" />' not in page_source:
-              raise SystemExit("Dashboard favicon is missing")
+          if '<link rel="icon" type="image/svg+xml" href="./assets/tloomberg-favicon.svg" />' not in page_source:
+              raise SystemExit("Dashboard SVG favicon is missing")
+          if 'href="./assets/app.css"' not in page_source or 'vazirmatn-variable.woff2' not in page_source:
+              raise SystemExit("Compiled stylesheet or preloaded local font is missing")
+          if 'type="text/babel"' in page_source or 'cdn.tailwindcss.com' in page_source:
+              raise SystemExit("Runtime Tailwind/Babel must not ship to production")
           if '<link rel="icon" type="image/png" href="../assets/tloomberg-favicon.png" />' not in auth_source:
               raise SystemExit("Auth favicon is missing")
-          for required_asset in ("docs/assets/tloomberg-logo.png", "docs/assets/tloomberg-favicon.png",
-                                 "docs/assets/tloomberg-loader.svg", "docs/brand-assets.css", "docs/brand-assets.js"):
+          for required_asset in ("docs/assets/tloomberg-logo.png", "docs/assets/tloomberg-favicon.svg",
+                                 "docs/assets/tloomberg-loader.svg", "docs/brand-assets.css", "docs/brand-assets.js",
+                                 "docs/assets/app.css", "docs/assets/dashboard.js",
+                                 "docs/assets/fonts/vazirmatn-variable.woff2", "docs/assets/fonts/OFL.txt"):
               if not Path(required_asset).is_file() or Path(required_asset).stat().st_size == 0:
                   raise SystemExit(f"Missing public brand asset: {required_asset}")
           if 'id="tloomberg-page-loader"' not in page_source or 'id="tloomberg-page-loader"' not in auth_source:
@@ -153,7 +195,7 @@ jobs:
                   raise SystemExit(f"Missing live API contract: {required}")
           Path("/tmp/tloomberg-auth.js").write_text(script, encoding="utf-8")
 
-          page = Path("docs/index.html").read_text(encoding="utf-8")
+          page = Path("docs/index.html").read_text(encoding="utf-8") + "\n" + dashboard_source
           for required in ("tloomberg_demo_menu=", "setMenuOpen", "app-header-actions", "app-theme-toggle",
                            "AccountMenuDrawer", "app-drawer-panel", "خرید اشتراک ویژه",
                            "تاریخچهٔ کیف پول", "مدیریت داده‌های بازار", "ChartAccessContext",
@@ -207,8 +249,8 @@ jobs:
                                    "window.vis.Network", "networkRef.current", "inw-live-graph"):
               if required_network not in page:
                   raise SystemExit(f"Database-backed investor network is missing: {required_network}")
-          if 'src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"' not in page:
-              raise SystemExit("The interactive graph library is not loaded in the main dashboard")
+          if "loadScriptOnce('./assets/vendor/vis-network.min.js')" not in dashboard_source:
+              raise SystemExit("The interactive graph library is not configured for same-origin lazy loading")
           share_start = page.index("function ShareholderIntelligencePage")
           share_end = page.index("function PortfolioReconstructionPage", share_start)
           if "<AdvancedScreenerPanel onOpenStock={onOpenStock} />" not in page[share_start:share_end]:
