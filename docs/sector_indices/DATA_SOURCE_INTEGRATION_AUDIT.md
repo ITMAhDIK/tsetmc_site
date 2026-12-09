@@ -170,13 +170,13 @@ Existing Phase 0–5 and Phase 4 regression workflows on `own_index` also passed
 
 ### Designated workbook workflows
 
-An earlier broad `sector_index_service/**` trigger caused existing, expensive designated-dataset workflows to start or queue as a side effect of the adapter work. They were not manually dispatched for this integration:
+The first Site adapter commit in this task, `9498e39e2a118a45d35eff2287179fbeca2e5745`, changed a file under `sector_index_service/**`. The broad existing push-path rules therefore automatically triggered the two designated-data workflows below. I did not manually dispatch them:
 
 - 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), completed successfully. This workflow uses 48 designated workbooks.
 - Full 249-workbook / scale / security / UI validation: [48377791811](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791811), status last checked: pending.
-- A preceding 249-workbook run on commit `11d153b4e0565dca9fbec6319218eb073ce179`: [48369986494](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48369986494), status last checked: in_progress.
+- A separate earlier 249-workbook run on commit `11d153b4e0565dca9fbec6319218eb073ce179`: [48369986494](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48369986494), status last checked: in_progress; it predates the adapter commit listed above and is not attributed to this integration.
 
-The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The full 249-workbook workflow is likewise not counted as production database coverage. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
+The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The 249-workbook runs are likewise not counted as production database coverage. This was an unintended CI side effect and did not comply with the selected-47-only testing constraint. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
 
 The six heavy push/PR workflows now explicitly exclude changes to `sector_index_service/adapters/export_contract_adapter.py` and its focused test from their broad adapter-path triggers. This prevents future adapter-only edits from automatically launching the designated-data jobs; it does not retroactively cancel existing runs.
 
