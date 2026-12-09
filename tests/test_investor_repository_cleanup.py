@@ -59,4 +59,7 @@ def test_pages_workflow_has_no_static_workbook_build_and_can_enable_pages():
         assert marker not in workflow
     assert "if: vars.PAGES_DEPLOY_ENABLED == 'true'" not in workflow
     deploy_start = workflow.index("\n  deploy:")
-    assert workflow.index("uses: actions/configure-pages@v5") > deploy_start
+    deploy_section = workflow[deploy_start:]
+    assert "needs: [build, quality-gate, security-gate]" in deploy_section
+    assert "uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d" in deploy_section
+    assert "uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346" in deploy_section

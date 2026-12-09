@@ -60,7 +60,7 @@ def test_secret_scan_checks_full_git_history_and_verifies_the_scanner_release():
     assert "name: Full-history and all-branches secret scan" in security
     assert "fetch-depth: 0" in security
     assert 'gitleaks git --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact' in security
-    assert "gitleaks_8.30.1_checksums.txt" in security
+    assert "gitleaks_${version}_checksums.txt" in security
     assert "sha256sum --check" in security
     assert "gitleaks-redacted.json" in security
     assert "retention-days: 30" in security
