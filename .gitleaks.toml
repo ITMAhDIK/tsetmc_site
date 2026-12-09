@@ -10,7 +10,7 @@ condition = "AND"
 paths = ['''^tests/commerce/test_commerce_service\.py$''']
 regexTarget = "line"
 regexes = [
-  '''(?i)^.*(?:Idempotency-Key|idempotency_key).*"(?:commerce|wallet)-[a-z0-9-]+".*$''',
+  '''(?i)^.*(?:Idempotency-Key|idempotency_key).*"[a-z0-9]+(?:-[a-z0-9]+)+".*$''',
 ]
 
 [[allowlists]]

@@ -8,19 +8,50 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Backup runtime: PostgreSQL 16 client, age encryption, rclone and flock.
+# Backup runtime: PostgreSQL 16 client, age encryption, current rclone and flock.
 # Keep pg_dump/pg_restore aligned with the PostgreSQL 16 production database.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl gnupg age rclone util-linux \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg age util-linux \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
        | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
     && . /etc/os-release \
-    && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+    && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
        > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
+
+# Do not ship Debian's old rclone package. Install the upstream release and
+# verify its SHA-256 checksum before adding the single binary to the image.
+ARG RCLONE_VERSION=1.76.0
+RUN set -eux; \
+    mkdir -p /tmp/rclone; \
+    cd /tmp/rclone; \
+    curl --fail --silent --show-error --location \
+      "https://github.com/rclone/rclone/releases/download/v$RCLONE_VERSION/SHA256SUMS" \
+      --output SHA256SUMS; \
+    curl --fail --silent --show-error --location \
+      "https://github.com/rclone/rclone/releases/download/v$RCLONE_VERSION/rclone-v$RCLONE_VERSION-linux-amd64.zip" \
+      --output "rclone-v$RCLONE_VERSION-linux-amd64.zip"; \
+    grep "rclone-v$RCLONE_VERSION-linux-amd64.zip$" SHA256SUMS | sha256sum --check -
+
+RUN python - "$RCLONE_VERSION" <<'PY'
+from pathlib import Path
+from sys import argv
+from zipfile import ZipFile
+
+version = argv[1]
+archive_path = Path("/tmp/rclone") / f"rclone-v{version}-linux-amd64.zip"
+member = f"rclone-v{version}-linux-amd64/rclone"
+with ZipFile(archive_path) as archive:
+    if member not in archive.namelist():
+        raise SystemExit(f"Expected rclone binary is missing: {member}")
+    Path("/tmp/rclone/rclone").write_bytes(archive.read(member))
+PY
+RUN install -m 0755 /tmp/rclone/rclone /usr/local/bin/rclone \
+    && rm -rf /tmp/rclone
 
 RUN groupadd --system --gid 10001 saas \
     && useradd --system --uid 10001 --gid saas --no-create-home \

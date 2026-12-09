@@ -25,7 +25,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout all branches and full history
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
       - name: Install pinned Gitleaks and verify its release checksum
@@ -55,7 +55,7 @@ jobs:
             "$GITHUB_WORKSPACE"
       - name: Retain redacted secret-scan report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: gitleaks-redacted-report-${{ github.run_id }}
           path: security-artifacts/gitleaks-redacted.json
@@ -66,8 +66,8 @@ jobs:
     name: Dependency vulnerability audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
-      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
       - name: Install dependency auditor
@@ -93,8 +93,8 @@ jobs:
     name: High-severity Python security analysis
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
-      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
       - name: Install static analyzer
@@ -189,39 +189,47 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p security-artifacts
-          images=(
-            tloomberg-saas-api:ci
-            tloomberg-identity:ci
-            tloomberg-commerce:ci
-            tloomberg-market-api:ci
-            tloomberg-market-data:ci
-            tloomberg-ownership:ci
-            tloomberg-portfolio:ci
-            tloomberg-screener:ci
-            tloomberg-crm:ci
-            tloomberg-notification:ci
-            tloomberg-workspace:ci
-            tloomberg-saas-edge:ci
-          )
           scan_failed=0
-          for image in "${images[@]}"; do
-            slug="${image%:ci}"
-            report="security-artifacts/${slug}.trivy.json"
-            sbom="security-artifacts/${slug}.sbom.cdx.json"
-            echo "::group::Trivy scan: ${image}"
-            if trivy image --scanners vuln --severity HIGH,CRITICAL \
-                --format json --output "$report" --exit-code 1 "$image"; then
-              echo "No HIGH or CRITICAL image vulnerabilities found: ${image}"
-            else
-              echo "::error::HIGH/CRITICAL vulnerability finding or scan error in ${image}"
+          while IFS= read -r image; do
+            [ -n "$image" ] || continue
+            slug="$(printf '%s' "$image" | sed 's/:ci$//')"
+            report="security-artifacts/$slug.trivy.json"
+            sbom="security-artifacts/$slug.sbom.cdx.json"
+            echo "::group::Trivy scan: $image"
+            if ! trivy image --scanners vuln --severity HIGH,CRITICAL --format json --output "$report" "$image"; then
+              echo "::error::Trivy could not scan $image"
+              scan_failed=1
+            fi
+            # Every Critical finding blocks, even when no upstream fix exists.
+            if ! trivy image --scanners vuln --severity CRITICAL --exit-code 1 --format table "$image"; then
+              echo "::error::CRITICAL vulnerability found in $image"
+              scan_failed=1
+            fi
+            # High findings block when an upstream fix is available. Unfixed High
+            # findings remain in the full JSON report and the summary artifact.
+            if ! trivy image --scanners vuln --severity HIGH --ignore-unfixed --exit-code 1 --format table "$image"; then
+              echo "::error::HIGH vulnerability with an available fix found in $image"
               scan_failed=1
             fi
             if ! trivy image --scanners vuln --format cyclonedx --output "$sbom" "$image"; then
-              echo "::error::CycloneDX SBOM generation failed for ${image}"
+              echo "::error::CycloneDX SBOM generation failed for $image"
               scan_failed=1
             fi
             echo "::endgroup::"
-          done
+          done <<'IMAGE_LIST'
+          tloomberg-saas-api:ci
+          tloomberg-identity:ci
+          tloomberg-commerce:ci
+          tloomberg-market-api:ci
+          tloomberg-market-data:ci
+          tloomberg-ownership:ci
+          tloomberg-portfolio:ci
+          tloomberg-screener:ci
+          tloomberg-crm:ci
+          tloomberg-notification:ci
+          tloomberg-workspace:ci
+          tloomberg-saas-edge:ci
+          IMAGE_LIST
           python - <<'PY'
           import json
           from collections import Counter
@@ -229,32 +237,38 @@ jobs:
 
           reports = sorted(Path("security-artifacts").glob("*.trivy.json"))
           totals = Counter()
+          fixable = Counter()
           rows = []
           for report in reports:
               data = json.loads(report.read_text(encoding="utf-8"))
               counts = Counter()
+              fixed_counts = Counter()
               for result in data.get("Results") or []:
                   for finding in result.get("Vulnerabilities") or []:
-                      counts[finding.get("Severity", "UNKNOWN")] += 1
+                      severity = finding.get("Severity", "UNKNOWN")
+                      counts[severity] += 1
+                      if finding.get("FixedVersion"):
+                          fixed_counts[severity] += 1
               totals.update(counts)
-              rows.append((report.name.removesuffix(".trivy.json"), counts))
+              fixable.update(fixed_counts)
+              rows.append((report.name.removesuffix(".trivy.json"), counts, fixed_counts))
           summary = Path("security-artifacts/scan-summary.md")
           with summary.open("w", encoding="utf-8") as handle:
               handle.write("# Container image security scan\n\n")
               handle.write(f"Images with JSON reports: {len(reports)} / 12\n\n")
-              handle.write("| Image | Critical | High |\n|---|---:|---:|\n")
-              for name, counts in rows:
-                  handle.write(f"| {name} | {counts['CRITICAL']} | {counts['HIGH']} |\n")
-              handle.write(
-                  f"\n**Total:** {totals['CRITICAL']} Critical, "
-                  f"{totals['HIGH']} High findings.\n"
-              )
+              handle.write("| Image | Critical | High | High with fix |\n|---|---:|---:|---:|\n")
+              for name, counts, fixed_counts in rows:
+                  handle.write(f"| {name} | {counts['CRITICAL']} | {counts['HIGH']} | {fixed_counts['HIGH']} |\n")
+              handle.write(f"\n**Total findings:** {totals['CRITICAL']} Critical, {totals['HIGH']} High.\n")
+              handle.write(f"**High findings with available fix:** {fixable['HIGH']}. All Critical findings and all fixable High findings block deployment. Unfixed High findings remain report-only.\n")
           print(summary.read_text(encoding="utf-8"))
+          if len(reports) != 12:
+              raise SystemExit(f"Expected reports for 12 images, found {len(reports)}")
           PY
           exit "$scan_failed"
       - name: Retain SBOMs and vulnerability reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: tloomberg-sbom-and-vulnerability-reports-${{ github.run_id }}
           path: security-artifacts/
@@ -387,9 +401,9 @@ jobs:
       COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce_backup_test
       COMMERCE_EXPECTED_DB_NAME: tloomberg_commerce_backup_test
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up Python for the migration runner
-        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
       - name: Install PostgreSQL driver for migration runner

@@ -8,6 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 market \
     && useradd --system --uid 10001 --gid market --no-create-home \
        --home-dir /nonexistent --shell /usr/sbin/nologin portfolio \
