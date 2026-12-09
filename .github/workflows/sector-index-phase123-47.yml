@@ -117,3 +117,5 @@ jobs:
             output/sector_reference_enriched.json
             output/tsetmc_sector_resolution_audit.json
           if-no-files-found: warn
+
+# Current remediation regression trigger: 2026-12-09 exact-scope and readiness gates.
