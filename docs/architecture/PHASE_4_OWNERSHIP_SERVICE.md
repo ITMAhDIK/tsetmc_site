@@ -23,9 +23,16 @@ available for deployments that have not enabled the new routing.
 
 - Same-date ownership percentages use the number of issued shares on the
   observation date. Missing denominators remain unavailable.
-- Identity grouping uses only the pipeline's verified/inferred source links and
+- Identity grouping uses the pipeline's verified/inferred source links and
   the established provable-majority-twin rule. Names remain a consistency
   check, not proof of identity.
+- For a same-day over-100% reconciliation only, a sub-majority
+  `ondate_share_id` / `share_id` pair may also be collapsed when each side
+  has exactly one unlinked candidate, the share count and normalized name
+  match, and collapsing the complete set of such unique pairs brings the
+  resolved share total to no more than issued shares. This is date-scoped
+  reconciliation, not a persistent identity link. Ambiguous pairs remain
+  separate and keep the day in review.
 - Ambiguous and unresolved holders remain visible and are not silently merged.
 - Shareholder change events retain their current event classification and
   latest-valid-close-on-or-before-date valuation behavior.
