@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from pathlib import Path
 from typing import Mapping
 
 from .repositories.api_storage import SectorIndexStorage
@@ -11,6 +12,46 @@ SERIES_TYPES = {
     "sector_cap_price", "sector_equal_price",
     "sector_cap_total_return", "sector_equal_total_return",
 }
+
+
+def open_readonly_index_connection(database_path: str) -> sqlite3.Connection:
+    """Open the already-initialized sector-index read model without creating or migrating it.
+
+    This is intentionally separate from SiteApi.sidecar(), which is a legacy
+    write-capable helper for refresh-owned projections. HTTP GET requests must
+    never invoke that helper or change journal/schema state.
+    """
+    raw_path = str(database_path or "").strip()
+    if not raw_path:
+        raise FileNotFoundError("explicit sector-index Sidecar path is required")
+    path = Path(raw_path).expanduser().resolve(strict=True)
+    if not path.is_file():
+        raise FileNotFoundError("sector-index Sidecar path is not a regular file")
+    uri = path.as_uri() + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True, timeout=5.0)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        query_only = int(connection.execute("PRAGMA query_only").fetchone()[0])
+        if query_only != 1:
+            raise RuntimeError("SQLite query_only could not be enabled")
+        tables = {
+            str(row[0]) for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        required = {"sector_indices", "sector_index_daily"}
+        missing = sorted(required - tables)
+        if missing:
+            raise RuntimeError(
+                "sector-index read model is not initialized; missing tables: "
+                + ", ".join(missing)
+            )
+        return connection
+    except BaseException:
+        connection.close()
+        raise
 
 
 class SectorIndexReadService:
