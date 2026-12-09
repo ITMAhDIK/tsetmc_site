@@ -1,11 +1,6 @@
 name: Sector Indices — Designated Dataset Audit
 on:
-  push:
-    branches: [own_index]
-    paths:
-      - 'tools/sector_index_phase3_dataset_audit.py'
-      - '.github/workflows/sector-index-phase3-dataset.yml'
-      - 'data/instrument_sectors.json'
+  # Manual dispatch only: this workflow audits the complete 249-workbook corpus.
   workflow_dispatch:
 jobs:
   audit-designated-dataset:
