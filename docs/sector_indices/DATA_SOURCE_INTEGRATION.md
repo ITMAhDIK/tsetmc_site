@@ -146,7 +146,7 @@ A scoped read transaction can still delay WAL checkpoint progress while it runs.
 
 ## Verification scope
 
-Synthetic tests exercise manifest parsing, checksums, staging, point-in-time shares, current classification, unresolved classification, evidence separation, source non-modification, duplicate-key rejection and the existing Site SQLite read adapter. These tests are fixtures, not production-data coverage. The Site's designated 48-workbook and 249-workbook validation pipelines remain separate from this adapter-only contract.
+Synthetic tests exercise manifest parsing, checksums, staging, point-in-time shares, current classification, unresolved classification, evidence separation, source non-modification, duplicate-key rejection and the existing Site SQLite read adapter. These tests are fixtures, not production-data coverage. The current owner-authorized workbook selection is exactly 47 files. The former 48-file manifest and the 249-workbook full-corpus workflow are outside current acceptance; full-corpus workflows are manual-dispatch only. These workbook tests do not establish production coverage.
 
 
 ## Live audit runbook
@@ -172,3 +172,16 @@ No production source audit or scoped snapshot has been run as part of this
 code-only integration session. The historical paths and row counts in
 \`DATA_SOURCE_INTEGRATION_AUDIT.md\` remain prior-report evidence, not current
 live measurements. See that report for the remaining blocked runtime checks.
+
+
+## Current remediation additions (2026-12-09)
+
+- Site now provides `tools/sector_index_runtime_database_identity.py` for read-only host/container path, device/inode, mountinfo, WAL/SHM and visible process-argument reporting. It requires explicit database paths and never dumps secrets.
+- Site now provides `tools/stage_sector_index_export.py` to stage a verified full bundle into a new path while checking the explicitly supplied active Sidecar device/inode before and after the import. It does not write to the Sidecar.
+- Site now provides `tools/sector_index_staging_readiness.py` for a read-only per-group/per-series readiness report from that isolated staged database.
+- Site HTTP Sector Index GET routes use a dedicated `mode=ro` / `query_only=ON` connection. They do not call the general write-capable Sidecar initializer; a missing read model returns 503.
+- API/read model now distinguishes `verified`, `provisional`, `blocked`, `unavailable`, and `pending_methodology_alignment`. Legacy `active` rows without explicit evidence are treated as provisional.
+- Price Return availability is separate from Total Return. Only an explicit, group/period-completeness certification together with valid, verified effective/ex-date dividend evidence permits Total Return input status. A generic event date is not an Ex-date.
+- The exact 47-file sample is pinned by the Phase 1–3 JSON manifest and matching Phase 0 TSV. The old extra 48th workbook is removed; 249-workbook workflows no longer run on every push.
+
+These additions are repository implementation only until current CI passes and the owner supplies production identity/source/staging reports.
