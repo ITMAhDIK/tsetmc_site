@@ -249,8 +249,8 @@ jobs:
                                    "window.vis.Network", "networkRef.current", "inw-live-graph"):
               if required_network not in page:
                   raise SystemExit(f"Database-backed investor network is missing: {required_network}")
-          if 'src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"' not in page:
-              raise SystemExit("The interactive graph library is not loaded in the main dashboard")
+          if "loadScriptOnce('./assets/vendor/vis-network.min.js')" not in dashboard_source:
+              raise SystemExit("The interactive graph library is not configured for same-origin lazy loading")
           share_start = page.index("function ShareholderIntelligencePage")
           share_end = page.index("function PortfolioReconstructionPage", share_start)
           if "<AdvancedScreenerPanel onOpenStock={onOpenStock} />" not in page[share_start:share_end]:
