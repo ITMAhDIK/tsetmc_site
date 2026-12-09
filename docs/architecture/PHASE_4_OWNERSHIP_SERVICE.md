@@ -28,8 +28,9 @@ available for deployments that have not enabled the new routing.
   check, not proof of identity.
 - For a same-day over-100% reconciliation only, a sub-majority
   `ondate_share_id` / `share_id` pair may also be collapsed when each side
-  has exactly one unlinked candidate, the share count and normalized name
-  match, and collapsing the complete set of such unique pairs brings the
+  has exactly one unlinked candidate, the share count and a nonempty
+  normalized name match, and collapsing the complete set of such unique pairs
+  brings the
   resolved share total to no more than issued shares. This is date-scoped
   reconciliation, not a persistent identity link. Ambiguous pairs remain
   separate and keep the day in review.
