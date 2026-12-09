@@ -136,15 +136,31 @@ def test_benchmark_import_rejects_non_tsetmc_reference_url(analytics_db):
             methodology_id="claimed_official")
 
 
-def test_analytics_endpoint_is_get_only_and_read_only_contract_is_preserved(analytics_db, monkeypatch):
+def test_analytics_endpoint_is_get_only_and_read_only_contract_is_preserved(analytics_db, monkeypatch, tmp_path):
+    sidecar_path = tmp_path / "analytics-sidecar.sqlite"
+    disk = sqlite3.connect(sidecar_path)
+    analytics_db.backup(disk)
+    disk.close()
+
     class Harness:
+        def __init__(self):
+            self.sidecar_path = str(sidecar_path)
         def sidecar(self):
-            return analytics_db
+            raise AssertionError("Sector Index analytics GET must not call write-capable sidecar()")
+
     api=Harness()
     result,status,kind=dispatch_api(api,"GET","/api/v1/sector-indices/analytics",
         {"index_type":["sector_cap_price"],"window":["20"]},{})
     assert status==200 and kind=="json"
     assert len(result["items"])==2
+    readonly = sqlite3.connect(f"file:{sidecar_path}?mode=ro", uri=True)
+    try:
+        readonly.execute("PRAGMA query_only=ON")
+        assert readonly.execute("PRAGMA query_only").fetchone()[0] == 1
+        with pytest.raises(sqlite3.OperationalError):
+            readonly.execute("UPDATE sector_indices SET status='blocked'")
+    finally:
+        readonly.close()
     monkeypatch.setenv("MARKET_PUBLIC_READ_ONLY","true")
     with pytest.raises(ApiError) as error:
         dispatch_api(api,"POST","/api/v1/sector-indices/analytics",{}, {})
