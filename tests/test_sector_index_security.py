@@ -13,13 +13,18 @@ from site_api.errors import ApiError
 
 
 class ApiHarness:
+    """Mirrors the production contract: Sector Index GET routes open the file
+    read-only through ``sidecar_path`` and must never call the legacy,
+    write-capable ``sidecar()`` helper (WAL enable + schema execution)."""
+
     def __init__(self, path: str):
-        self.path = path
+        self.path = str(path)
+        self.sidecar_path = self.path
 
     def sidecar(self):
-        con = sqlite3.connect(self.path)
-        con.row_factory = sqlite3.Row
-        return con
+        raise AssertionError(
+            "Sector Index GET must not call the legacy write-capable sidecar() helper"
+        )
 
 
 @pytest.fixture

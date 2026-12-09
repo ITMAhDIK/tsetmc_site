@@ -41,7 +41,8 @@ jobs:
             tests/test_sector_index_phase2.py \
             tests/test_sector_index_phase3_checkpoint.py \
             tests/test_sector_index_phase4_validation.py \
-            tests/test_sector_index_phase5_api.py
+            tests/test_sector_index_phase5_api.py \
+            tests/test_sector_index_security.py
           node --test tests/pages/sector_indices.test.cjs tests/pages/analytics.test.cjs
       - name: Parse embedded React JSX
         run: |
