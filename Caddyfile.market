@@ -32,7 +32,7 @@
     }
 
     # Investor portfolio reconstruction and dated holdings history.
-    @portfolio path /api/v1/portfolios/investors /api/v1/portfolios/*
+    @portfolio path /api/v1/investor-network /api/v1/portfolios/investors /api/v1/portfolios/*
     handle @portfolio {
         reverse_proxy portfolio-api:8000
     }

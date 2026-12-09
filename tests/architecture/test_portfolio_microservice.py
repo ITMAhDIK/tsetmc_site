@@ -34,6 +34,7 @@ def test_dispatch_proxies_all_portfolio_read_routes_when_configured(monkeypatch)
     )
     api = RecordingApi()
     requests = [
+        ("/api/v1/investor-network", {"days": ["180"], "limit": ["350"]}),
         ("/api/v1/portfolios/investors", {"q": ["سرمایه‌گذار"]}),
         ("/api/v1/portfolios/share_id:123", {"as_of_date": ["2026-11-18"]}),
         ("/api/v1/portfolios/share_id:123/history", {"ins_code": ["1001"]}),
@@ -146,6 +147,7 @@ def test_production_edge_routes_portfolios_to_dedicated_service():
     caddy = (ROOT / "Caddyfile.market").read_text(encoding="utf-8")
     assert "@portfolio path" in caddy
     assert "/api/v1/portfolios/investors" in caddy
+    assert "/api/v1/investor-network" in caddy
     assert "/api/v1/portfolios/*" in caddy
     assert "reverse_proxy portfolio-api:8000" in caddy
     assert "reverse_proxy market-api:8000" in caddy
