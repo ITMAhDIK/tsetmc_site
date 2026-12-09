@@ -39,6 +39,16 @@ def _table_names(conn: sqlite3.Connection) -> set[str]:
     ).fetchall()}
 
 
+def _nonnegative_int(value: Any) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        number = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
 def _percentile(values: list[int], fraction: float) -> float | None:
     if not values:
         return None
@@ -124,10 +134,10 @@ def build_report(conn: sqlite3.Connection) -> dict[str, Any]:
             FROM sector_index_source_share_asof WHERE ins_code=? ORDER BY price_date
         """, (ins,)).fetchall()
         observed_ages = [
-            int(item["age_trading_sessions"])
-            for item in shares
+            age for item in shares
             if item["availability_status"] == "observed_asof"
-            and item["age_trading_sessions"] not in (None, "")
+            for age in [_nonnegative_int(item["age_trading_sessions"])]
+            if age is not None
         ]
         observed_count = sum(item["availability_status"] == "observed_asof" for item in shares)
         missing_count = sum(item["availability_status"] == "missing_asof" for item in shares)
@@ -168,9 +178,10 @@ def build_report(conn: sqlite3.Connection) -> dict[str, Any]:
             FROM sector_index_source_share_asof WHERE ins_code IN ({placeholders})
         """, ids).fetchall()
         ages = [
-            int(row["age_trading_sessions"]) for row in shares
+            age for row in shares
             if row["availability_status"] == "observed_asof"
-            and row["age_trading_sessions"] not in (None, "")
+            for age in [_nonnegative_int(row["age_trading_sessions"])]
+            if age is not None
         ]
         observed_rows = sum(row["availability_status"] == "observed_asof" for row in shares)
         missing_rows = sum(row["availability_status"] == "missing_asof" for row in shares)
@@ -197,7 +208,8 @@ def build_report(conn: sqlite3.Connection) -> dict[str, Any]:
         equal_status = price_status
         cap_status = (
             "provisional" if price_status == "provisional" and missing_share_instruments == 0
-            and observed_rows > 0 else "blocked"
+            and missing_rows == 0 and observed_rows == price_rows and len(shares) == price_rows
+            else "blocked"
         )
         reasons = [
             "Membership data is current cSecVal/lSecVal snapshot only; no historical effective-date evidence is imported.",
