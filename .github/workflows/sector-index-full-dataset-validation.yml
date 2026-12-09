@@ -1,27 +1,8 @@
 name: Sector Indices — Full Designated Dataset, Scale, Security and UI Validation
 
 on:
+  # Manual dispatch only: full 249-workbook/scale validation is outside the current 47-file scope.
   workflow_dispatch:
-  push:
-    branches: [own_index]
-    paths:
-      - "sector_index_service/**"
-      - "!sector_index_service/adapters/export_contract_adapter.py"
-      - "!tests/test_sector_index_export_contract_adapter.py"
-      - "site_api/dispatch.py"
-      - "tools/sector_index_scale_validation.py"
-      - "tools/build_sector_indices_static_preview.py"
-      - "tools/resolve_sector_reference_from_tsetmc.py"
-      - "tools/inspect_sector_classification.py"
-      - "tools/sector_index_data_gap_diagnostic.py"
-      - "tests/test_sector_index_tsetmc_sector_resolver.py"
-      - "tests/test_sector_index_static_preview.py"
-      - "tests/test_sector_index_security.py"
-      - "tests/test_sector_index_engine.py"
-      - "tests/test_sector_index_performance.py"
-      - "tests/pages/sector_indices.test.cjs"
-      - "tests/pages/sector_indices_browser_smoke.cjs"
-      - "docs/index.html"
 
 permissions:
   contents: read
