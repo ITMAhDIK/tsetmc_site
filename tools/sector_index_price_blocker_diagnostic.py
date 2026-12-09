@@ -645,8 +645,6 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> None:
         "invalid_or_nonpositive_nonempty_price_rows", "duplicate_same_day_same_value_rows_removed",
         "conflicting_same_day_dates", "positive_price_rows_with_price_date_mismatch",
         "jalali_vs_gregorian_date_mismatch_rows", "valid_price_dates_without_asof_shares",
-        "missing_dates_on_group_observation_union",
-        "maximum_consecutive_missing_dates_on_group_observation_union",
         "root_cause_category", "first_failure_stage", "is_code_defect",
         "accepted_prices_exist_after_reported_stop", "first_accepted_price_after_reported_stop",
         "confirmed_source_price_gap_on_stop", "recommended_action",
@@ -667,16 +665,16 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> None:
         f"- Authorized files: {report['authorized_file_count']}; Phase 0 TSV files: {report['phase0_manifest_count']}",
         f"- Blocked instruments inspected: {report['blocked_instruments_inspected']}",
         f"- Demonstrated code defects: {report['demonstrated_code_defects']}", "",
-        "This diagnostic inspects only the nine blocked IDs, each verified as part of the owner-selected 47-file manifest. Group dates below are observed-date unions, not an official exchange calendar.", "",
-        "| Group | Symbol | ID | Stop | Latest accepted price | Accepted days | Missing group-observation dates | Root cause | Code defect? |",
-        "|---:|---|---|---|---|---:|---:|---|---|",
+        "This diagnostic inspects only the nine blocked IDs, each verified as part of the owner-selected 47-file manifest. It does not infer trading sessions from incomplete workbook observations.", "",
+        "| Group | Symbol | ID | Stop | Latest accepted price | Accepted days | Price rows after stop? | Root cause | Code defect? |",
+        "|---:|---|---|---|---|---:|---|---|---|",
     ]
     for row in report["instruments"]:
         audit, coverage = row["price_row_audit"], row["adapter_reconciliation"]
         lines.append(
             f"| {row['group_code']} | {row['symbol']} | {row['ins_code']} | {row['reported_stop_date']} | "
             f"{audit['latest_valid_accepted_price_date']} | {audit['accepted_price_observation_count']} | "
-            f"{coverage['missing_dates_on_group_observation_union']} | {row['root_cause_category']} | {row['is_code_defect']} |"
+            f"{row['accepted_prices_exist_after_reported_stop']} | {row['root_cause_category']} | {row['is_code_defect']} |"
         )
     for row in report["instruments"]:
         a, s, g = row["price_row_audit"], row["share_input_status"], row["data_gaps_evidence"]
@@ -692,17 +690,17 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> None:
             f"- Price-gap entries covering stop: {len(g['price_gap_rows_covering_reported_stop_date'])}.",
             f"- First failure stage: {row['first_failure_stage']}; root cause: {row['root_cause_category']}; code defect: {row['is_code_defect']}.",
             f"- Action: {row['recommended_action']}", "",
-            "| Group observation date | Adapter state | Close | Source gap verified |",
-            "|---|---|---:|---|",
+            "| Target instrument accepted price date (within ±14 calendar days) | Adapter state | Close |",
+            "|---|---|---:|",
         ])
-        for x in row["adapter_reconciliation"]["local_group_session_sequence"]:
-            lines.append(f"| {x['date']} | {x['adapter_state']} | {x['close'] if x['close'] is not None else '—'} | {x['source_gap_verified']} |")
+        for x in row["adapter_reconciliation"]["local_instrument_observations_within_14_calendar_days"]:
+            lines.append(f"| {x['date']} | {x['adapter_state']} | {x['close'] if x['close'] is not None else '—'} |")
     lines.extend([
         "", "## Interpretation", "",
         "- Identical same-day prices repeated across holder rows are deduplicated; conflicting prices are rejected, not arbitrarily selected.",
         "- The adapter uses holdings_history.price only when price_date exactly equals date_gregorian.",
         "- Point-in-time shares are checked separately using company_history totals on or before each accepted price date.",
-        "- The union of observed group dates is not proof that every constituent traded on every such date.",
+        "- No authoritative exchange calendar is included in the exact-47 sample; missing observations are not labelled as holidays, suspensions or no-trade sessions.",
         "- This run does not certify price currency/scale, raw-versus-adjusted methodology, historical membership, dividends, or production readiness.",
     ])
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
