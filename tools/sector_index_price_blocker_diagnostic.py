@@ -379,7 +379,9 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
     }
     manifest_by_id = {str(x["ins_code"]): x for x in files}
     # Re-run the same adapter over only the 47 manifest files present in this sparse checkout.
-    groups = load_workbook_dataset(dataset_root, sector_reference_path)
+    groups = load_workbook_dataset(
+        dataset_root, sector_reference_path, group_codes=EXPECTED_GROUPS
+    )
     results = []
 
     for group_code in sorted(EXPECTED_GROUPS, key=int):
