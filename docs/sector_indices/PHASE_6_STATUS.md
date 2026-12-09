@@ -35,3 +35,8 @@ Branch: `own_index`
 - Phase 0–5 targeted regression suite: 92 passed.
 - Total automated assertions across the two test commands: 110 passed, 0 failed.
 - This is a controlled CI regression run; it is not browser QA against the deployed production API or full-dataset/live-database acceptance.
+
+
+## Current readiness-status UI (2026-12-09)
+
+The group overview now carries the status field from the API and displays it in Persian. The API request does not restrict results to legacy `active` rows. Provisional current-snapshot values are explicitly labelled `موقت · نیازمند تأیید`; blocked, unavailable and pending methodology states have separate labels. This is a frontend contract change and still requires current Node/JSX CI plus browser smoke against the deployed API. No production browser session was available during this task.
