@@ -207,3 +207,19 @@ The snapshot helper uses a read-only WAL-mode source connection and a bounded re
 7. Separate production approval: only after the above evidence and restore/rollback review may any future process write to index storage. This task does not authorize that step.
 
 **Overall acceptance:** not complete. The code-level, synthetic, read-only integration foundation is implemented; fresh live-source verification and the data requirements needed for certified historical indices remain blocked.
+
+
+## 12. Follow-up repository remediation checkpoint (2026-12-09)
+
+The audit was extended after the earlier report:
+
+- The exact authorized workbook set is now 47 files; Phase 0 TSV and Phase 1–3 JSON manifest are aligned. Prior 48-file figures are historical only.
+- The 249-workbook/full-dataset workflows are now manual-dispatch only. No full-dataset run is authorized by this task.
+- A read-only runtime DB identity script, isolated staging CLI, per-group staging readiness report and readiness JSON schema were added on Site `own_index`.
+- Source audit now includes full eligible-instrument price registers, current group counts, unresolved and conflicting classification IDs, share-count evidence/basis, price-date share joins, corporate-action source/verification counts and dividend-notice field coverage. JSON and Markdown outputs are non-overwriting.
+- Site index HTTP GET was changed to SQLite `mode=ro` + `query_only=ON` and fails closed when the read model is absent. It does not run the generic Sidecar schema initializer.
+- Price Return and Total Return gates are now independent. Price-only calculations may proceed provisionally; TR remains blocked unless complete dividend coverage is explicitly certified and each evidence row has a valid authoritative effective/Ex-date, positive amount and verified status.
+- Backfill readiness gates are included in input fingerprints. Adding TR after a price-only checkpoint requires a full-origin rebuild.
+- Benchmark candidate validation is offline-only, records source/raw-file hashes and retrieval time, rejects Fundai-calculated references and always keeps publication blocked pending independent official-code/methodology review.
+
+**Current CI state:** a Provider audit CLI test mismatch and one Site fixture assertion were found in the first CI pass and corrected. The latest changes still require fresh reruns. No production DB/Sidecar has been read or modified; no scoped production snapshot or live export has been generated.
