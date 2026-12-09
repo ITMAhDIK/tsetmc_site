@@ -5,7 +5,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
+const read = relative => {
+  const content = fs.readFileSync(path.join(root, relative), 'utf8');
+  if (relative === 'docs/index.html') {
+    const sourcePath = path.join(root, 'frontend', 'dashboard.jsx');
+    if (fs.existsSync(sourcePath)) return content + '\n' + fs.readFileSync(sourcePath, 'utf8');
+  }
+  return content;
+};
 const inlineScripts = html => [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
   .map(match => match[1].trim())
   .filter(Boolean);
@@ -73,6 +80,21 @@ test('custom search suggestion lists support Up, Down, Enter and Escape keyboard
   assert.match(html, /aria-activedescendant=/);
   assert.match(html, /role="listbox"/);
   assert.match(html, /role="option"/);
+});
+
+
+
+test('production dashboard uses prebuilt same-origin assets without browser-time compilers or third-party script CDNs', () => {
+  const html = fs.readFileSync(path.join(root, 'docs/index.html'), 'utf8');
+  assert.match(html, /rel="preload" href="\.\/assets\/fonts\/vazirmatn-variable\.woff2" as="font"/);
+  assert.match(html, /href="\.\/assets\/app\.css"/);
+  assert.match(html, /defer src="\.\/assets\/vendor\/react\.production\.min\.js"/);
+  assert.match(html, /defer src="\.\/assets\/vendor\/react-dom\.production\.min\.js"/);
+  assert.match(html, /defer src="\.\/assets\/dashboard\.js"/);
+  assert.doesNotMatch(html, /cdn\.tailwindcss\.com|@babel\/standalone|type="text\/babel"|Vazirmatn-font-face\.css|unpkg\.com/);
+  assert.match(read('docs/ui-refresh.css'), /Light theme:/);
+  assert.match(read('frontend/dashboard.jsx'), /loadScriptOnce\('\.\/assets\/vendor\/lightweight-charts/);
+  assert.match(read('frontend/dashboard.jsx'), /loadScriptOnce\('\.\/assets\/vendor\/vis-network/);
 });
 
 test('subscription purchase requires the authenticated account phone to be verified', () => {
