@@ -64,3 +64,42 @@ def test_identity_evidence_is_the_last_portfolio_panel_and_date_filter_remains()
     assert "portfolio-history-panel" in component
     assert "portfolio-sector-affinity" in component
     assert "portfolio-table-panel" in component
+
+
+
+def test_investor_history_tab_reuses_live_portfolio_history_and_affinity_apis():
+    source = (ROOT / "frontend" / "dashboard.jsx").read_text(encoding="utf-8")
+    component = portfolio_component()
+    history_start = source.index("function InvestorHistoryPage")
+    history_end = source.index(
+        "// Investor Network: built from the live read-only SQLite Sidecar API.",
+        history_start,
+    )
+    history_page = source[history_start:history_end]
+
+    assert "<PortfolioReconstructionPage" in history_page
+    assert "historyView" in history_page
+    assert "Data remains intentionally empty" not in source
+    assert "آمادهٔ اتصال به سرور" not in source
+    assert "apiFetch(`/api/v1/portfolios/investors?" in component
+    assert "apiFetch(`/api/v1/portfolios/${encodeURIComponent(selectedId)}${qs}`)" in component
+    assert "/history?${params.toString()}" in component
+    assert "portfolio.sector_affinity" in component
+    assert "historyView = false" in component
+    assert "تاریخچه و گرایش سرمایه‌گذار" in component
+    assert "{page === 'investor-history' && <InvestorHistoryPage currency={currency}" in source
+
+
+def test_investor_follow_button_uses_existing_workspace_entity_routes():
+    source = (ROOT / "frontend" / "dashboard.jsx").read_text(encoding="utf-8")
+    workspace_api = (ROOT / "user_workspace_service" / "api.py").read_text(encoding="utf-8")
+    caddy = (ROOT / "Caddyfile.market").read_text(encoding="utf-8")
+
+    assert "apiFetch('/api/v1/workspace/entities?entity_type=investor')" in source
+    assert "apiFetch('/api/v1/workspace/entities',{method:'POST'" in source
+    assert "method:'DELETE'" in source
+    assert '@app.get("/api/v1/workspace/entities")' in workspace_api
+    assert '@app.post("/api/v1/workspace/entities",status_code=201)' in workspace_api
+    assert '@app.delete("/api/v1/workspace/entities/{entity_id}")' in workspace_api
+    assert "@workspace path /api/v1/workspace /api/v1/workspace/*" in caddy
+    assert "reverse_proxy workspace-api:8000" in caddy
