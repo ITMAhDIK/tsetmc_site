@@ -218,7 +218,7 @@ def run_historical_backfill(
     constituent_repository: ConstituentRepository | None = None,
     checkpoint_repository: BackfillCheckpointRepository | None = None,
     rebuild_from_date: str | None = None,
-    algorithm_version: str = "sector-index-phase3-v3",
+    algorithm_version: str = "sector-index-phase3-v4",
     historical_membership_ready: bool = False,
     total_return_ready: bool = False,
     allow_provisional_current_membership: bool = False,
@@ -265,7 +265,21 @@ def run_historical_backfill(
         if not dates:
             raise ValueError(f"group {group_code} has no market observations")
 
-        fingerprints = _fingerprints_by_date(group_code, dates, rows_by_date, members, actions)
+        source_fingerprints = _fingerprints_by_date(group_code, dates, rows_by_date, members, actions)
+        gate_payload = {
+            "enabled_series": series_codes,
+            "historical_membership_ready": bool(historical_membership_ready),
+            "total_return_ready": bool(total_return_ready),
+        }
+        fingerprints = {
+            day: hashlib.sha256(
+                json.dumps(
+                    {"source_fingerprint": source_fingerprints[day], "readiness_gate": gate_payload},
+                    sort_keys=True, separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            for day in dates
+        }
         has_checkpoints = any(
             checkpoint_repository.latest(group_code, code) is not None
             for code in series_codes
