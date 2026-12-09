@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 from typing import Callable, Iterable
 
@@ -95,10 +95,13 @@ def _fingerprints_by_date(
     return result
 
 
-def _definitions(group_code: str) -> dict[str, IndexDefinition]:
+def _definitions(group_code: str, series_codes: tuple[str, ...] | None = None) -> dict[str, IndexDefinition]:
+    enabled = series_codes or tuple(SERIES_SPECS)
     return {
-        code: IndexDefinition(code, group_code, weighting, method, 1000.0, "monthly", "total_shares", "IRR")
-        for code, (weighting, method) in SERIES_SPECS.items()
+        code: IndexDefinition(
+            code, group_code, weighting, method, 1000.0, "monthly", "total_shares", "UNVERIFIED"
+        )
+        for code, (weighting, method) in SERIES_SPECS.items() if code in enabled
     }
 
 
@@ -139,12 +142,17 @@ def _prepare_resume(
     checkpoint_repository: BackfillCheckpointRepository,
     algorithm_version: str,
     rebuild_from_date: str | None,
+    codes: tuple[str, ...],
 ) -> tuple[str | None, dict[str, dict] | None]:
-    codes = tuple(SERIES_SPECS)
     latest = {code: checkpoint_repository.latest(group_code, code) for code in codes}
     present = [item for item in latest.values() if item is not None]
     if present and len(present) != len(codes):
-        raise BackfillStateError("partial four-series checkpoint set detected; refusing unsafe resume")
+        if rebuild_from_date is not None and dates and date.fromisoformat(rebuild_from_date) <= date.fromisoformat(dates[0]):
+            return None, None
+        raise BackfillStateError(
+            "partial enabled-series checkpoint set detected; pass rebuild_from_date "
+            "at or before the first available session for a full-origin rebuild"
+        )
     if not present:
         if rebuild_from_date is not None:
             date.fromisoformat(rebuild_from_date)
@@ -177,7 +185,9 @@ def _prepare_resume(
     }
     prior_items = [item for item in prior.values() if item is not None]
     if prior_items and len(prior_items) != len(codes):
-        raise BackfillStateError("partial pre-rebuild checkpoint set detected")
+        if dates and date.fromisoformat(rebuild_from_date) <= date.fromisoformat(dates[0]):
+            return None, None
+        raise BackfillStateError("partial pre-rebuild enabled-series checkpoint set detected")
     if not prior_items:
         return None, None
     prior_dates = {item["checkpoint_date"] for item in prior_items}
@@ -211,6 +221,7 @@ def run_historical_backfill(
     algorithm_version: str = "sector-index-phase3-v3",
     historical_membership_ready: bool = False,
     total_return_ready: bool = False,
+    allow_provisional_current_membership: bool = False,
 ) -> dict[str, dict[str, IndexSeries]]:
     """Calculate all four sector series one trading day at a time with durable resume.
 
@@ -221,10 +232,14 @@ def run_historical_backfill(
     """
     if not algorithm_version.strip():
         raise ValueError("algorithm_version is required")
-    if not historical_membership_ready:
-        raise BackfillStateError("historical effective-dated group membership is not certified")
-    if not total_return_ready:
-        raise BackfillStateError("complete verified cash-dividend history is not certified for total-return series")
+    if not historical_membership_ready and not allow_provisional_current_membership:
+        raise BackfillStateError(
+            "historical effective-dated group membership is not certified; "
+            "set allow_provisional_current_membership=True only for an explicitly provisional run"
+        )
+    series_codes = tuple(SERIES_SPECS) if total_return_ready else (
+        "sector_cap_price", "sector_equal_price",
+    )
     connection = repository.connection
     if constituent_repository is None:
         constituent_repository = ConstituentRepository(connection)
@@ -253,7 +268,7 @@ def run_historical_backfill(
         fingerprints = _fingerprints_by_date(group_code, dates, rows_by_date, members, actions)
         has_checkpoints = any(
             checkpoint_repository.latest(group_code, code) is not None
-            for code in SERIES_SPECS
+            for code in series_codes
         )
         existing_points = any(
             connection.execute(
@@ -272,7 +287,7 @@ def run_historical_backfill(
                 raise BackfillStateError("cannot rebuild legacy output inside an active transaction")
             connection.execute("BEGIN IMMEDIATE")
             try:
-                for code in SERIES_SPECS:
+                for code in series_codes:
                     storage_code = f"sector:{group_code}:{code}"
                     connection.execute("DELETE FROM sector_index_points WHERE index_code=?", (storage_code,))
                     connection.execute("DELETE FROM sector_index_constituent_weights WHERE index_id=?", (storage_code,))
@@ -283,7 +298,7 @@ def run_historical_backfill(
                 raise
         resume_date, states = _prepare_resume(
             group_code, dates, fingerprints, checkpoint_repository,
-            algorithm_version, rebuild_from_date,
+            algorithm_version, rebuild_from_date, series_codes,
         )
         if rebuild_from_date is not None:
             rebuild_date = next((day for day in dates if day >= rebuild_from_date), None)
@@ -313,7 +328,7 @@ def run_historical_backfill(
             if resume_date is None:
                 states = None
 
-        definitions = _definitions(group_code)
+        definitions = _definitions(group_code, series_codes)
         start_index = dates.index(resume_date) + 1 if resume_date else 0
         if resume_date is not None and states is None:
             raise BackfillStateError("resume state is missing")
@@ -334,6 +349,26 @@ def run_historical_backfill(
                             definition, states[code], day, rows_by_date[day], members, actions
                         )
                         points[code], next_states[code] = point, state
+                readiness_reasons = []
+                if not historical_membership_ready:
+                    readiness_reasons.append("historical membership is not verified; current-snapshot membership is used")
+                if not total_return_ready:
+                    readiness_reasons.append("complete verified cash-dividend history is not certified; Total Return is blocked")
+                readiness_reasons.extend([
+                    "production source database identity and live data audit are pending",
+                    "price units and currency are not independently verified",
+                ])
+                membership_basis = "verified_effective_dated_history" if historical_membership_ready else "current_snapshot_only"
+                points = {
+                    code: replace(point, metadata={
+                        **dict(getattr(point, "metadata", {}) or {}),
+                        "readiness_status": "provisional",
+                        "readiness_reasons": readiness_reasons,
+                        "membership_basis": membership_basis,
+                        "total_return_history_certified": bool(total_return_ready),
+                    })
+                    for code, point in points.items()
+                }
                 _persist_day(
                     connection, repository, constituent_repository, checkpoint_repository,
                     group_code, day, definitions, points, next_states,
@@ -354,8 +389,15 @@ def run_historical_backfill(
                     )
                 raise
 
+        if not total_return_ready:
+            with connection:
+                for code in ("sector_cap_total_return", "sector_equal_total_return"):
+                    connection.execute(
+                        "UPDATE sector_indices SET status='blocked', updated_at=CURRENT_TIMESTAMP WHERE index_id=?",
+                        (f"sector:{group_code}:{code}",),
+                    )
         output[group_code] = {
             code: repository.load_series(code, group_code=group_code)
-            for code in SERIES_SPECS
+            for code in series_codes
         }
     return output
