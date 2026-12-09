@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -240,7 +240,7 @@ def _read_official_price_history(
             f"{instrument_id}: prices sheet missing required official-price columns {missing}"
         )
     max_column = max(indexes[name] for name in required) + 1
-    prices: dict[str, set[float]] = defaultdict(set)
+    prices: dict[str, Counter] = defaultdict(Counter)
     rejected: Counter[str] = Counter()
 
     for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
@@ -284,11 +284,15 @@ def _read_official_price_history(
         if close is None:
             rejected["invalid_or_nonpositive_p_closing"] += 1
             continue
-        prices[day].add(round(close, 8))
+        prices[day][round(close, 8)] += 1
 
     result: dict[str, float] = {}
     conflicts = 0
-    duplicates = 0
+    duplicates = sum(
+        max(0, count - 1)
+        for values in prices.values()
+        for count in values.values()
+    )
     for day, values in sorted(prices.items()):
         if len(values) != 1:
             conflicts += 1
