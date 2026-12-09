@@ -45,14 +45,14 @@ The Phase 0 audit report now also exposes structural readiness for Phase 2 membe
 | Phase 1 engine and repositories | 19 passed |
 | Phase 0 → Phase 2 end-to-end integration | 20 passed |
 | Phase 2 membership and event tests | 13 passed |
-| Selected real workbook sample | 48 files schema-validated |
+| Historical real-workbook run (not current acceptance) | 48 files schema-validated |
 
 Integration cases include as-of share counts, reference-only exclusion, missing prices, duplicate prices, missing shares, verified and unverified actions, incomplete and separate dividend sources, partial dividend-source reconciliation, unmapped action types, effective-dated membership, group exit, event-driven return effects, suspension fail-closed behavior, four-series calculation, atomic index/weight persistence, and rollback under autocommit.
 
 ## Remaining boundaries
 
 - The tested SQLite database is a controlled fixture, not the live production database.
-- The 48 workbook sample is part of the selected project dataset and was revalidated for readability/schema. It does not by itself provide the complete daily closing-price series needed to calculate the sector indices.
+- That historical 48-workbook sample was revalidated for readability/schema, but is outside the current exact-47 validation scope. It does not by itself provide the complete daily closing-price series needed to calculate the sector indices.
 - Current sector classification is used as a snapshot; historical group membership is not inferred.
 - Divisor methodology for IPOs, removals, rights issues, and full basket turnover still needs further implementation and validation.
 - Full production data coverage and dividend completeness are not certified by structural tests.
@@ -71,3 +71,8 @@ The additional Phase 1–3 integration run is [47437483034](https://github.com/I
 - There were zero workbook-integrity failures, zero workbook-structure failures, and zero unexpected cross-phase integration errors.
 
 The overall report is `PARTIAL_WITH_DATA_COVERAGE_LIMITATIONS`, not a production pass. Missing price observations and the 21 unresolved sector mappings remain source-data blockers. Historical membership and complete verified cash-dividend coverage are still not certified by this test.
+
+
+## Current authorized sample correction (2026-12-09)
+
+The current owner-authorized selection is exactly 47 files: the first 47 entries of `tests/fixtures/sector_index_phase123_47_manifest.json`, also materialized in `tests/fixtures/sector_index_phase0_workbooks.tsv`. The earlier appended `وسپهر3_7938050719939504.xlsx` is excluded. Prior 48-file workflows and reports remain historical evidence only and must not be presented as acceptance for the current request. The new 47-file workflow must be used for current workbook validation.
