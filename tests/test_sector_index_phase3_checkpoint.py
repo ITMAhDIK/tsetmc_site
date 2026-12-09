@@ -334,7 +334,7 @@ class CheckpointedBackfillTests(unittest.TestCase):
         self.assertEqual(len(rebuilt["sector_cap_price"].points), 2)
 
 
-    def test_backfill_refuses_uncertified_historical_membership_or_dividends(self):
+    def test_backfill_requires_explicit_opt_in_for_current_snapshot_membership(self):
         rows = self.observations([("2026-01-01", 100, 100)])
         with self.assertRaisesRegex(BackfillStateError, "historical effective-dated group membership"):
             run_historical_backfill(
@@ -342,17 +342,61 @@ class CheckpointedBackfillTests(unittest.TestCase):
                 lambda group: (), self.index_repo,
                 constituent_repository=self.constituent_repo,
                 checkpoint_repository=self.checkpoints,
-                total_return_ready=True,
+                total_return_ready=False,
             )
-        with self.assertRaisesRegex(BackfillStateError, "cash-dividend history"):
+        result = run_historical_backfill(
+            ["10"], lambda group: rows, lambda group: self.members,
+            lambda group: (), self.index_repo,
+            constituent_repository=self.constituent_repo,
+            checkpoint_repository=self.checkpoints,
+            allow_provisional_current_membership=True,
+        )["10"]
+        self.assertEqual(set(result), {"sector_cap_price", "sector_equal_price"})
+        self.assertEqual(self.point_count("sector_cap_price"), 1)
+        self.assertEqual(self.point_count("sector_equal_price"), 1)
+        self.assertEqual(self.point_count("sector_cap_total_return"), 0)
+        self.assertEqual(self.point_count("sector_equal_total_return"), 0)
+
+    def test_enabling_total_return_after_price_only_requires_full_origin_rebuild(self):
+        rows = self.observations([
+            ("2026-01-01", 100, 100),
+            ("2026-01-02", 110, 90),
+        ])
+        price_only = run_historical_backfill(
+            ["10"], lambda group: rows, lambda group: self.members,
+            lambda group: (), self.index_repo,
+            constituent_repository=self.constituent_repo,
+            checkpoint_repository=self.checkpoints,
+            allow_provisional_current_membership=True,
+            total_return_ready=False,
+        )["10"]
+        self.assertEqual(set(price_only), {"sector_cap_price", "sector_equal_price"})
+        with self.assertRaisesRegex(BackfillStateError, "partial enabled-series checkpoint set"):
             run_historical_backfill(
                 ["10"], lambda group: rows, lambda group: self.members,
                 lambda group: (), self.index_repo,
                 constituent_repository=self.constituent_repo,
                 checkpoint_repository=self.checkpoints,
                 historical_membership_ready=True,
+                total_return_ready=True,
             )
-        self.assertEqual(self.point_count("sector_cap_price"), 0)
+        rebuilt = run_historical_backfill(
+            ["10"], lambda group: rows, lambda group: self.members,
+            lambda group: (), self.index_repo,
+            constituent_repository=self.constituent_repo,
+            checkpoint_repository=self.checkpoints,
+            historical_membership_ready=True,
+            total_return_ready=True,
+            rebuild_from_date="2026-01-01",
+        )["10"]
+        self.assertEqual(set(rebuilt), {
+            "sector_cap_price", "sector_equal_price",
+            "sector_cap_total_return", "sector_equal_total_return",
+        })
+        for code in rebuilt:
+            self.assertEqual(self.point_count(code), 2)
+            self.assertEqual(self.checkpoint_count(code), 2)
+        self.assertEqual(rebuilt["sector_cap_price"].definition.currency, "UNVERIFIED")
 
     def test_failed_daily_bundle_rolls_back_all_four_series_and_checkpoints(self):
         rows = self.observations([("2026-01-01", 100, 100)])
