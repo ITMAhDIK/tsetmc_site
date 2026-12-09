@@ -631,9 +631,14 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
             conn.commit()
         finally:
             conn.close()
-        if target.exists():
+        # Publish only if the target path is still absent. The temporary
+        # file is created beside the target; hard-link creation is atomic and
+        # fails rather than replacing a file that appeared after preflight.
+        try:
+            os.link(temporary,target)
+        except FileExistsError:
             raise FileExistsError(f"staging database appeared during import: {target}")
-        os.replace(temporary,target)
+        temporary.unlink()
     except sqlite3.IntegrityError as exc:
         temporary.unlink(missing_ok=True)
         raise ExportBundleError(
