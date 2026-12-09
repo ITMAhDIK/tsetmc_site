@@ -19,7 +19,8 @@ permissions:
 jobs:
   phase0:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # The exact 47-workbook audit streams hundreds of MiB of XLSX rows; allow the bounded sample to finish.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
