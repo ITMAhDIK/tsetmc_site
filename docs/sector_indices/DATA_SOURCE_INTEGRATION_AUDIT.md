@@ -135,18 +135,41 @@ Total Return remains blocked while verified cash-dividend events are missing. Ph
 
 ## 9. Test evidence
 
-The initial holders export CI runs exposed two issues:
+### Source repository — tsetmc_holders
 
-1. A shares date predicate accidentally qualified the alias twice (s.s.date). It was corrected.
-2. The synthetic fixture's PRAGMA user_version defaulted to zero while the test expected version 3. The fixture now sets its version explicitly.
+Latest completed CI on the current feature branch:
 
-A later holders CI run on the corrected fixture completed successfully (the run and commit should be rechecked at review time). Site adapter CI initially exposed:
-- missing pytest in the new targeted workflow;
-- a reconciliation JSON fixture whose declared row count did not match its universe-category count.
+- Run [48381684602](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48381684602), commit 1400f0d04dae3912fca45185872073f192763697: **9 focused snapshot/export tests passed**; **499 full project tests passed**.
+- The focused set covers WAL-scoped snapshot behavior, read-only source and sidecar preservation, read-only source audit, manifest/checksum export, source row-basis preservation and related guards.
+- The test uses a small synthetic SQLite fixture. It is not a production database audit.
 
-Both were corrected and the targeted Site workflow rerun. Final run IDs and exact pass counts must be confirmed from the latest Actions state at review time.
+Intermediate failed CI attempts during development exposed and corrected:
+1. A shares date predicate incorrectly qualified the alias twice (s.s.date).
+2. The synthetic source fixture did not explicitly set the expected SQLite user_version.
+3. A previous immutable=1 journal-mode probe did not expose the persistent WAL state as expected.
+4. The snapshot rejection test expected an outdated error message after the implementation was changed to refuse a source without existing, readable WAL/SHM sidecars before opening SQLite.
 
-Synthetic tests are VERIFIED FROM FIXTURE, not production coverage. Existing engine regressions on own_index have passed; full designated-data runs are separate.
+The final successful run is after those corrections. The snapshot helper now requires readable pre-existing WAL and SHM sidecars, opens the source with SQLite mode=ro and query_only, verifies journal mode, pins a read transaction, checks elapsed-read and WAL-growth limits, and creates a new scoped snapshot only. It does not checkpoint the source or replace an existing destination.
+
+### Site repository — tsetmc_site
+
+Latest completed export-contract adapter CI:
+
+- Run [48381247675](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48381247675), commit 80a4df2de78abc6c6de3060ea05ea7b34df943ac: **5 export-contract tests passed** and **24 existing sector-index engine tests passed**.
+- The workflow compiles the adapter, validates and stages the synthetic contract bundle, and checks compatibility by loading staged inputs through the existing SQLite read adapter.
+
+Existing Phase 0–5 and Phase 4 regression workflows on own_index also passed on earlier commits (including Phase 0–5 run 48377791757 and Phase 4 run 48377791781). Those are code/fixture regression results, not proof of live source coverage or benchmark methodology alignment.
+
+### Designated workbook workflows
+
+Two runs from an earlier broad path trigger were already queued/in progress before the adapter-only workflow exclusions were added:
+
+- 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), status last checked: in_progress.
+- Full 249-workbook / scale / security / UI validation: [48377791811](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791811), status last checked: pending.
+
+No further 249-workbook workflow was manually dispatched for this integration task. The heavy workflow path filters were narrowed so future export-adapter-only changes do not trigger those expensive workbook runs. The pre-existing run statuses above are not treated as completion evidence.
+
+All CI evidence in this section is VERIFIED FROM FIXTURE or VERIFIED FROM REPOSITORY TESTS. None of it is VERIFIED LIVE production coverage.
 
 ## 10. Safety and operational outcome
 
