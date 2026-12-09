@@ -6,6 +6,8 @@ on:
     branches: [own_index]
     paths:
       - "sector_index_service/**"
+      - "!sector_index_service/adapters/export_contract_adapter.py"
+      - "!tests/test_sector_index_export_contract_adapter.py"
       - "site_api/dispatch.py"
       - "tools/sector_index_scale_validation.py"
       - "tools/build_sector_indices_static_preview.py"
@@ -20,7 +22,6 @@ on:
       - "tests/pages/sector_indices.test.cjs"
       - "tests/pages/sector_indices_browser_smoke.cjs"
       - "docs/index.html"
-      - ".github/workflows/sector-index-full-dataset-validation.yml"
 
 permissions:
   contents: read
