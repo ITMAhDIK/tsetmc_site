@@ -48,3 +48,5 @@ jobs:
         run: python -m pytest -q tests/test_sector_index_phase4_validation.py tests/test_sector_index_benchmark_reference_cli.py
 
 # Re-run trigger after the Phase 4 entrant-weight fixture correction.
+
+# Current remediation regression trigger: 2026-12-09 exact-scope and readiness gates.
