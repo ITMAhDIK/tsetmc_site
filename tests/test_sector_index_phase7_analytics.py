@@ -22,6 +22,7 @@ def series(group, index_type="sector_cap_price", count=70, returns=None):
         day = (date(2026,1,1)+timedelta(days=i)).isoformat()
         close = 1000 * (1 + i * .002 + (i % 7) * .0001)
         metadata = {
+            "readiness_status": "verified",
             "active_constituents":["A","B","C"],
             "constituent_returns": returns if returns is not None and i == count-1 else {"A":.04,"B":.02,"C":-.01},
             "applied_weights":{"A":.7,"B":.2,"C":.1},
@@ -216,3 +217,22 @@ def test_five_session_analytics_request_uses_documented_twenty_return_minimum():
     assert result["requested_window"]==5
     assert result["calculation_window"]==20
     assert result["observations"]==20
+
+
+def test_provisional_sector_total_return_is_not_used_for_official_relative_strength(analytics_db):
+    importer=MarketBenchmarkRepository(analytics_db)
+    rows=[{"date":(date(2026,1,1)+timedelta(days=i)).isoformat(),"close_value":1000+i}
+          for i in range(70)]
+    importer.replace_official_total_return_history(rows,source="tsetmc_official",
+        source_reference="https://www.tsetmc.com/market-index-history",
+        methodology_id="tsetmc_total_return_v1")
+    importer.certify_methodology_alignment("https://www.tsetmc.com/official-index-methodology")
+    analytics_db.execute(
+        "UPDATE sector_indices SET status='provisional' WHERE index_type='sector_cap_total_return'"
+    )
+    analytics_db.commit()
+    result=SectorIndexAnalyticsService(analytics_db).dashboard({"index_type":"sector_cap_total_return"})
+    item=result["items"][0]
+    assert item["readiness_status"]=="provisional"
+    assert item["relative_strength"]["status"]=="unavailable"
+    assert "only verified sector histories" in item["relative_strength"]["reason"]
