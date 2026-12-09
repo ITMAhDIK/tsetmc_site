@@ -50,3 +50,10 @@ The Phase 4 workflow runs the Phase 1 engine suite, Phase 2 membership/corporate
 python -m compileall -q sector_index_service
 python -m unittest discover -s tests -p 'test_sector_index_phase4_validation.py' -v
 ```
+
+
+## Current offline candidate workflow (2026-12-09)
+
+An offline candidate validator is available at `tools/validate_sector_index_benchmark_reference.py`. It takes archived catalogue/history/methodology JSON, an exact candidate key and claimed official code, a verified TSETMC HTTPS URL and retrieval timestamp; it writes immutable JSON/Markdown reports with raw-file and normalized payload SHA-256. It rejects Fundai-calculated entries and malformed/duplicate observation rows. Even a structurally valid candidate remains `pending_methodology_alignment` with `publication_allowed=false`; the tool does not independently authenticate an official TSETMC archive or calculate numerical parity. No paid API is called.
+
+Current branch CI adds the offline candidate test to Phase 4; its latest result is pending. Historical 59-test result above predates this remediation.
