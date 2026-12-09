@@ -101,6 +101,12 @@ def ready(runtime: ReadOnlyPortfolioApi = Depends(get_runtime)):
     return {"status": "ready", "service": "portfolio"}
 
 
+@app.get("/api/v1/investor-network")
+def investor_network(request: Request,
+                     runtime: ReadOnlyPortfolioApi = Depends(get_runtime)):
+    return _execute(lambda: runtime.investor_network(_query_dict(request)))
+
+
 @app.get("/api/v1/portfolios/investors")
 def portfolio_investors(request: Request,
                         runtime: ReadOnlyPortfolioApi = Depends(get_runtime)):

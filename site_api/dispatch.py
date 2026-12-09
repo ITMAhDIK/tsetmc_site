@@ -27,7 +27,7 @@ def _allow_public_read(method: str, rest: list[str]) -> bool:
         return False
     if rest in (["market", "overview"], ["market", "watch"],
                 ["market", "instruments"], ["stocks", "search"], ["shareholders", "search"],
-                ["shareholders", "observation-history"], ["portfolios", "investors"]):
+                ["shareholders", "observation-history"], ["portfolios", "investors"], ["investor-network"]):
         return True
     if len(rest) == 3 and rest[:2] == ["market", "instruments"]:
         return True
@@ -96,7 +96,8 @@ def dispatch_api(api, method, path, params, body):
     is_portfolio_route = (
         method == "GET"
         and (
-            rest == ["portfolios", "investors"]
+            rest == ["investor-network"]
+            or rest == ["portfolios", "investors"]
             or (len(rest) == 2 and rest[0] == "portfolios")
             or (len(rest) == 3 and rest[0] == "portfolios" and rest[2] == "history")
         )
@@ -137,6 +138,8 @@ def dispatch_api(api, method, path, params, body):
         return api.shareholders_search(params), 200, "json"
     if method == "GET" and rest == ["shareholders", "observation-history"]:
         return api.shareholder_observation_history(params), 200, "json"
+    if method == "GET" and rest == ["investor-network"]:
+        return api.investor_network(params), 200, "json"
     if method == "GET" and rest == ["portfolios", "investors"]:
         return api.portfolio_investors(params), 200, "json"
     if method == "GET" and len(rest) == 3 and rest[0] == "portfolios" and rest[2] == "history":

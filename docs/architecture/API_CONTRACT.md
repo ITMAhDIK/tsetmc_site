@@ -39,6 +39,7 @@ must be deliberate.
 | GET | `/stocks/{symbol}/prices` | stock_prices | JSON | Unauthenticated |
 | GET | `/shareholders/search` | shareholders_search | JSON | Unauthenticated |
 | GET | `/shareholders/observation-history` | shareholder_observation_history | JSON | Unauthenticated |
+| GET | `/investor-network` | investor_network | JSON | Unauthenticated |
 | GET | `/portfolios/investors` | portfolio_investors | JSON | Unauthenticated |
 | GET | `/portfolios/{id}/history` | portfolio_history | JSON | Unauthenticated |
 | GET | `/portfolios/{id}` | portfolio_detail | JSON | Unauthenticated |
@@ -70,4 +71,5 @@ must be deliberate.
 5. Keep a compatibility adapter at the old route boundary until the frontend
    and any external consumers have migrated.
 6. Add new routes by updating the JSON manifest and contract tests in the
-   same change.
+   same change. The investor-network route is read-only and runs over the current
+   SQLite Sidecar projections; it does not ingest or mutate source data.

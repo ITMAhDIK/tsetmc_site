@@ -67,7 +67,7 @@ def test_contract_manifest_has_unique_method_and_path_pairs(contract):
     assert contract["contract_version"] == 1
     assert contract["base_path"] == "/api/v1"
     assert contract["baseline_commit"] == "ff062cf18fa4953ddd9bebeb9cbbb776741a8258"
-    assert len(routes) == 27
+    assert len(routes) == 28
     assert len(keys) == len(set(keys))
 
 
@@ -92,14 +92,16 @@ def test_manifest_route_matches_current_dispatcher(route):
     called_name, args = api.calls[0]
     assert called_name == route["handler"]
 
-    expected = {
-        "none": [],
-        "params": [PARAMS],
-        "body": [BODY],
-        "symbol": ["TEST_SYMBOL"],
-        "symbol_params": ["TEST_SYMBOL", PARAMS],
-        "investor_params": [route["test_path"].split("/")[4], PARAMS],
-    }[route["argument"]]
+    if route["argument"] == "investor_params":
+        expected = [route["test_path"].split("/")[4], PARAMS]
+    else:
+        expected = {
+            "none": [],
+            "params": [PARAMS],
+            "body": [BODY],
+            "symbol": ["TEST_SYMBOL"],
+            "symbol_params": ["TEST_SYMBOL", PARAMS],
+        }[route["argument"]]
     assert args == tuple(expected)
 
 
@@ -159,14 +161,16 @@ def test_manifest_route_matches_extracted_dispatcher(route):
     called_name, args = api.calls[0]
     assert called_name == route["handler"]
 
-    expected = {
-        "none": [],
-        "params": [PARAMS],
-        "body": [BODY],
-        "symbol": ["TEST_SYMBOL"],
-        "symbol_params": ["TEST_SYMBOL", PARAMS],
-        "investor_params": [route["test_path"].split("/")[4], PARAMS],
-    }[route["argument"]]
+    if route["argument"] == "investor_params":
+        expected = [route["test_path"].split("/")[4], PARAMS]
+    else:
+        expected = {
+            "none": [],
+            "params": [PARAMS],
+            "body": [BODY],
+            "symbol": ["TEST_SYMBOL"],
+            "symbol_params": ["TEST_SYMBOL", PARAMS],
+        }[route["argument"]]
     assert args == tuple(expected)
 
 

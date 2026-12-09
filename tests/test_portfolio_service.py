@@ -279,6 +279,12 @@ def test_portfolio_microservice_http_routes_preserve_existing_response_contracts
                 "/api/v1/portfolios/investors",
                 params={"q": "سرمایه‌گذار آزمایشی", "limit": 10},
             )
+            network = client.get("/api/v1/investor-network", params={"days": 180, "limit": 100})
+            assert network.status_code == 200, network.text
+            assert network.json()["source"] == "sqlite_sidecar"
+            assert network.json()["counts"]["investors"] == 1
+            assert network.json()["nodes"][0]["id"] == "share_id:123"
+
             assert investors.status_code == 200, investors.text
             assert investors.json()["investors"][0]["id"] == "share_id:123"
 
@@ -375,6 +381,86 @@ def test_portfolio_investors_keeps_existing_list_contract(portfolio_api):
         ]
     }
 
+
+
+def test_investor_network_scores_same_instrument_changes_from_sqlite_history(portfolio_api):
+    from pathlib import Path
+    import json
+
+    data_dir = Path(portfolio_api.site_dir) / "data"
+    data_dir.mkdir(exist_ok=True)
+    (data_dir / "instrument_sectors.json").write_text(
+        json.dumps({
+            "instruments": {
+                "1001": {
+                    "ins_code": "1001", "cSecVal": "27",
+                    "lSecVal": "فلزات اساسی", "cSoSecVal": "2701",
+                    "lSoSecVal": "فولاد"
+                }
+            }
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    side = portfolio_api.sidecar()
+    try:
+        side.executemany(
+            """
+            INSERT INTO site_investors (
+                id_scheme, shareholder_id, linked_records_count,
+                verified_links_count, inferred_links_count
+            ) VALUES (?,?,?,?,?)
+            """,
+            [
+                ("share_id", 456, 3, 2, 0),
+                ("share_id", 789, 2, 1, 0),
+            ],
+        )
+        side.executemany(
+            """
+            INSERT INTO site_shareholder_names (
+                id_scheme, shareholder_id, name, shareholder_type,
+                first_seen_date, last_seen_date
+            ) VALUES (?,?,?,?,?,?)
+            """,
+            [
+                ("share_id", 456, "سرمایه‌گذار دوم", "legal", "2024-01-01", "2026-11-25"),
+                ("share_id", 789, "سرمایه‌گذار سوم", "legal", "2024-01-01", "2026-11-26"),
+            ],
+        )
+        side.executemany(
+            """
+            INSERT INTO site_holder_history (
+                id, id_scheme, shareholder_id, ins_code, symbol, identity_status,
+                date, previous_date, shares, previous_shares, shares_change,
+                shares_change_percent, change_calculation_status, data_available,
+                corporate_action, anomaly_flags, cisin
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            [
+                (2, "share_id", 456, "1001", "فولاد", "verified_same_source_row",
+                 "2026-11-25", "2026-11-20", 600, 500, 100, 20.0,
+                 "consecutive_observations", 1, None, None, "IR1234567890"),
+                (3, "share_id", 789, "1001", "فولاد", "verified_same_source_row",
+                 "2026-11-26", "2026-11-21", 400, 500, -100, -20.0,
+                 "consecutive_observations", 1, None, None, "IR1234567890"),
+            ],
+        )
+        side.commit()
+    finally:
+        side.close()
+
+    result = portfolio_api.investor_network({"days": ["180"], "limit": ["100"]})
+    assert result["source"] == "sqlite_sidecar"
+    assert result["counts"]["investors"] == 3
+    assert len(result["edges"]) == 1
+    edge = result["edges"][0]
+    assert {edge["from"], edge["to"]} == {"share_id:123", "share_id:456"}
+    assert edge["increase_matches"] == 1
+    assert edge["decrease_matches"] == 0
+    assert edge["shared_instruments"] == 1
+    assert edge["avg_gap_days"] == 2.0
+    assert result["groups"] == [{"label": "فلزات اساسی", "investor_count": 3}]
+    assert result["truncated"] is False
 
 def test_portfolio_history_preserves_observation_and_value_fields(portfolio_api):
     payload = portfolio_api.portfolio_history(
@@ -492,6 +578,9 @@ def test_market_ownership_and_portfolio_routes_compose_on_one_site_api(
             "history",
         ),
         (
+            "GET", "/api/v1/investor-network", {}, "nodes",
+        ),
+        (
             "GET", "/api/v1/portfolios/investors",
             {"q": ["سرمایه‌گذار"]},
             "investors",
@@ -536,6 +625,8 @@ def test_market_ownership_and_portfolio_routes_compose_on_one_site_api(
 
     # Phase 5 — follow the same identity into the history stream and valuation.
     assert results["/api/v1/portfolios/investors"]["investors"][0]["id"] == "share_id:123"
+    assert results["/api/v1/investor-network"]["source"] == "sqlite_sidecar"
+    assert results["/api/v1/investor-network"]["nodes"][0]["id"] == "share_id:123"
     history = results["/api/v1/portfolios/share_id:123/history"]
     assert history["total"] == 1
     assert history["rows"][0]["estimated_holding_value_rial"] == 650000

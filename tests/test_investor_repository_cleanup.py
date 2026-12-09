@@ -10,18 +10,21 @@ def test_investor_workbook_samples_are_not_committed():
     assert not (ROOT / "docs" / "investor-network.css").exists()
 
 
-def test_dashboard_uses_live_portfolio_contract_not_workbook_demo():
+def test_dashboard_uses_database_backed_investor_network_not_workbook_demo():
     page = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     for marker in (
-        "investor-network.js",
-        "investor-network.css",
-        "vis-network",
         "tsetmc-affinity-test-data",
         "SELECTED_47",
+        "buildSelected47",
+        "docs/labs/investor-network-47",
+        "investor-network-47-lab",
     ):
         assert marker not in page
     assert "investor-history" in page
     assert "PortfolioReconstructionPage" in page
+    assert "/api/v1/investor-network" in page
+    assert "source !== 'sqlite_sidecar'" in page
+    assert "window.vis.Network" in page
 
 
 def test_portfolio_runtime_consumes_upstream_stores_read_only():

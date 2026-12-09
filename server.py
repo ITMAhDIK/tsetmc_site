@@ -2289,6 +2289,9 @@ class SiteApi:
     def portfolio_investors(self, params):
         return self.portfolio_service.portfolio_investors(params)
 
+    def investor_network(self, params):
+        return self.portfolio_service.investor_network(params)
+
     def _majority_twins(self, live, sc, scheme, sh_id):
         """Provable-majority twins of (scheme, sh_id): a record under the
         other scheme (ondate_share_id <-> share_id) with the same
