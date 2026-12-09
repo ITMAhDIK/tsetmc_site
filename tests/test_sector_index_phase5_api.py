@@ -97,8 +97,15 @@ def test_api_list_detail_history_and_constituents(persisted_indices):
     items, status, kind = dispatch_api(api, "GET", "/api/v1/sector-indices", {}, {})
     assert status == 200 and kind == "json"
     assert items["total"] == 2
+    assert {item["status"] for item in items["items"]} == {"provisional"}
+    active_only, _, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices", {"status": ["active"]}, {}
+    )
+    assert active_only["total"] == 0
     detail, _, _ = dispatch_api(api, "GET", "/api/v1/sector-indices/10", {}, {})
     assert detail["sector_code"] == "10"
+    assert {item["status"] for item in detail["indices"]} == {"provisional"}
+    assert all(item["latest"] is not None for item in detail["indices"])
     history, _, _ = dispatch_api(
         api, "GET", "/api/v1/sector-indices/10/history",
         {"from": ["2026-01-02"], "to": ["2026-01-04"], "index_type": ["sector_cap_price"]}, {},
@@ -204,3 +211,43 @@ def test_invalid_history_filters_are_rejected_as_http_422(persisted_indices):
         dispatch_api(api, "GET", "/api/v1/sector-indices/10/history",
             {"from": ["not-a-date"]}, {})
     assert error.value.status == 422
+
+
+def test_blocked_total_return_history_is_hidden_and_excluded_from_rankings(persisted_indices):
+    con = sqlite3.connect(persisted_indices)
+    con.row_factory = sqlite3.Row
+    repo = IndexRepository(con)
+    definition = IndexDefinition(
+        "sector_cap_total_return", "10",
+        WeightingMethod.CAPITALIZATION, ReturnMethod.TOTAL_RETURN,
+    )
+    blocked = IndexSeries(
+        definition,
+        (IndexPoint(
+            "2026-01-01", 1000.0, None, None, 2,
+            {"readiness_status": "blocked", "readiness_reasons": ["dividend history missing"]},
+        ), IndexPoint(
+            "2026-01-02", 1010.0, .01, None, 2,
+            {"readiness_status": "blocked", "readiness_reasons": ["dividend history missing"]},
+        )),
+    )
+    repo.save_series(blocked)
+    con.close()
+
+    api = ApiHarness(persisted_indices)
+    history, status, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/10/history",
+        {"index_type": ["sector_cap_total_return"]}, {},
+    )
+    assert status == 200
+    assert history["status"] == "blocked"
+    assert history["items"] == []
+    detail, _, _ = dispatch_api(api, "GET", "/api/v1/sector-indices/10", {}, {})
+    blocked_item = next(x for x in detail["indices"] if x["index_type"] == "sector_cap_total_return")
+    assert blocked_item["status"] == "blocked"
+    assert blocked_item["latest"] is None
+    ranked, _, _ = dispatch_api(
+        api, "GET", "/api/v1/sector-indices/rankings",
+        {"index_type": ["sector_cap_total_return"]}, {},
+    )
+    assert all(not rows for rows in ranked["rankings"].values())
