@@ -13,6 +13,7 @@ on:
       - 'tests/test_sector_index_phase4_validation.py'
       - 'tools/validate_sector_index_benchmark_reference.py'
       - 'tests/test_sector_index_benchmark_reference_cli.py'
+      - '.github/workflows/sector-index-phase4.yml'
   pull_request:
     branches: [own_index]
     paths:
@@ -23,6 +24,9 @@ on:
       - 'tests/test_sector_index_phase2.py'
       - 'tests/test_sector_index_phase3_checkpoint.py'
       - 'tests/test_sector_index_phase4_validation.py'
+      - 'tools/validate_sector_index_benchmark_reference.py'
+      - 'tests/test_sector_index_benchmark_reference_cli.py'
+      - '.github/workflows/sector-index-phase4.yml'
   workflow_dispatch:
 jobs:
   phase4-validation:
