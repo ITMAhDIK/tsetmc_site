@@ -189,11 +189,14 @@ class SectorIndexAnalyticsService:
 
     def _benchmark_relative_strength(self, sector_code: str, index_type: str, window: int, as_of: str | None = None):
         definition = self.connection.execute(
-            "SELECT return_type FROM sector_indices WHERE sector_code=? AND index_type=? AND status='active'",
+            "SELECT return_type, status FROM sector_indices WHERE sector_code=? AND index_type=?",
             (sector_code, index_type),
         ).fetchone()
         if definition is None:
             return {"status": "unavailable", "reason": "sector index definition is missing"}
+        sector_status = "provisional" if definition["status"] == "active" else str(definition["status"])
+        if sector_status != "verified":
+            return {"status": "unavailable", "reason": f"sector series readiness is {sector_status}; only verified sector histories can be compared"}
         if definition["return_type"] != "total_return":
             return {"status": "unavailable", "reason": "price-return sector series is not convention-compatible with the market total-return benchmark"}
         tables = {row["name"] for row in self.connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -248,7 +251,8 @@ class SectorIndexAnalyticsService:
         index_type = self._series_type(params)
         window = self._window(params)
         definitions = self.connection.execute(
-            "SELECT sector_code, index_id FROM sector_indices WHERE index_type=? AND status='active' ORDER BY sector_code",
+            "SELECT sector_code, index_id, status FROM sector_indices "
+            "WHERE index_type=? AND status IN ('active','verified','provisional') ORDER BY sector_code",
             (index_type,),
         ).fetchall()
         items = []
@@ -264,8 +268,9 @@ class SectorIndexAnalyticsService:
             volatility = self._volatility(rows, window)
             drawdown = self._drawdown(rows)
             relative = self._benchmark_relative_strength(code, index_type, window)
+            readiness_status = "provisional" if definition["status"] == "active" else str(definition["status"])
             items.append({
-                "sector_code": code, "index_type": index_type,
+                "sector_code": code, "index_type": index_type, "readiness_status": readiness_status,
                 "as_of": latest["date"], "close_value": float(latest["close_value"]),
                 "momentum": {}, "breadth": breadth, "advance_decline": breadth,
                 "concentration": concentration, "volatility": volatility,
