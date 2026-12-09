@@ -139,26 +139,25 @@ Total Return remains blocked while verified cash-dividend events are missing. Ph
 
 Latest completed CI on the current feature branch:
 
-- Run [48382361760](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48382361760), commit a804642fa7bace9af276108c85990f2cbb8e33f8: both the focused snapshot/export test stage and the full project test stage completed successfully.
-- This run includes a new compatibility test using the original `corporate_actions` DDL from the repository, without the later `event_date`, `effective_date`, `share_change_amount`, `source`, `verification_status`, and `notes` columns. It confirms that the exporter falls back to the original `date` field and preserves the missing extended evidence as NULL/empty output rather than requiring a migration.
-- The immediately preceding completed run [48381684602](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48381684602), commit 1400f0d04dae3912fca45185872073f192763697, reported **9 focused tests passed** and **499 full project tests passed** before that extra compatibility test was added.
-- These tests use small synthetic SQLite fixtures. They are not a production database audit.
+- Run [48382531725](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48382531725), commit `3ee88cd9159bba482ddce05be1f8fc7b828c60bb`: **10 focused snapshot/export tests passed**; **500 full project tests passed**.
+- The focused set covers WAL-scoped snapshot behavior, read-only source access, preservation of the main database and WAL byte hashes, sidecar-size preservation, source-lineage metadata, manifest/checksum export, source row-basis preservation and related guards.
+- The test uses a small synthetic SQLite fixture. It is not a production database audit.
 
 Intermediate failed CI attempts during development exposed and corrected:
 1. A shares date predicate incorrectly qualified the alias twice (s.s.date).
 2. The synthetic source fixture did not explicitly set the expected SQLite user_version.
-3. A previous immutable=1 journal-mode probe did not expose the persistent WAL state as expected.
-4. The snapshot rejection test expected an outdated error message after the implementation was changed to refuse a source without existing, readable WAL/SHM sidecars before opening SQLite.
+3. A previous immutable=1 journal-mode probe did not expose the persistent WAL state as expected; that probe was removed.
+4. The snapshot rejection test expected an outdated error message after the implementation changed to refuse missing/unreadable WAL/SHM sidecars before opening SQLite.
+5. A test compared snapshot size to only the SQLite main file and ignored the fixture's separate WAL bytes; that size comparison was replaced with source/WAL content-hash checks.
 
-The final successful run is after those corrections. The snapshot helper now requires readable pre-existing WAL and SHM sidecars, opens the source with SQLite mode=ro and query_only, verifies journal mode, pins a read transaction, checks elapsed-read and WAL-growth limits, and creates a new scoped snapshot only. It does not checkpoint the source or replace an existing destination.
-
+The final successful run is after those corrections. The snapshot helper requires readable pre-existing WAL and SHM sidecars, opens the source with SQLite mode=ro and query_only, verifies journal mode, pins a read transaction, checks elapsed-read and WAL-growth limits, preserves source lineage in the scoped snapshot, and creates a new destination only. The fixture verifies that the source main DB and WAL hashes do not change, and that source sidecar sizes remain unchanged. This fixture result is not evidence about the production server.
 ### Site repository — tsetmc_site
 
 Latest completed export-contract adapter CI:
 
 - Run [48382216126](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48382216126), commit `c6ae97c23df9c145ce7868fb7b845f9a2ef9f6be`: **6 export-contract tests passed** and **24 existing sector-index engine tests passed**.
-- The workflow compiles the adapter, validates and stages a synthetic bundle, requires scoped-snapshot origin lineage, checks duplicate-key rejection, and loads the staged inputs through the existing SQLite read adapter.
-- The current `own_index` branch head may be ahead of this commit due to documentation-only updates; no later executable adapter/test change is known after this passing run.
+- The workflow compiles the adapter, validates and stages a synthetic bundle, requires scoped-snapshot origin lineage, checks duplicate-key rejection, and loads staged inputs through the existing SQLite read adapter.
+- The current `own_index` branch head is ahead of this test commit due to documentation-only updates; no later executable adapter/test change is present after the passing run.
 
 Existing Phase 0–5 and Phase 4 regression workflows on `own_index` also passed on earlier commits (including Phase 0–5 run [48377791757](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791757) and Phase 4 run [48377791781](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791781)). Those are code/fixture regression results, not proof of live source coverage or benchmark methodology alignment.
 
@@ -166,11 +165,11 @@ Existing Phase 0–5 and Phase 4 regression workflows on `own_index` also passed
 
 An earlier broad `sector_index_service/**` trigger caused existing, expensive designated-dataset workflows to start or queue as a side effect of the adapter work. They were not manually dispatched for this integration:
 
-- 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), status last checked: in_progress.
+- 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), completed successfully. This workflow uses 48 designated workbooks.
 - Full 249-workbook / scale / security / UI validation: [48377791811](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791811), status last checked: pending.
 - A preceding 249-workbook run on commit `11d153b4e0565dca9fbec6319218eb073ce179`: [48369986494](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48369986494), status last checked: in_progress.
 
-The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The 249-workbook workflow is likewise not counted as production database coverage. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
+The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The full 249-workbook workflow is likewise not counted as production database coverage. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
 
 The six heavy push/PR workflows now explicitly exclude changes to `sector_index_service/adapters/export_contract_adapter.py` and its focused test from their broad adapter-path triggers. This prevents future adapter-only edits from automatically launching the designated-data jobs; it does not retroactively cancel existing runs.
 
