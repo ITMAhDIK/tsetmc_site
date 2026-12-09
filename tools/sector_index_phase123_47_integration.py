@@ -111,8 +111,8 @@ def main():
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     files = manifest["files"]
-    if len(files) != 48:
-        raise RuntimeError(f"expected exactly 48 manifest files, found {len(files)}")
+    if len(files) != 47:
+        raise RuntimeError(f"expected exactly 47 manifest files, found {len(files)}")
 
     file_audit = []
     integrity_errors = []
@@ -140,7 +140,7 @@ def main():
         or not item["shares_columns_ready"] or not item["instrument_id_matches"]
     ]
 
-    # Use only the selected 48 workbooks. Do not silently mix in older files.
+    # Use only the selected 47 workbooks. Do not silently mix in older files.
     groups = load_workbook_dataset(args.dataset_root, args.sector_reference)
     ref = json.loads(args.sector_reference.read_text(encoding="utf-8")).get("instruments", {})
     sector_map = {
@@ -351,7 +351,7 @@ def main():
                     checkpoint_repository=checkpoint_repo,
                     historical_membership_ready=True,
                     total_return_ready=True,
-                    algorithm_version="phase123-real-48-subset-test-v3",
+                    algorithm_version="phase123-real-47-subset-test-v4",
                 )[group_code]
                 group_report["phase3_checkpointed_backfill"] = "passed"
             except Exception as exc:
@@ -448,7 +448,7 @@ def main():
                         checkpoint_repository=checkpoint_repo,
                         historical_membership_ready=True,
                         total_return_ready=True,
-                        algorithm_version="phase123-real-48-subset-test-v3",
+                        algorithm_version="phase123-real-47-subset-test-v4",
                     )
                     raise RuntimeError(f"group {group_code}: resumed backfill unexpectedly passed the known data gap")
                 except Exception as retry_exc:
@@ -515,7 +515,7 @@ def main():
                     checkpoint_repository=checkpoint_repo,
                     historical_membership_ready=True,
                     total_return_ready=True,
-                    algorithm_version="phase123-real-48-subset-test-v3",
+                    algorithm_version="phase123-real-47-subset-test-v4",
                 )[group_code]
                 second_counts = {
                     code: connection.execute(
