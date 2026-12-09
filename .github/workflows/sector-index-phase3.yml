@@ -4,12 +4,13 @@ on:
     branches: [own_index]
     paths:
       - 'sector_index_service/**'
+      - '!sector_index_service/adapters/export_contract_adapter.py'
+      - '!tests/test_sector_index_export_contract_adapter.py'
       - 'tests/test_sector_index_engine.py'
       - 'tests/test_sector_index_integration.py'
       - 'tests/test_sector_index_phase2.py'
       - 'tests/test_sector_index_phase3_checkpoint.py'
       - 'tests/test_sector_index_workbook_dataset_adapter.py'
-      - '.github/workflows/sector-index-phase3.yml'
   pull_request:
     branches: [own_index]
     paths:
