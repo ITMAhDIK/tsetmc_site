@@ -1795,13 +1795,14 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
     }
 
     // --- 7. Page 4: Investor Portfolio Reconstruction ---
-    function PortfolioReconstructionPage({ currency, theme, onOpenStock, dateMode, initialInvestor = '' }) {
+    function PortfolioReconstructionPage({ currency, theme, onOpenStock, dateMode, initialInvestor = '', historyView = false }) {
       const [invQuery, setInvQuery] = useState('');
       const [investors, setInvestors] = useState([]);
       const [selectedId, setSelectedId] = useState('');
       const [asOfDate, setAsOfDate] = useState('');
       const [portfolio, setPortfolio] = useState(null);
       const [loading, setLoading] = useState(false);
+      const [loadError, setLoadError] = useState('');
       // Historical observations are fetched only for the selected security,
       // in bounded pages; the full investor ledger is never loaded at once.
       const [historyInsCode, setHistoryInsCode] = useState('');
@@ -1824,8 +1825,10 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             .then(res => {
               const list = res.investors || [];
               setInvestors(list);
+              setLoadError('');
               if (!selectedId && list.length > 0) setSelectedId(list[0].id);
-            });
+            })
+            .catch(error => setLoadError(error.message || 'جستجوی سرمایه‌گذار انجام نشد.'));
         }, 200);
         return () => clearTimeout(timer);
       }, [invQuery]);
@@ -1833,9 +1836,14 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       useEffect(() => {
         if (!selectedId) return;
         setLoading(true);
+        setLoadError('');
         const qs = asOfDate ? `?as_of_date=${encodeURIComponent(asOfDate)}` : '';
         apiFetch(`/api/v1/portfolios/${encodeURIComponent(selectedId)}${qs}`)
           .then(setPortfolio)
+          .catch(error => {
+            setPortfolio(null);
+            setLoadError(error.message || 'دریافت تاریخچه و پرتفوی سرمایه‌گذار انجام نشد.');
+          })
           .finally(() => setLoading(false));
       }, [selectedId, asOfDate]);
 
@@ -1894,9 +1902,11 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       return (
         <div className="portfolio-page space-y-3 text-xs">
           <section className="portfolio-heading">
-            <div className="portfolio-eyebrow">تحلیل مالکیت و سوابق سهام‌داری</div>
-            <h1>بازسازی پرتفوی سرمایه‌گذاران</h1>
-            <p>دارایی‌های مستقیم و پیوندهای هویتی محتمل را جداگانه ببینید، تغییرات هر نماد را در طول زمان بررسی کنید و تاریخ مبنای تحلیل را کنترل کنید.</p>
+            <div className="portfolio-eyebrow">{historyView ? 'TLOOMBERG / INVESTOR INTELLIGENCE' : 'تحلیل مالکیت و سوابق سهام‌داری'}</div>
+            <h1>{historyView ? 'تاریخچه و گرایش سرمایه‌گذار' : 'بازسازی پرتفوی سرمایه‌گذاران'}</h1>
+            <p>{historyView
+              ? 'تاریخچهٔ افشای مالکیت، روند ارزش پرتفوی و گرایش سرمایه‌گذار به گروه‌های بورسی بر پایهٔ داده‌های عملیاتی.'
+              : 'دارایی‌های مستقیم و پیوندهای هویتی محتمل را جداگانه ببینید، تغییرات هر نماد را در طول زمان بررسی کنید و تاریخ مبنای تحلیل را کنترل کنید.'}</p>
           </section>
           <section className="portfolio-control-panel">
             <div className="portfolio-panel-heading">
@@ -1929,6 +1939,8 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             </div>
             <p className="portfolio-control-help">توجه: شناسه‌های «تأییدشده» و «استنتاجی» در سامانه یک سطح اطمینان ندارند؛ مقادیر آن‌ها در خلاصهٔ پرتفوی تفکیک شده‌اند.</p>
           </section>
+
+          {loadError && <div className="p-3 rounded border border-rose-500/30 bg-rose-500/5 text-rose-400" role="alert">{loadError}</div>}
 
           {loading ? (
             <div className="p-8 text-center text-[var(--text-secondary)]">در حال بازسازی پرتفوی...</div>
@@ -2806,101 +2818,22 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       );
     }
 
-    // --- Investor history tab -------------------------------------------------
-    // A first-class dashboard view (not an iframe). Data remains intentionally
-    // empty until the local server endpoints are ready.
-    function InvestorHistoryPage() {
-      const metrics = [
-        { label: 'ارزش فعلی پرتفوی', note: 'بر اساس آخرین قیمت معتبر', value: '—' },
-        { label: 'شرکت‌های مشاهده‌شده', note: 'شناسه‌های دارای سابقه', value: '—' },
-        { label: 'آخرین تاریخ مشاهده', note: 'آخرین snapshot موجود', value: '—' },
-        { label: 'گروه‌های دارای گرایش', note: 'بر اساس تاریخچهٔ مالکیت', value: '—' },
-      ];
+    // Investor history is a live view over the same Portfolio API used by
+    // portfolio reconstruction. Reuse the real investor search, history ledger,
+    // valuation series and sector-affinity calculations rather than rendering
+    // an empty, disconnected placeholder.
+    function InvestorHistoryPage({ currency, theme, onOpenStock, dateMode, initialInvestor = '' }) {
       return (
-        <div className="investor-history-page">
-          <section className="investor-history-hero">
-            <div className="investor-history-eyebrow">TLOOMBERG / INVESTOR INTELLIGENCE</div>
-            <div className="investor-history-hero-row">
-              <div>
-                <h1>تاریخچه و گرایش سرمایه‌گذار</h1>
-                <p>مسیر سرمایه، تغییر ترکیب پرتفوی و تمرکز سرمایه‌گذار در گروه‌های بورسی</p>
-              </div>
-              <span className="investor-history-status"><i aria-hidden="true" /> آمادهٔ اتصال به سرور</span>
-            </div>
-          </section>
-
-          <section className="investor-history-metrics" aria-label="خلاصهٔ اطلاعات سرمایه‌گذار">
-            {metrics.map(item => (
-              <article className="investor-history-metric" key={item.label}>
-                <span>{item.label}</span>
-                <strong>{item.value}</strong>
-                <small>{item.note}</small>
-              </article>
-            ))}
-          </section>
-
-          <div className="investor-history-layout">
-            <aside className="investor-history-panel investor-history-search">
-              <div className="investor-history-panel-heading">
-                <div><h2>جستجوی سرمایه‌گذار</h2><p>انتخاب شناسه برای مشاهدهٔ تاریخچه</p></div>
-                <span className="investor-history-tag">در انتظار داده</span>
-              </div>
-              <div className="investor-history-search-placeholder">
-                <span aria-hidden="true">⌕</span>
-                <span>جستجوی نام یا شناسهٔ سرمایه‌گذار</span>
-              </div>
-              <div className="investor-history-empty-message">
-                فهرست سرمایه‌گذاران پس از آماده‌شدن سرویس سمت سرور در این قسمت قرار می‌گیرد.
-              </div>
-              <div className="investor-history-source">
-                <span>منبع اطلاعات</span><strong>سرور محلی تلومبرگ</strong>
-              </div>
-              <div className="investor-history-source">
-                <span>وضعیت اتصال</span><strong>هنوز متصل نشده</strong>
-              </div>
-            </aside>
-
-            <div className="investor-history-content">
-              <section className="investor-history-panel">
-                <div className="investor-history-panel-heading">
-                  <div><h2>روند ارزش پرتفوی</h2><p>تغییر ارزش مجموع سرمایه‌گذاری‌ها در طول زمان</p></div>
-                  <span className="investor-history-tag">نمودار تاریخی</span>
-                </div>
-                <div className="investor-history-chart-placeholder">
-                  <div className="investor-history-chart-grid" aria-hidden="true" />
-                  <div className="investor-history-chart-empty">
-                    <span aria-hidden="true">⌁</span>
-                    <strong>نمودار پس از اتصال داده‌ها نمایش داده می‌شود</strong>
-                    <small>در این مرحله هیچ داده یا مقدار نمونه‌ای ساخته نشده است.</small>
-                  </div>
-                </div>
-              </section>
-
-              <div className="investor-history-secondary-grid">
-                <section className="investor-history-panel investor-history-mini-panel">
-                  <div className="investor-history-panel-heading">
-                    <div><h2>ترکیب سرمایه‌گذاری</h2><p>ورود، خروج و تغییر وزن شرکت‌ها</p></div>
-                  </div>
-                  <div className="investor-history-mini-empty"><span aria-hidden="true">◫</span>پس از آماده‌شدن داده‌ها</div>
-                </section>
-                <section className="investor-history-panel investor-history-mini-panel">
-                  <div className="investor-history-panel-heading">
-                    <div><h2>گرایش به گروه‌های بورسی</h2><p>تمرکز تاریخی و چرخش سرمایه</p></div>
-                  </div>
-                  <div className="investor-history-mini-empty"><span aria-hidden="true">◎</span>پس از آماده‌شدن داده‌ها</div>
-                </section>
-              </div>
-            </div>
-          </div>
-
-          <p className="investor-history-footnote">
-            این بخش فعلاً فقط رابط کاربری است؛ هیچ درخواست API ارسال نمی‌شود و هیچ دادهٔ ساختگی نمایش داده نمی‌شود.
-            ساخت و اتصال داده‌ها در مرحلهٔ بعد از طریق سرور انجام خواهد شد.
-          </p>
-        </div>
+        <PortfolioReconstructionPage
+          currency={currency}
+          theme={theme}
+          onOpenStock={onOpenStock}
+          dateMode={dateMode}
+          initialInvestor={initialInvestor}
+          historyView
+        />
       );
     }
-
 
     // Investor Network: built from the live read-only SQLite Sidecar API.
     function InvestorNetworkPage({ currency, onOpenInvestor }) {
@@ -3721,7 +3654,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             {page === 'portfolio' && <PortfolioReconstructionPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
             {page === 'my-portfolio' && (proEntitled ? <ProIdentityPortfolioPage currency={currency} onOpenInvestor={openInvestor} onOpenStock={openStock} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
             {page === 'watchlist-pro' && (proEntitled ? <ProWatchlistPage onOpenStock={openStock} currency={currency} /> : <ProWorkspaceLocked onUpgrade={() => navigateTo('account')} unavailable={workspaceUnavailable} />)}
-                  {page === 'investor-history' && <InvestorHistoryPage />}
+                  {page === 'investor-history' && <InvestorHistoryPage currency={currency} theme={theme} onOpenStock={openStock} dateMode={dateMode} initialInvestor={portfolioInvestor} />}
             {page === 'investor-network' && <InvestorNetworkPage currency={currency} onOpenInvestor={openInvestor} />}
             {page === 'watchlist' && <WatchlistPage onOpenStock={openStock} currency={currency} />}
             {page === 'account' && <AccountAndPlansPage authUser={authUser} />}
