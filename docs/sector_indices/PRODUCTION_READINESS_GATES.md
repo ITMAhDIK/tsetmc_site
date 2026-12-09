@@ -1,6 +1,6 @@
 # Sector Index Production Readiness Gates
 
-**Status date:** 2026-12-09  
+**Status date:** 2026-12-10  
 **Publication rule:** readiness is assigned per group, per series and per date range. There is no single green flag for all four series.
 
 ## 1. Allowed status values
@@ -63,7 +63,7 @@ Accept only when:
 - Price and Total Return readiness gates are independent.
 - Formula and edge tests pass, including event continuity, future-share rejection and missing/stale behavior.
 
-**Current status:** engine foundations exist; new gate behavior requires current CI and actual input contracts remain provisional.
+**Current status:** engine and readiness-gate regressions passed in the exact-47 Phase 1–3 workflow (48396535206). Eleven of 20 sampled groups completed all four series; nine correctly failed closed on price gaps. This is controlled sample evidence only; production inputs, historical membership, units and methodology remain unverified.
 
 ### Phase 2 — membership and corporate events
 
@@ -92,7 +92,7 @@ Accept only when:
 - Weight sums, applied dates and event transitions pass.
 - Real run is staged, checkpointed, restartable and independently reconciled; synthetic 5x memory is not physical scale evidence.
 
-**Current status:** implementation exists; new price-only/Total Return transition tests pending CI; actual source run blocked.
+**Current status:** checkpoint/backfill and workbook-adapter regressions passed in exact-47 workflow 48396535206. The run confirmed fail-closed handling and idempotent resume for nine data-blocked groups. A production-source backfill remains blocked pending live source audit, historical membership, complete dividend evidence and physical SQLite-scale validation.
 
 ### Phase 4 — official benchmark validation (mandatory)
 
@@ -189,7 +189,7 @@ Do not publish any series when:
 | Area | Current state |
 |---|---|
 | Source contract/export and scoped snapshot tools | Implemented; production source audit/export not run |
-| Current exact 47 workbook scope | Manifest corrected; new selected-workbook workflow result pending |
+| Current exact 47 workbook scope | Exact-47 Phase 1–3 workflow 48396535206 succeeded: 47/47 structurally valid and mapped, 20 groups exercised; 11 full-series groups and 9 data-blocked groups. Controlled test only. |
 | Price Return calculation | Provisional path is supported; actual instrument/group coverage not yet established |
 | Cap-weighted Price Return | Blocked for groups/date ranges without complete directly observed as-of shares |
 | Equal-weight Price Return | Provisional where group price history exists; historical membership and units remain unverified |
