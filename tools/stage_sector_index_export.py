@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
             },
             "import_result": result,
             "protected_sidecar_identity_unchanged": True,
-            "production_database_modified": False,
+            "production_database_modified_by_staging_cli": False,
         }
     except Exception as exc:
         print(f"sector-index staging failed: {exc}", file=sys.stderr)
