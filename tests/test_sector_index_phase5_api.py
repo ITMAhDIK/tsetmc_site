@@ -11,7 +11,7 @@ from sector_index_service.models.index import (
 from sector_index_service.models.constituent import Constituent
 from sector_index_service.repositories.index_repository import IndexRepository
 from sector_index_service.repositories.constituent_repository import ConstituentRepository
-from sector_index_service.read_api import SectorIndexReadService
+from sector_index_service.read_api import SectorIndexReadService, open_readonly_index_connection
 from site_api.dispatch import dispatch_api
 from site_api.errors import ApiError
 
@@ -38,11 +38,10 @@ def make_series(group: str, multiplier: float = 1.0, count: int = 62) -> IndexSe
 class ApiHarness:
     def __init__(self, path):
         self.path = str(path)
+        self.sidecar_path = self.path
 
     def sidecar(self):
-        con = sqlite3.connect(self.path)
-        con.row_factory = sqlite3.Row
-        return con
+        raise AssertionError("Sector Index GET must not call the legacy write-capable sidecar() helper")
 
 
 @pytest.fixture
@@ -251,3 +250,57 @@ def test_blocked_total_return_history_is_hidden_and_excluded_from_rankings(persi
         {"index_type": ["sector_cap_total_return"]}, {},
     )
     assert all(not rows for rows in ranked["rankings"].values())
+
+
+def test_sector_index_get_uses_readonly_connection_without_schema_or_journal_changes(persisted_indices):
+    def fingerprint():
+        con = sqlite3.connect(persisted_indices)
+        try:
+            return {
+                "schema_version": con.execute("PRAGMA schema_version").fetchone()[0],
+                "user_version": con.execute("PRAGMA user_version").fetchone()[0],
+                "journal_mode": con.execute("PRAGMA journal_mode").fetchone()[0],
+                "tables": tuple(row[0] for row in con.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+                )),
+            }
+        finally:
+            con.close()
+
+    before = fingerprint()
+    api = ApiHarness(persisted_indices)
+    result, status, kind = dispatch_api(api, "GET", "/api/v1/sector-indices", {}, {})
+    assert status == 200 and kind == "json"
+    assert result["total"] == 2
+    assert fingerprint() == before
+
+    readonly = open_readonly_index_connection(str(persisted_indices))
+    try:
+        assert readonly.execute("PRAGMA query_only").fetchone()[0] == 1
+        with pytest.raises(sqlite3.OperationalError):
+            readonly.execute(
+                "UPDATE sector_indices SET status='verified' WHERE sector_code='10'"
+            )
+    finally:
+        readonly.close()
+
+
+def test_sector_index_get_does_not_create_missing_read_model_tables(tmp_path):
+    path = tmp_path / "not-an-index-db.sqlite"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE unrelated(value TEXT)")
+    con.commit()
+    con.close()
+    api = ApiHarness(path)
+    with pytest.raises(ApiError) as error:
+        dispatch_api(api, "GET", "/api/v1/sector-indices", {}, {})
+    assert error.value.status == 503
+    verify = sqlite3.connect(path)
+    try:
+        tables = {row[0] for row in verify.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        assert tables == {"unrelated"}
+    finally:
+        verify.close()
+
