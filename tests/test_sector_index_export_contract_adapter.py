@@ -29,7 +29,7 @@ def write_csv(path: Path, columns: list[str], rows: list[dict[str, str]]) -> dic
     return {
         "dataset": path.parent.name,
         "partition": None,
-        "path": path.as_posix(),
+        "path": path.relative_to(path.parents[1]).as_posix(),
         "row_count": len(rows),
         "unique_key_count": len(rows),
         "duplicate_key_count": 0,
@@ -60,6 +60,23 @@ def make_bundle(root: Path) -> Path:
         "classification_source_url":"https://cdn.tsetmc.com/identity",
         "classification_retrieved_at":"2026-12-01T00:00:00Z","classification_raw_json":"{}",
     }]))
+
+    classification_columns = [
+        "ins_code","sector_code","sector_name","subsector_code","subsector_name",
+        "source_endpoint","source_url","retrieved_at","raw_json",
+    ]
+    datasets.append(write_csv(root/"classifications"/"current_classifications.csv.gz", classification_columns, [{
+        "ins_code":INS,"sector_code":"10","sector_name":"گروه آزمون",
+        "subsector_code":"101","subsector_name":"زیرگروه آزمون",
+        "source_endpoint":"Instrument/GetInstrumentIdentity","source_url":"https://cdn.tsetmc.com/identity",
+        "retrieved_at":"2026-12-01T00:00:00Z","raw_json":"{}",
+    }]))
+
+    unresolved_columns = [
+        "ins_code","symbol","company_name","isin","market","instrument_type",
+        "eligibility_reason","classification_status",
+    ]
+    datasets.append(write_csv(root/"unresolved_classification"/"unresolved_classification.csv.gz", unresolved_columns, []))
 
     price_columns = [
         "ins_code","symbol","isin","date_gregorian","date_jalali","p_closing","p_last","p_first",
@@ -186,7 +203,12 @@ def make_bundle(root: Path) -> Path:
     manifest = {
         "contract_version":"1.0","export_mode":"full",
         "source_repository_commit":"synthetic-test-only",
-        "source_database":{"snapshot_id":"test-snapshot","database_file_name":"snapshot.sqlite"},
+        "source_database":{"snapshot_id":"test-snapshot","database_file_name":"snapshot.sqlite",
+                           "schema_sha256":"a"*64,"user_version":3},
+        "schema_version":3,
+        "price_units":"raw TSETMC p_closing native source units",
+        "currency":"not independently verified",
+        "unit_verification_status":"unverified",
         "instrument_count":1,"eligible_ordinary_equity_count":1,
         "selected_eligible_ordinary_equity_count":1,"datasets":datasets,
         "files":[{"path":d["path"],"sha256":d["sha256"],"size_bytes":d["size_bytes"],"row_count":d["row_count"]} for d in datasets],
@@ -222,6 +244,11 @@ def test_bundle_validation_and_staging_import_preserve_data_basis(tmp_path):
         assert con.execute("SELECT COUNT(*) FROM sector_index_source_share_asof WHERE availability_status='missing_asof'").fetchone()[0]==1
         assert con.execute("SELECT COUNT(*) FROM sector_index_source_corporate_actions").fetchone()[0]==1
         assert con.execute("SELECT COUNT(*) FROM sector_index_source_dividend_notices").fetchone()[0]==1
+        assert con.execute("SELECT COUNT(*) FROM instrument_classifications").fetchone()[0]==1
+        assert con.execute("SELECT c_sec_val FROM instrument_classifications").fetchone()[0]=="10"
+        assert con.execute("SELECT COUNT(*) FROM sector_index_source_unresolved_classification").fetchone()[0]==0
+        assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='unit_verification_status'").fetchone()[0]=="unverified"
+        assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='price_currency_verified'").fetchone()[0]=="false"
         tables={row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "corporate_actions" not in tables
         assert "dividends" not in tables
