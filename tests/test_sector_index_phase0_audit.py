@@ -78,7 +78,38 @@ class SectorIndexPhase0AuditTests(unittest.TestCase):
         contract = report["phase1_input_contract"]
         self.assertTrue(contract["price_indices_structurally_loadable"])
         self.assertFalse(contract["total_return_structurally_loadable"])
+        self.assertFalse(contract["total_return_history_certified"])
+        self.assertFalse(contract["total_return_ready"])
         self.assertFalse(contract["membership_is_historical"])
+
+
+    def test_dividend_schema_never_certifies_total_return_history(self):
+        conn = sqlite3.connect(self.db)
+        conn.execute("""CREATE TABLE dividends (
+            ins_code TEXT, ex_date TEXT, cash_per_share REAL, verification_status TEXT
+        )""")
+        conn.execute("INSERT INTO dividends VALUES ('A','2026-01-02',5,'verified')")
+        conn.commit()
+        conn.close()
+        report = audit_database(self.db, self.reference)
+        contract = report["phase1_input_contract"]
+        self.assertTrue(contract["dividend_source_schema_present"])
+        self.assertTrue(contract["total_return_structurally_loadable"])
+        self.assertFalse(contract["total_return_history_certified"])
+        self.assertFalse(contract["total_return_ready"])
+
+    def test_generic_dividend_date_column_is_not_a_structural_ex_date(self):
+        conn = sqlite3.connect(self.db)
+        conn.execute("""CREATE TABLE dividends (
+            ins_code TEXT, date TEXT, cash_per_share REAL, verification_status TEXT
+        )""")
+        conn.commit()
+        conn.close()
+        report = audit_database(self.db, self.reference)
+        contract = report["phase1_input_contract"]
+        self.assertFalse(contract["dividend_source_schema_present"])
+        self.assertFalse(contract["total_return_structurally_loadable"])
+        self.assertFalse(contract["total_return_ready"])
 
     def test_history_coverage_reports_ranges_and_duplicates(self):
         report = audit_database(self.db, self.reference)
