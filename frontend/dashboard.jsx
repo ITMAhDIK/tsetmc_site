@@ -29,6 +29,26 @@
       return res.json();
     }
 
+    function loadScriptOnce(src) {
+      if (!window.__tloombergScriptLoads) window.__tloombergScriptLoads = new Map();
+      const loads = window.__tloombergScriptLoads;
+      const absolute = new URL(src, window.location.href).href;
+      if (loads.has(absolute)) return loads.get(absolute);
+      const promise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = absolute;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => {
+          script.remove();
+          reject(new Error('بارگذاری یکی از فایل‌های موردنیاز انجام نشد.'));
+        };
+        document.head.appendChild(script);
+      });
+      loads.set(absolute, promise);
+      return promise;
+    }
+
     // --- 2. Persian Formatters ---
     const FA_DIGITS = ['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹'];
     const toFa = (v) => (v === null || v === undefined ? 'نامشخص' : String(v).replace(/\d/g, d => FA_DIGITS[Number(d)]));
@@ -240,6 +260,8 @@
       const onHoverRef = useRef(onHover);
       onHoverRef.current = onHover;
       const [full, setFull] = useState(false);
+      const [chartLibraryReady, setChartLibraryReady] = useState(() => Boolean(window.LightweightCharts));
+      const [chartLibraryError, setChartLibraryError] = useState('');
       const [tool, setTool] = useState(null);
       const [drawings, setDrawings] = useState([]);
       const [draft, setDraft] = useState(null);
@@ -273,7 +295,16 @@
       }, [data, ohlc, type]);
 
       useEffect(() => {
-        if (!chartAccess.allowed || !ref.current || !window.LightweightCharts || cleanData.length === 0) return;
+        if (!chartAccess.allowed || cleanData.length === 0 || chartLibraryReady || chartLibraryError) return;
+        let active = true;
+        loadScriptOnce('./assets/vendor/lightweight-charts.standalone.production.js')
+          .then(() => { if (active) setChartLibraryReady(true); })
+          .catch(() => { if (active) setChartLibraryError('کتابخانهٔ نمودار بارگذاری نشد. اتصال مرورگر را بررسی کنید.'); });
+        return () => { active = false; };
+      }, [chartAccess.allowed, cleanData.length, chartLibraryReady, chartLibraryError]);
+
+      useEffect(() => {
+        if (!chartAccess.allowed || !ref.current || !chartLibraryReady || !window.LightweightCharts || cleanData.length === 0) return;
         const isLight = theme === 'light';
         const tickFmt = (time) => fmtGregorianDate(String(time).slice(0, 10));
         const chart = window.LightweightCharts.createChart(ref.current, {
@@ -345,7 +376,7 @@
         });
         ro.observe(ref.current);
         return () => { ro.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null; };
-      }, [cleanData, height, theme, color, unitLabel, type, markersKey, dateMode, logScale, autoScale, chartAccess.allowed]);
+      }, [cleanData, height, theme, color, unitLabel, type, markersKey, dateMode, logScale, autoScale, chartAccess.allowed, chartLibraryReady]);
 
       // --- drawing overlay ---
       const pointFromEvent = (e) => {
@@ -427,7 +458,8 @@
       };
 
       if (!chartAccess.allowed) return <PremiumChartGate onUpgrade={chartAccess.onUpgrade} />;
-      if (!window.LightweightCharts) return <div className="p-4 text-xs text-amber-400">کتابخانه نمودار بارگذاری نشد.</div>;
+      if (chartLibraryError) return <div className="p-4 text-xs text-rose-400" role="status">{chartLibraryError}</div>;
+      if (!chartLibraryReady || !window.LightweightCharts) return <div className="p-4 text-xs text-[var(--text-secondary)]" role="status">در حال آماده‌سازی نمودار…</div>;
       if (cleanData.length === 0) return <div className="p-6 text-center text-xs text-[var(--text-secondary)]">سری زمانی معتبری برای رسم نمودار در این بازه موجود نیست.</div>;
       return (
         <div ref={wrapRef} className={full ? 'fixed inset-0 z-[100] bg-[var(--bg-canvas)] p-4 flex flex-col' : 'relative w-full'}>
@@ -2976,6 +3008,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       const [selectedId,setSelectedId] = useState('');
       const [sector,setSector] = useState('');
       const [reload,setReload] = useState(0);
+      const [networkLibraryReady,setNetworkLibraryReady] = useState(() => Boolean(window.vis && window.vis.Network && window.vis.DataSet));
       const graphRef = useRef(null);
       const networkRef = useRef(null);
 
@@ -3032,11 +3065,16 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       },[data,visibleNodes,selectedId]);
 
       useEffect(() => {
-        if (!data || !graphRef.current) return;
-        if (!window.vis || !window.vis.Network || !window.vis.DataSet) {
-          setError('کتابخانهٔ نمایش شبکه بارگذاری نشد؛ اتصال به CDN را بررسی کنید.');
-          return;
-        }
+        if (!data || networkLibraryReady) return;
+        let active = true;
+        loadScriptOnce('./assets/vendor/vis-network.min.js')
+          .then(() => { if (active) setNetworkLibraryReady(true); })
+          .catch(() => { if (active) setError('کتابخانهٔ نمایش شبکه بارگذاری نشد.'); });
+        return () => { active = false; };
+      }, [data, networkLibraryReady]);
+
+      useEffect(() => {
+        if (!data || !graphRef.current || !networkLibraryReady || !window.vis || !window.vis.Network || !window.vis.DataSet) return;
         const selected = new Set(selectedId ? [selectedId] : []);
         const nodes = visibleNodes.map(node => ({
           id: node.id,
@@ -3108,7 +3146,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             networkRef.current = null;
           }
         };
-      },[data,visibleNodes,visibleEdges,selectedId]);
+      },[data,visibleNodes,visibleEdges,selectedId,networkLibraryReady]);
 
       const nodeMap = useMemo(() => new Map((data?.nodes || []).map(node=>[node.id,node])),[data]);
       const selectedNode = selectedId ? nodeMap.get(selectedId) : null;
@@ -3638,7 +3676,10 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
           window.localStorage.setItem('tloomberg-calendar', dateMode);
         } catch (_) {}
         document.documentElement.dataset.theme = theme;
+        document.documentElement.classList.toggle('theme-light', theme === 'light');
         document.documentElement.style.colorScheme = theme;
+        const themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.setAttribute('content', theme === 'light' ? '#edf3fa' : '#0a1220');
       }, [theme, currency, dateMode]);
       const toggleDateMode = () => setDateMode(m => {
         const next = m === 'jalali' ? 'gregorian' : 'jalali';
