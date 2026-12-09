@@ -155,11 +155,25 @@ The final successful run is after those corrections. The snapshot helper now req
 
 Latest completed export-contract adapter CI:
 
-- Run [48381247675](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48381247675), commit 80a4df2de78abc6c6de3060ea05ea7b34df943ac: **5 export-contract tests passed** and **24 existing sector-index engine tests passed**.
-- The workflow compiles the adapter, validates and stages the synthetic contract bundle, and checks compatibility by loading staged inputs through the existing SQLite read adapter.
+- Run [48382216126](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48382216126), commit `c6ae97c23df9c145ce7868fb7b845f9a2ef9f6be`: **6 export-contract tests passed** and **24 existing sector-index engine tests passed**.
+- The workflow compiles the adapter, validates and stages a synthetic bundle, requires scoped-snapshot origin lineage, checks duplicate-key rejection, and loads the staged inputs through the existing SQLite read adapter.
+- The current `own_index` branch head may be ahead of this commit due to documentation-only updates; no later executable adapter/test change is known after this passing run.
 
-Existing Phase 0–5 and Phase 4 regression workflows on own_index also passed on earlier commits (including Phase 0–5 run 48377791757 and Phase 4 run 48377791781). Those are code/fixture regression results, not proof of live source coverage or benchmark methodology alignment.
+Existing Phase 0–5 and Phase 4 regression workflows on `own_index` also passed on earlier commits (including Phase 0–5 run [48377791757](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791757) and Phase 4 run [48377791781](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791781)). Those are code/fixture regression results, not proof of live source coverage or benchmark methodology alignment.
 
+### Designated workbook workflows
+
+An earlier broad `sector_index_service/**` trigger caused existing, expensive designated-dataset workflows to start or queue as a side effect of the adapter work. They were not manually dispatched for this integration:
+
+- 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), status last checked: in_progress.
+- Full 249-workbook / scale / security / UI validation: [48377791811](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791811), status last checked: pending.
+- A preceding 249-workbook run on commit `11d153b4e0565dca9fbec6319218eb073ce179`: [48369986494](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48369986494), status last checked: in_progress.
+
+The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The 249-workbook workflow is likewise not counted as production database coverage. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
+
+The six heavy push/PR workflows now explicitly exclude changes to `sector_index_service/adapters/export_contract_adapter.py` and its focused test from their broad adapter-path triggers. This prevents future adapter-only edits from automatically launching the designated-data jobs; it does not retroactively cancel existing runs.
+
+All integration-specific CI evidence in this section is VERIFIED FROM FIXTURE or VERIFIED FROM REPOSITORY TESTS. None of it is VERIFIED LIVE production coverage.
 ### Designated workbook workflows
 
 Two runs from an earlier broad path trigger were already queued/in progress before the adapter-only workflow exclusions were added:
@@ -196,20 +210,3 @@ The snapshot helper uses a read-only WAL-mode source connection and a bounded re
 7. Separate production approval: only after the above evidence and restore/rollback review may any future process write to index storage. This task does not authorize that step.
 
 **Overall acceptance:** not complete. The code-level, synthetic, read-only integration foundation is implemented; fresh live-source verification and the data requirements needed for certified historical indices remain blocked.
-
-
-## 12. CI addendum — December 9, 2026
-
-Latest completed integration-specific Site workflow before this addendum:
-
-- Run [48381247675](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48381247675), commit \`80a4df2de78abc6c6de3060ea05ea7b34df943ac\): **5/5 export-contract tests passed** and **24/24 existing sector-index engine tests passed**. The run compiled the adapter, staged the synthetic bundle, then loaded it through the existing SQLite read adapter.
-
-Latest completed full holders suite at this review point:
-
-- Run [48381367121](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48381367121), commit \`0a7d08d3602bc21f2384fb5170884b59b66a964b\`: **9/9 focused snapshot/export tests passed** and **499/499 full project tests passed**.
-
-The holder branch subsequently received a test-only adjustment to expect the current missing-WAL-sidecar refusal message. Its CI run [48381684602](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48381684602) was still running when this addendum was written; the preceding 499-test success is therefore the last fully confirmed result, not yet a confirmation of the newest head.
-
-Some earlier holder CI attempts failed while the WAL snapshot guard and its tests were being corrected. Those attempts are not counted as passing evidence. They did not access or write to a production database. The newest CI result must be checked again before accepting the latest holder branch head.
-
-These CI runs exercise synthetic SQLite fixtures and repository tests. They do not prove live production paths, live row counts, historical coverage, event verification, or Sidecar identity.
