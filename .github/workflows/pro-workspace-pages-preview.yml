@@ -39,6 +39,20 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build static production assets for the copied main dashboard
+        run: |
+          npm install --prefix /tmp/tloomberg-build --no-save --no-package-lock --no-audit --no-fund \
+            @babel/core@7.28.5 @babel/preset-react@7.28.5 \
+            tailwindcss@3.4.17 esbuild@0.24.2 \
+            react@18.3.1 react-dom@18.3.1 \
+            lightweight-charts@4.2.3 vis-network@9.1.9 vazirmatn@33.0.3
+          node main-source/scripts/build_pages.mjs main-source /tmp/tloomberg-build
+
       - name: Build additive preview with isolated demo data
         run: |
           python workspace-source/tools/build_pro_workspace_pages_preview.py \
