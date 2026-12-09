@@ -411,6 +411,9 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             official_prices = official_price_summary.pop("_accepted_prices")
             shares, share_conflicts = _read_share_history(wb["company_history"], warnings, instrument_id)
             shares_asof = _align_shares_asof(accepted_prices, shares, share_conflicts)
+            reported_stop_share_asof = _align_shares_asof(
+                {stop_date: 1.0}, shares, share_conflicts
+            ).get(stop_date)
             without_asof = sorted(set(accepted_prices) - set(shares_asof))
             official_prices_asof = _align_shares_asof(official_prices, shares, share_conflicts)
             official_price_without_shares = sorted(set(official_prices) - set(official_prices_asof))
@@ -559,7 +562,8 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
                 "valid_price_dates_without_asof_shares": len(without_asof),
                 "price_dates_without_asof_shares_sample": without_asof[:30],
                 "latest_share_observation_date": max(shares) if shares else None,
-                "asof_share_observation_for_reported_stop": share_at_stop,
+                "direct_share_observation_on_reported_stop": shares.get(stop_date),
+                "asof_share_observation_for_reported_stop": reported_stop_share_asof,
             },
             "data_gaps_evidence": gaps,
             "adapter_reconciliation": {
