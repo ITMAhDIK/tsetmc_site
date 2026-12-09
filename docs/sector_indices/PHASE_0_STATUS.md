@@ -1,7 +1,7 @@
 # Phase 0 — Data Audit Status
 
 **Branch:** `own_index`  
-**Status:** Audit tooling and selected-workbook validation pass; live production SQLite acceptance remains pending.
+**Status:** Audit tooling is implemented; current exact-47 workbook validation must be refreshed. Live production SQLite acceptance remains pending.
 
 ## Implemented
 
@@ -18,8 +18,7 @@
 Latest Phase 0 workflow: [run 47423445594](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423445594)
 
 - 5 synthetic SQLite audit tests passed.
-- The selected **48 workbook sample** was downloaded, opened, and schema-validated successfully.
-- Workbook sample: 48 files, 8,484,284 bytes; all required sheets and headers validated.
+- Historical evidence only: a previous Phase 0 run downloaded and schema-validated 48 workbooks (8,484,284 bytes). That run is outside the current exact-47 scope and is not counted as current acceptance.
 - The audit report was uploaded as artifact ID `15884216282`.
 
 The selected workbook test confirms the supplied sample files are readable and structurally consistent. It does not claim that these workbooks contain a complete daily closing-price history or independently verified dividend series.
@@ -29,3 +28,8 @@ The selected workbook test confirms the supplied sample files are readable and s
 The actual production Tloomberg SQLite database has not yet been audited in this run. Therefore Phase 0 is **not accepted as complete for production data integration** until its real database report has been reviewed.
 
 Historical group membership, full market coverage (including all intended TSE/IFB/ETF/commodity/energy instruments), daily price completeness, share-count provenance, and cash-dividend completeness still require source-level confirmation.
+
+
+## Current authorized workbook scope (2026-12-09)
+
+The sole authorized workbook sample is exactly 47 files, pinned identically in `tests/fixtures/sector_index_phase123_47_manifest.json` and `tests/fixtures/sector_index_phase0_workbooks.tsv`, from dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`. The appended 48th workbook is excluded. The 47-file CI rerun is the evidence required for this task; no 249-workbook audit is authorized by this scope.
