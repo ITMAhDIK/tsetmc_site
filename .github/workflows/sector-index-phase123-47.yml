@@ -84,7 +84,7 @@ jobs:
         run: |
           python tools/sector_index_data_gap_diagnostic.py \
             --dataset-root designated-dataset \
-            --instrument-ids 70219663893822560 50185721305191887 63600824877528094 33691604510941113 7938050719939504 \
+            --instrument-ids 70219663893822560 50185721305191887 63600824877528094 33691604510941113 \
             --output output/sector_index_gap_diagnostic.json
       - name: Diagnose exact price and shares observations around prior failures
         run: |
