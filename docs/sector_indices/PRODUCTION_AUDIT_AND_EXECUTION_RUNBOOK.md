@@ -186,7 +186,22 @@ The readiness schema is docs/sector_indices/schemas/sector_index_readiness.schem
 
 Phase 4 is mandatory and remains pending_methodology_alignment. No paid endpoint/API credit is authorized by this runbook. Do not label a Fundai-calculated series official.
 
-Once an owner-supplied archived catalogue/history payload and exact index key are available, first run the offline reference validation command described in the Phase 4 section of this runbook's update. Preserve the raw input files, source URL, retrieval time and SHA-256. The offline loader can validate a TSETMC-sourced catalogue claim and duplicate/date/value structure; it does not independently prove that the file is an official TSETMC archive or that methodology matches. Keep the status pending until official code/name, base date/value, weighting, membership, share basis, event/dividend treatment, currency/units and rebalancing are reviewed and approved.
+Once an owner-supplied archived catalogue/history payload and methodology metadata are available, run the offline candidate validator from the Site repository:
+
+```bash
+python tools/validate_sector_index_benchmark_reference.py \
+  --catalogue-json /path/to/archived-index-catalogue.json \
+  --history-json /path/to/archived-index-history.json \
+  --methodology-json /path/to/owner-reviewed-methodology.json \
+  --index-key <exact-catalogue-key> \
+  --official-index-code <exact-official-index-code> \
+  --source-url https://www.tsetmc.com/<verified-archive-path> \
+  --retrieved-at <ISO-8601-retrieval-timestamp> \
+  --output-json "$AUDIT_ROOT/benchmark/candidate-validation.json" \
+  --output-md "$AUDIT_ROOT/benchmark/candidate-validation.md"
+```
+
+Create the benchmark output directory first and ensure both report paths do not exist. Preserve the raw input files unchanged; the report records raw file SHA-256 and normalized loader hashes. The offline loader rejects Fundai-calculated catalogue entries and duplicate/invalid dates or values. A TSETMC source claim and TSETMC-looking URL are still not independent proof of official publication. The tool deliberately returns pending_methodology_alignment with publication_allowed=false; it does not import the reference into the production benchmark repository or perform numerical parity. Owner review must confirm exact official code/name, base date/value, weighting, membership, share basis, event/dividend treatment, currency/units and rebalance before any comparator or analytics can use it.
 
 No official-history file or approved methodology alignment is currently attached to this audit; do not fabricate a benchmark run.
 
