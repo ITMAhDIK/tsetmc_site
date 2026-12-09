@@ -45,6 +45,26 @@ This document records the calculation behavior used for the designated workbook 
 Until these gates pass, the frontend must label available data as provisional price-return history and must not advertise total-return or historical-membership certification.
 
 
+## Official daily-price source versus the exact-47 legacy workbook sample (2026-12-10)
+
+The Provider repository already has an authoritative daily-price collector and persisted `trading_days` source:
+
+- Collector: `collectors/prices.py`
+- Endpoint: `ClosingPrice/GetClosingPriceDailyList`
+- Canonical raw close: `pClosing`
+- Trading-day classification: `DailyPrice.is_trading_day`, which requires a positive trade count when that field exists.
+- Excel export: `exporters/excel.py`, which writes a dedicated `prices` worksheet from `repo.get_trading_days(ins_code)`.
+
+The dedicated Provider `prices` worksheet carries `ins_code`, Gregorian/Jalali dates, `p_closing`, trade count/volume/value, `is_trading_day`, `price_basis`, `source_endpoint`, source URL, retrieval timestamp and `data_status`. The documented price basis is `raw_unadjusted_official_close`. A zero-trade stored reference row is labelled `no_trade_reference`, not `observed`.
+
+The owner-authorized 47 workbooks were generated before that daily-price worksheet was part of the workbook export. The successful Phase 0 artifact records exactly the legacy eight-sheet contract for every selected workbook; none of the 47 has a dedicated `prices` sheet. Their `holdings_history.price` values are repeated per-holder observations, not a complete daily exchange-price archive. The Phase 0 structural pass therefore does not establish daily-price completeness.
+
+The Site workbook adapter now prefers the dedicated `prices` sheet when present and accepts only rows with matching instrument identity, matching Gregorian/Jalali date, the exact raw-unadjusted basis and source endpoint, `data_status=observed`, a true traded-day flag and positive `p_closing`. Identical daily duplicates are deduplicated; conflicting same-day closes, adjusted values, invalid dates and `no_trade_reference` rows are excluded. Legacy exact-47 workbooks without the sheet continue through the prior `holdings_history.price` reader with an explicit warning; no price is fabricated and no stale-price limit is extended.
+
+This adapter compatibility change does not add missing observations to the current 47 workbooks. To resolve a genuine coverage blocker, a new source export must be built from the Provider's already-persisted `trading_days` data for the same canonical `ins_code` and date range. This task does not run a collector or modify a production database. The presence of the Provider code path is not proof that the required rows are currently stored for any of the nine instruments.
+
+
+
 ## Current evidence boundary (2026-12-09)
 
 - The only workbook-based validation scope currently authorized is the exact 47 files in `tests/fixtures/sector_index_phase123_47_manifest.json`; its Phase 0 TSV must match by filename and size.
