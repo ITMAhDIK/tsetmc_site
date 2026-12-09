@@ -5,6 +5,8 @@ on:
     branches: [own_index]
     paths:
       - 'sector_index_service/**'
+      - '!sector_index_service/adapters/export_contract_adapter.py'
+      - '!tests/test_sector_index_export_contract_adapter.py'
       - 'site_api/dispatch.py'
       - 'tests/test_sector_index_phase0_audit.py'
       - 'tests/test_sector_index_engine.py'
@@ -15,7 +17,6 @@ on:
       - 'tests/test_sector_index_phase5_api.py'
       - 'tests/architecture/test_api_contract.py'
       - 'tests/architecture/test_public_market_api.py'
-      - '.github/workflows/sector-index-phase5.yml'
   pull_request:
     branches: [own_index]
     paths:
