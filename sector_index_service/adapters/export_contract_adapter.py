@@ -145,7 +145,7 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], dict[str, str]]:
         )
     if not manifest.get("source_database", {}).get("schema_sha256"):
         raise ExportBundleError("manifest source_database.schema_sha256 is required")
-    if not manifest.get("source_database", {}).get("user_version") is not None:
+    if manifest.get("source_database", {}).get("user_version") is None:
         raise ExportBundleError("manifest source_database.user_version is required")
     if not manifest.get("price_units") or not manifest.get("currency") or not manifest.get("unit_verification_status"):
         raise ExportBundleError("manifest must state price_units, currency, and unit_verification_status")
@@ -336,6 +336,10 @@ def _create_staging_schema(conn: sqlite3.Connection) -> None:
         date_from TEXT, date_to TEXT, data_available TEXT, reason TEXT,
         endpoint TEXT, created_at TEXT
     );
+    CREATE TABLE sector_index_source_unresolved_classification (
+        ins_code TEXT PRIMARY KEY, symbol TEXT, company_name TEXT, isin TEXT, market TEXT,
+        instrument_type TEXT, eligibility_reason TEXT, classification_status TEXT
+    );
     CREATE TABLE sector_index_source_collection_coverage (
         ins_code TEXT NOT NULL, endpoint TEXT NOT NULL, request_key TEXT NOT NULL,
         status TEXT NOT NULL, rows TEXT, detail TEXT, updated_at TEXT,
@@ -411,17 +415,30 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
                              cgr_val_cot_title,classification_reason,cSecVal,lSecVal,cSoSecVal,lSoSecVal)
                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """, equity)
-                        if row.get("classification_source") or row.get("sector_code"):
-                            conn.execute("""
-                                INSERT INTO instrument_classifications
-                                (ins_code,c_sec_val,l_sec_val,c_so_sec_val,l_so_sec_val,source_endpoint,
-                                 source_url,raw_json,retrieved_at) VALUES (?,?,?,?,?,?,?,?,?)
-                            """, (
-                                ins,row.get("sector_code") or None,row.get("sector_name") or None,
-                                row.get("subsector_code") or None,row.get("subsector_name") or None,
-                                row.get("classification_source") or None,row.get("classification_source_url") or None,
-                                row.get("classification_raw_json") or None,row.get("classification_retrieved_at") or None,
-                            ))
+                        count += 1
+                elif dataset == "classifications":
+                    for row in rows:
+                        conn.execute("""
+                            INSERT INTO instrument_classifications
+                            (ins_code,c_sec_val,l_sec_val,c_so_sec_val,l_so_sec_val,source_endpoint,
+                             source_url,raw_json,retrieved_at)
+                            VALUES (?,?,?,?,?,?,?,?,?)
+                        """, (
+                            row["ins_code"],row.get("sector_code") or None,row.get("sector_name") or None,
+                            row.get("subsector_code") or None,row.get("subsector_name") or None,
+                            row.get("source_endpoint") or None,row.get("source_url") or None,
+                            row.get("raw_json") or None,row.get("retrieved_at") or None,
+                        ))
+                        count += 1
+                elif dataset == "unresolved_classification":
+                    for row in rows:
+                        conn.execute("""
+                            INSERT INTO sector_index_source_unresolved_classification
+                            VALUES (?,?,?,?,?,?,?,?)
+                        """, tuple(row.get(k) or None for k in (
+                            "ins_code","symbol","company_name","isin","market",
+                            "instrument_type","eligibility_reason","classification_status"
+                        )))
                         count += 1
                 elif dataset == "prices":
                     for row in rows:
@@ -571,7 +588,13 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
                 "snapshot_id": manifest.get("source_database",{}).get("snapshot_id"),
                 "manifest_sha256": _sha256(root/"manifest.json"),
                 "source_repository_commit": manifest.get("source_repository_commit"),
+                "source_schema_version": str(manifest.get("schema_version")),
+                "price_units": manifest.get("price_units",""),
+                "currency": manifest.get("currency",""),
+                "unit_verification_status": manifest.get("unit_verification_status",""),
+                "price_currency_verified": "true" if manifest.get("unit_verification_status")=="verified" else "false",
                 "staged_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "validation_report_json": json.dumps(report,ensure_ascii=False,sort_keys=True),
                 "manifest_json": json.dumps(manifest,ensure_ascii=False,sort_keys=True),
                 "staging_only": "true",
             }
