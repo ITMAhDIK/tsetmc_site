@@ -10,14 +10,14 @@ from .errors import ApiError
 def resolve_date_rows(live, ins_code, date_g, rows):
     """Group one (ins_code, date)'s holdings rows into resolved
     holders. Same rules as refresh step 8, applied to one day's rows
-    in Python: (1) the pipeline's xref canonical (verified /
-    inferred only); (2) provable-majority twins among the unlinked
-    rows -- same (date, shares, registry name), exactly one candidate
-    on each side, shares a strict majority of the same-date issued
-    total; (3) everything else stays a separate holder, and groups
-    sharing (shares, name) with another group are flagged
-    unresolved. Names are a consistency check only, never identity.
-    Returns groups ordered by shares desc; each group carries a
+    in Python: (1) the pipeline's verified/inferred xref; (2) exact
+    one-to-one ondate/share twins, with the existing strict-majority rule
+    plus a narrowly gated over-100% reconciliation when all unique pairs
+    collectively explain the full excess over issued shares; (3) all
+    remaining rows stay separate and exact-share/name collisions remain
+    unresolved. Names are consistency checks only, never identity.
+    The over-100% fallback is date-scoped and does not create a persistent
+    xref. Returns groups ordered by shares desc; each group carries a
     stable backend-supplied group_key the frontend groups by."""
     rank = {"verified_same_source_row": 4,
             "inferred_exact_match": 3,
