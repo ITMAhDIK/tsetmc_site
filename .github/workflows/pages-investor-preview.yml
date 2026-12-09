@@ -196,17 +196,19 @@ jobs:
           if not nav:
               raise SystemExit("Main navigation definition not found")
           ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'my-portfolio', 'watchlist-pro', 'investor-history', 'investor-network', 'investor-network-47-lab', 'account']
+          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'my-portfolio', 'watchlist-pro', 'investor-history', 'investor-network', 'account']
           if ids != expected:
               raise SystemExit(f"Unexpected main tab order: {ids}")
-          if "شبکه تعاملی · آزمایش داده" not in page or './labs/investor-network-47.html' not in page:
-              raise SystemExit("Isolated 47-workbook investor lab tab is not wired")
-          for required_lab_asset in ("docs/labs/investor-network-47.html",
-                                     "docs/labs/investor-network-47.js",
-                                     "docs/labs/investor-network-47.css",
-                                     "docs/labs/investor-network-47-config.js"):
-              if not Path(required_lab_asset).is_file() or Path(required_lab_asset).stat().st_size == 0:
-                  raise SystemExit(f"Missing investor lab asset: {required_lab_asset}")
+          if "investor-network-47-lab" in page or "./labs/investor-network-47.html" in page:
+              raise SystemExit("Removed Excel investor lab must not be part of the dashboard")
+          if "tsetmc-affinity-test-data" in page or "SELECTED_47" in page or "holdings_history" in page:
+              raise SystemExit("Workbook-based investor network references remain in the dashboard")
+          for required_network in ("/api/v1/investor-network", "source !== 'sqlite_sidecar'",
+                                   "window.vis.Network", "networkRef.current", "inw-live-graph"):
+              if required_network not in page:
+                  raise SystemExit(f"Database-backed investor network is missing: {required_network}")
+          if 'src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"' not in page:
+              raise SystemExit("The interactive graph library is not loaded in the main dashboard")
           share_start = page.index("function ShareholderIntelligencePage")
           share_end = page.index("function PortfolioReconstructionPage", share_start)
           if "<AdvancedScreenerPanel onOpenStock={onOpenStock} />" not in page[share_start:share_end]:
@@ -245,11 +247,6 @@ jobs:
               raise SystemExit("Primary navigation is not centered")
           PY
           node --check /tmp/tloomberg-auth.js
-
-      - name: Validate isolated investor workbook lab JavaScript
-        run: |
-          node --check docs/labs/investor-network-47.js
-          node --check docs/labs/investor-network-47-config.js
 
       - name: Upload static investor preview
         uses: actions/upload-pages-artifact@v4
