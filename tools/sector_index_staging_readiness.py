@@ -69,6 +69,9 @@ def _meta(conn: sqlite3.Connection, tables: set[str]) -> dict[str, str]:
 
 
 def build_report(conn: sqlite3.Connection) -> dict[str, Any]:
+    # Accept both regular sqlite3 connections and callers that already configured
+    # Row access; changing the Python row factory does not mutate the database.
+    conn.row_factory = sqlite3.Row
     tables = _table_names(conn)
     required = {
         "equity_universe", "trading_days", "sector_index_source_share_asof",
