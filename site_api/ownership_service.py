@@ -160,7 +160,7 @@ def resolve_date_rows(live, ins_code, date_g, rows):
         if len(ondates) != 1 or len(share_ids) != 1:
             continue
         o, s = ondates[0], share_ids[0]
-        if o["name_key"] != s["name_key"]:
+        if not o["name_key"] or o["name_key"] != s["name_key"]:
             continue
         potential_pairs.append((shares, o, s))
 
