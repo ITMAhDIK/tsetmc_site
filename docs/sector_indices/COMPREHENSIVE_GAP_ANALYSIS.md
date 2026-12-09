@@ -1,6 +1,6 @@
 # Comprehensive Sector Index Gap Analysis
 
-**Audit date:** 2026-12-09  
+**Audit date:** 2026-12-10  
 **Primary branch:** ITMAhDIK/tsetmc_site — own_index  
 **Provider branch:** ITMAhDIK/tsetmc_holders — feature/sector-index-export-integration
 
@@ -74,20 +74,20 @@ Index writer schema creation belongs to writer initialization. HTTP GET must not
 
 | Feature / phase | Implemented? | Tests passed? | Production evidence? | Remaining gap |
 |---|---|---|---|---|
-| Phase 0 — audit contracts | Yes: Site Phase 0 audit and Provider source audit report schema, table metrics, universe and classification reconciliation. Runtime identity tool added. | Earlier synthetic audit tests passed; new identity/readiness tests await current CI. | No | Operator must run against paths proven to be active and measure current universe/coverage. |
+| Phase 0 — audit contracts | Yes: Site read-only audit, Provider source audit and runtime identity/readiness tools exist. | Synthetic audit and operator/staging CLI regressions passed in Site run 48426162287; exact-47 structural audit passed in 48408252376. | No | Operator must still run read-only reports against proven active production paths. |
 | Phase 0 — workbook scope | Dedicated exact-47 audit run 48408252376 succeeded: 47 files, 651,422,876 bytes, all required eight-sheet schemas valid. | Exact-47 Phase 0 workbook audit passed; structural evidence only. | No | None of the selected workbooks has a dedicated prices sheet; this does not certify daily-price coverage or production SQLite. |
-| Phase 1 — four-series engine | Yes: cap/equal × price/total-return foundations, base 1000 and weighting models. | Historical controlled engine suite passed. | No | Inputs, units, membership and events remain provisional; current gate changes require CI rerun. |
-| Phase 2 — membership/events | Yes: effective-dated membership repository, event adapter and supported event types. | Historical Phase 2 tests passed. | No | No authoritative historical classification feed or complete real-world event set is proven. |
-| Phase 3 — backfill | Yes: checkpoints, fingerprints, resume, rebuild and failure ledger. | Historical Phase 3 tests passed; new price-only/TR re-enable tests await CI. | No | Validate enabled-series transition, actual source coverage and physical SQLite scale. |
-| Phase 4 — official benchmark | Yes: methodology-gated importer and behavioral comparator. | Historical synthetic Phase 4 suite passed. | No | No archived exact official code/history/methodology parity evidence. Gate remains pending. |
-| Phase 5 — storage/API | Yes: group-qualified IDs, daily rows, weights and read services; HTTP route now opens read-only DB. | Historical Phase 5 tests passed; new no-schema-write tests await CI. | No | Production Sidecar identity, reader/writer alignment and deployed route verification. |
-| Phase 6 — dashboard | Yes: Persian tab, group summaries, charts and transforms. | Historical Node/JSX checks passed; new status propagation tests await CI. | No | Deployed browser/API smoke, real-data state and visual QA. |
-| Phase 7 — analytics | Yes: breadth, volatility, drawdown, concentration, benchmark-relative strength/rotation. | Historical synthetic suite passed; verified-only relative-strength test awaits CI. | No | Official compatible benchmark and real group histories. |
+| Phase 1 — four-series engine | Yes: cap/equal × price/total-return foundations, base 1000 and weighting models. | 24 engine tests passed in updated Phase 3 run 48426223712; exact-47 integration rerun 48426224057 is in progress. | No | Inputs, units, membership and events remain provisional. |
+| Phase 2 — membership/events | Yes: effective-dated membership repository, event adapter and supported event types. | 15 membership/event tests passed in updated Phase 3 run 48426223712. | No | No authoritative historical classification feed or complete real-world event set is proven. |
+| Phase 3 — backfill | Yes: checkpoints, fingerprints, resume, rebuild and failure ledger. | 19 checkpoint/resume tests passed in updated run 48426223712. | No | Validate actual source coverage and physical SQLite scale. |
+| Phase 4 — official benchmark | Yes: methodology-gated importer and behavioral comparator. | Phase 4 behavioral/offline validation passed in run 48426162716. | No | No archived exact official code/history/methodology parity evidence. Gate remains pending. |
+| Phase 5 — storage/API | Yes: group-qualified IDs, daily rows, weights and read services; HTTP route now opens read-only DB. | Read-only API and isolated staging CLI regressions passed in run 48426162287. | No | Production Sidecar identity, reader/writer alignment and deployed route verification. |
+| Phase 6 — dashboard | Yes: Persian tab, group summaries, charts and transforms. | UI/JSX contract checks passed in run 48396147905; Phase 7 run 48427154808 also passed its Phase 0–6 regression. | No | Deployed browser/API smoke, real-data state and visual QA. |
+| Phase 7 — analytics | Yes: breadth, volatility, drawdown, concentration, benchmark-relative strength/rotation. | Phase 7 tests and Phase 0–6 regression passed in run 48427154808. | No | Official compatible benchmark and real group histories. |
 | Source export | Yes: contract v1.0, deterministic full/delta bundle, manifest, SHA-256 and origin lineage. | Provider focused/full suite previously passed on older tested code. | No | Export only from a verified scoped snapshot of the actual source DB. |
 | Scoped snapshot | Yes: bounded read-only WAL snapshot into new path; no-replace publication. | Provider snapshot/export tests previously passed. | No | Source WAL/SHM readability, capacity, concurrent load and WAL growth need operator check. |
-| Site staging import | Yes: full-bundle adapter imports a new isolated DB and checks integrity; guarded CLI added. | Synthetic adapter tests previously passed; current CLI tests pending. | No | Run only after active Sidecar is identified independently. |
-| Runtime DB identity | Dedicated operator tool added: explicit paths, device/inode, mountinfo, WAL/SHM and process args. | New tests await CI. | No | Host/container reports must be compared; active writer process is not established. |
-| Per-group readiness | JSON schema and read-only staged-input readiness report added. | Synthetic report tests await CI. | No | Run on actual staged export; no production readiness report exists. |
+| Site staging import | Yes: full-bundle adapter imports a new isolated DB and checks integrity; guarded CLI added. | Synthetic staging and read-only CLI regressions passed in run 48426162287. | No | Run only after active Sidecar is identified independently. |
+| Runtime DB identity | Dedicated operator tool added: explicit paths, device/inode, mountinfo, WAL/SHM and process args. | Runtime identity and readiness tests passed in the current Phase 0–5 regression run 48426162287. | No | Host/container reports must be compared; active writer process is not established. |
+| Per-group readiness | JSON schema and read-only staged-input readiness report added. | Synthetic staged-input readiness tests passed in run 48426162287. | No | Run on an actual isolated staging export; no production readiness report exists. |
 
 ### Earlier CI evidence (historical; not current remediation verification)
 
