@@ -17,15 +17,15 @@
 
 ## CI verification
 
-Latest Phase 3 workflow: [run 47550644794](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644794) — success.
+Historical Phase 3 baseline workflow: [run 47550644794](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644794) — success. The updated price-sheet-compatible adapter and the current Phase 3 suites were rerun in [run 48426223712](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48426223712) — success.
 
-- Phase 1 engine regression: 24 tests passed.
-- Phase 0→Phase 2 integration regression: 20 tests passed.
-- Phase 2 membership/events: 15 tests passed.
-- Phase 3 checkpoint/resume: 18 tests passed.
-- Phase 3 workbook adapter: 12 tests passed.
+- Updated Phase 1 engine regression: 24 tests passed.
+- Updated Phase 0→Phase 2 integration regression: 22 tests passed.
+- Updated Phase 2 membership/events: 15 tests passed.
+- Updated Phase 3 checkpoint/resume: 19 tests passed.
+- Updated Phase 3 workbook adapter: 14 tests passed, including dedicated official `prices` sheet acceptance, rejection of no-trade/adjusted observations, and conflicting daily closes.
 
-Total in the Phase 3 workflow: 89 tests passed.
+Total in the updated Phase 3 workflow 48426223712: **94 tests passed**.
 - Compile step passed.
 - The checkpoint algorithm version is now `sector-index-phase3-v3`; prior v2 checkpoints require an explicit rebuild.
 
