@@ -415,7 +415,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         calculated = calculate_loaded_indices(inputs)
         self.assertEqual(set(calculated), {"sector_cap_price", "sector_equal_price"})
 
-    def test_empty_dividend_history_needs_explicit_completeness_certification(self):
+    def test_empty_separate_dividend_table_does_not_hide_other_verified_events(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("""CREATE TABLE cash_dividends (
             ins_code TEXT, ex_date TEXT, cash_per_share REAL, verification_status TEXT
@@ -429,7 +429,12 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
             certify_total_return_history=True,
         )
         self.assertTrue(confirmed.total_return_ready)
-        self.assertFalse(any(a.action_type.value == "cash_dividend" for a in confirmed.actions))
+        cash_events = [a for a in confirmed.actions if a.action_type.value == "cash_dividend"]
+        # The fixture already contains a verified event in corporate_actions.
+        # An empty separate cash_dividends table contributes no duplicate/new row.
+        self.assertTrue(cash_events)
+        self.assertTrue(all(a.source != "cash_dividends" for a in cash_events))
+        self.assertTrue(all(a.verified for a in cash_events))
 
     def test_partial_separate_dividend_source_does_not_hide_other_corporate_action_dividends(self):
         conn = sqlite3.connect(self.db_path)
