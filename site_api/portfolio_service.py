@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import heapq
 import itertools
-from datetime import datetime
+import math
+from datetime import date, datetime, timedelta
 
 from .errors import ApiError
 
@@ -59,6 +60,330 @@ class PortfolioService:
         self._build_portfolio_history_summary = build_portfolio_history_summary
         self._load_sector_reference = load_sector_reference
         self._sector_affinity_accumulator_factory = sector_affinity_accumulator_factory
+
+
+    def investor_network(self, params):
+        """Build a bounded, read-only investor relationship graph from Sidecar history.
+
+        Identity is always the exact (id_scheme, shareholder_id) pair. The graph
+        only scores same-direction changes in the same instrument when their
+        observed disclosure intervals are within 30 days. It never labels these
+        changes as confirmed trades.
+        """
+        days = self._q_int(params, "days", 180, 30, 730)
+        limit = self._q_int(params, "limit", 350, 50, 1000)
+        min_score = self._q_int(params, "min_score", 0, 0, 100)
+        max_events = 40000
+        candidate_limit = min(5000, limit * 4)
+        cutoff = (date.today() - timedelta(days=days)).isoformat()
+
+        sc = self.sidecar()
+        try:
+            self.require_ready(sc)
+            candidates = sc.execute(
+                "SELECT i.id_scheme, i.shareholder_id, "
+                "n.name AS canonical_name, n.shareholder_type, "
+                "i.linked_records_count "
+                "FROM site_investors i "
+                "LEFT JOIN site_shareholder_names n "
+                "ON n.id_scheme=i.id_scheme AND n.shareholder_id=i.shareholder_id "
+                "ORDER BY i.linked_records_count DESC, i.id_scheme, i.shareholder_id "
+                "LIMIT ?", (candidate_limit,)
+            ).fetchall()
+            if not candidates:
+                return {
+                    "source": "sqlite_sidecar", "nodes": [], "edges": [],
+                    "groups": [], "counts": {"investors": 0, "edges": 0, "events": 0},
+                    "window_days": days, "cutoff_date": cutoff,
+                    "truncated": False,
+                    "methodology": [
+                        "داده از Sidecar عملیاتی خوانده می‌شود؛ هیچ فایل نمونه‌ای مصرف نمی‌شود.",
+                        "شناسهٔ هر گره ترکیب دقیق id_scheme و shareholder_id است.",
+                        "افزایش یا کاهش تعداد سهام، افشای مالکیت است و اثبات معامله نیست."
+                    ],
+                }
+
+            people = {}
+            pairs = []
+            for row in candidates:
+                investor_id = "%s:%s" % (row["id_scheme"], row["shareholder_id"])
+                people[investor_id] = {
+                    "id": investor_id,
+                    "id_scheme": row["id_scheme"],
+                    "shareholder_id": row["shareholder_id"],
+                    "name": row["canonical_name"] or "نامشخص",
+                    "shareholder_type": row["shareholder_type"],
+                    "linked_records_count": int(row["linked_records_count"] or 0),
+                }
+                pairs.append((row["id_scheme"], row["shareholder_id"]))
+
+            registry = {}
+            registry_meta = {}
+            try:
+                registry, _categories, registry_meta = self._load_sector_reference(self.site_dir)
+            except (OSError, ValueError, TypeError):
+                registry, registry_meta = {}, {}
+
+            events_by_security = {}
+            event_keys = set()
+            events_read = 0
+            truncated = False
+            chunk_size = 300
+            select_sql = (
+                "SELECT h.id_scheme, h.shareholder_id, h.ins_code, h.symbol, "
+                "h.cisin, h.date, h.previous_date, h.shares_change, "
+                "h.shares_change_percent, h.previous_shares, h.identity_status "
+                "FROM site_holder_history h "
+                "WHERE (h.id_scheme, h.shareholder_id) IN (%s) "
+                "AND h.date>=? AND h.previous_date IS NOT NULL "
+                "AND h.previous_date<h.date "
+                "AND h.shares_change IS NOT NULL AND h.shares_change<>0 "
+                "AND h.change_calculation_status='consecutive_observations' "
+                "AND COALESCE(h.data_available,0)=1 "
+                "AND COALESCE(h.corporate_action,'')='' "
+                "AND (h.anomaly_flags IS NULL OR TRIM(h.anomaly_flags)='' "
+                "OR LOWER(TRIM(h.anomaly_flags)) IN ('[]','{}','null','none'))"
+            )
+            for start in range(0, len(pairs), chunk_size):
+                remaining = max_events - events_read
+                if remaining <= 0:
+                    truncated = True
+                    break
+                part = pairs[start:start + chunk_size]
+                pair_sql = ",".join("(?,?)" for _ in part)
+                args = [value for pair in part for value in pair]
+                args.extend([cutoff, remaining])
+                rows = sc.execute(
+                    (select_sql % pair_sql) + " ORDER BY h.date DESC LIMIT ?",
+                    args
+                ).fetchall()
+                if len(rows) >= remaining:
+                    truncated = True
+                events_read += len(rows)
+                for raw in rows:
+                    row = dict(raw)
+                    investor_id = "%s:%s" % (row["id_scheme"], row["shareholder_id"])
+                    try:
+                        end_day = date.fromisoformat(str(row["date"])[:10])
+                        start_day = date.fromisoformat(str(row["previous_date"])[:10])
+                        delta = int(row["shares_change"])
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if start_day >= end_day or delta == 0:
+                        continue
+                    direction = "increase" if delta > 0 else "decrease"
+                    security_key = str(row.get("cisin") or row.get("ins_code") or "").strip()
+                    if not security_key:
+                        continue
+                    instrument = registry.get(str(row["ins_code"]), {}) if registry else {}
+                    group_code = instrument.get("cSecVal")
+                    group_label = instrument.get("lSecVal") or "گروه نامشخص"
+                    pct = row.get("shares_change_percent")
+                    if pct is None and row.get("previous_shares") not in (None, 0):
+                        pct = 100.0 * abs(delta) / abs(float(row["previous_shares"]))
+                    try:
+                        pct = abs(float(pct)) if pct is not None else 0.0
+                        if not math.isfinite(pct):
+                            pct = 0.0
+                    except (TypeError, ValueError, OverflowError):
+                        pct = 0.0
+                    event_key = (
+                        investor_id, security_key, start_day, end_day, direction
+                    )
+                    if event_key in event_keys:
+                        continue
+                    event_keys.add(event_key)
+                    events_by_security.setdefault((security_key, direction), []).append({
+                        "investor_id": investor_id,
+                        "start": start_day,
+                        "end": end_day,
+                        "date": end_day.isoformat(),
+                        "symbol": row["symbol"],
+                        "ins_code": row["ins_code"],
+                        "group_code": str(group_code) if group_code else None,
+                        "group_label": group_label,
+                        "direction": direction,
+                        "change_percent": pct,
+                        "delta": delta,
+                        "identity_status": row.get("identity_status"),
+                    })
+            pair_operations = 0
+            edge_map = {}
+            for (security_key, direction), events in events_by_security.items():
+                events.sort(key=lambda item: (item["start"], item["end"], item["investor_id"]))
+                if len(events) > 220:
+                    # Keep a bounded recent cross-section for very concentrated instruments.
+                    events = events[-220:]
+                    truncated = True
+                for index, left in enumerate(events):
+                    if pair_operations >= 250000:
+                        truncated = True
+                        break
+                    right_index = index + 1
+                    latest_allowed = left["end"] + timedelta(days=30)
+                    while right_index < len(events):
+                        right = events[right_index]
+                        if right["start"] > latest_allowed:
+                            break
+                        right_index += 1
+                        if right["investor_id"] == left["investor_id"]:
+                            continue
+                        pair_operations += 1
+                        if pair_operations > 250000:
+                            truncated = True
+                            break
+                        overlap = left["start"] <= right["end"] and right["start"] <= left["end"]
+                        if left["end"] < right["start"]:
+                            gap = (right["start"] - left["end"]).days
+                        elif right["end"] < left["start"]:
+                            gap = (left["start"] - right["end"]).days
+                        else:
+                            gap = 0
+                        if gap > 30:
+                            continue
+                        first, second = sorted((left["investor_id"], right["investor_id"]))
+                        edge_key = (first, second)
+                        edge = edge_map.setdefault(edge_key, {
+                            "from": first, "to": second, "raw_score": 0.0,
+                            "evidence_count": 0, "increase_matches": 0,
+                            "decrease_matches": 0, "gap_days_total": 0,
+                            "shared_security_keys": set(), "instrument_examples": set(),
+                            "sector_labels": set(), "last_evidence_date": "",
+                            "_security_hits": {},
+                        })
+                        hits = edge["_security_hits"].get(security_key, 0)
+                        if hits >= 5:
+                            continue
+                        edge["_security_hits"][security_key] = hits + 1
+                        temporal = math.exp(-gap / 30.0)
+                        if overlap:
+                            temporal *= 0.75
+                        min_pct = min(left["change_percent"], right["change_percent"])
+                        size_factor = 1.0 + min(
+                            1.0, math.log1p(max(0.0, min_pct)) / math.log(101.0)
+                        )
+                        sector_factor = (
+                            1.15 if left["group_code"] and
+                            left["group_code"] == right["group_code"] else 1.0
+                        )
+                        edge["raw_score"] += temporal * size_factor * sector_factor
+                        edge["evidence_count"] += 1
+                        edge["increase_matches" if direction == "increase" else "decrease_matches"] += 1
+                        edge["gap_days_total"] += gap
+                        edge["shared_security_keys"].add(security_key)
+                        edge["instrument_examples"].add(left["symbol"])
+                        edge["sector_labels"].add(left["group_label"])
+                        edge["last_evidence_date"] = max(
+                            edge["last_evidence_date"], left["date"], right["date"]
+                        )
+                    if pair_operations >= 250000:
+                        break
+                if pair_operations >= 250000:
+                    break
+
+            event_stats = {}
+            for events in events_by_security.values():
+                for event in events:
+                    stat = event_stats.setdefault(event["investor_id"], {
+                        "event_count": 0, "increase_events": 0, "decrease_events": 0,
+                        "instruments": set(), "groups": set(),
+                    })
+                    stat["event_count"] += 1
+                    stat["increase_events" if event["direction"] == "increase" else "decrease_events"] += 1
+                    stat["instruments"].add(event["ins_code"])
+                    if event["group_label"] != "گروه نامشخص":
+                        stat["groups"].add(event["group_label"])
+
+            all_nodes = []
+            for investor_id, stat in event_stats.items():
+                person = people[investor_id]
+                all_nodes.append({
+                    **person,
+                    "event_count": stat["event_count"],
+                    "increase_events": stat["increase_events"],
+                    "decrease_events": stat["decrease_events"],
+                    "instrument_count": len(stat["instruments"]),
+                    "sector_labels": sorted(stat["groups"]),
+                    "degree": 0,
+                })
+            all_nodes.sort(
+                key=lambda node: (
+                    -sum(1 for edge in edge_map.values()
+                         if edge["from"] == node["id"] or edge["to"] == node["id"]),
+                    -node["event_count"], -node["linked_records_count"], node["id"]
+                )
+            )
+            allowed_ids = {node["id"] for node in all_nodes[:limit]}
+            nodes = [node for node in all_nodes if node["id"] in allowed_ids]
+            edges = []
+            degrees = {node_id: 0 for node_id in allowed_ids}
+            for edge in edge_map.values():
+                if edge["from"] not in allowed_ids or edge["to"] not in allowed_ids:
+                    continue
+                score = min(100.0, edge["raw_score"] * 12.0)
+                if score < min_score:
+                    continue
+                degrees[edge["from"]] += 1
+                degrees[edge["to"]] += 1
+                edges.append({
+                    "from": edge["from"], "to": edge["to"],
+                    "score": round(score, 2),
+                    "evidence_count": edge["evidence_count"],
+                    "increase_matches": edge["increase_matches"],
+                    "decrease_matches": edge["decrease_matches"],
+                    "shared_instruments": len(edge["shared_security_keys"]),
+                    "avg_gap_days": round(
+                        edge["gap_days_total"] / max(1, edge["evidence_count"]), 1
+                    ),
+                    "last_evidence_date": edge["last_evidence_date"],
+                    "instrument_examples": sorted(edge["instrument_examples"])[:8],
+                    "sector_labels": sorted(edge["sector_labels"]),
+                })
+            edges.sort(key=lambda edge: (-edge["score"], -edge["evidence_count"]))
+            for node in nodes:
+                node["degree"] = degrees[node["id"]]
+            nodes.sort(key=lambda node: (-node["degree"], -node["event_count"], node["name"]))
+            groups = {}
+            for node in nodes:
+                for label in node["sector_labels"]:
+                    groups[label] = groups.get(label, 0) + 1
+            return {
+                "source": "sqlite_sidecar",
+                "window_days": days,
+                "cutoff_date": cutoff,
+                "universe_limit": limit,
+                "candidate_investors_scanned": len(candidates),
+                "events_scanned": events_read,
+                "events_used": sum(len(items) for items in events_by_security.values()),
+                "pair_comparisons": pair_operations,
+                "truncated": truncated,
+                "nodes": nodes,
+                "edges": edges,
+                "groups": [
+                    {"label": label, "investor_count": count}
+                    for label, count in sorted(groups.items(), key=lambda item: item[0])
+                ],
+                "counts": {
+                    "investors": len(nodes), "edges": len(edges),
+                    "events": sum(node["event_count"] for node in nodes),
+                    "increase_events": sum(node["increase_events"] for node in nodes),
+                    "decrease_events": sum(node["decrease_events"] for node in nodes),
+                },
+                "sector_registry": {
+                    "available": bool(registry),
+                    "instruments": int(registry_meta.get("instrument_count", 0) or 0),
+                },
+                "methodology": [
+                    "منبع: جدول‌های عملیاتی site_investors و site_holder_history در Sidecar؛ بدون فایل Excel.",
+                    "هر گره با ترکیب دقیق id_scheme و shareholder_id شناسایی می‌شود؛ شناسه‌های متفاوت صرفاً به‌خاطر نام مشابه ادغام نمی‌شوند.",
+                    "ارتباط وقتی امتیاز می‌گیرد که دو سرمایه‌گذار در یک ابزار بورسی، در یک جهت افزایش یا کاهش ثبت‌شده و با فاصلهٔ حداکثر ۳۰ روز تغییر مالکیت داشته باشند.",
+                    "فاصلهٔ زمانی از بازهٔ بین دو افشای متوالی محاسبه می‌شود؛ تاریخ دقیق انجام معامله از این داده قابل استنتاج نیست.",
+                    "امتیاز با نزدیکی زمانی، اندازهٔ نسبی تغییر و گروه رسمی ابزار تعدیل می‌شود؛ رویداد شرکتی و رکوردهای دارای ناهنجاری حذف می‌شوند.",
+                    "افزایش/کاهش تعداد سهام، شاهد تغییر افشاشدهٔ مالکیت است و به‌تنهایی اثبات خرید، فروش، هماهنگی یا رابطهٔ علّی نیست.",
+                ],
+            }
+        finally:
+            sc.close()
 
     def portfolio_investors(self, params):
         sc = self.sidecar()
