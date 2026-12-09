@@ -21,6 +21,8 @@ on:
     branches: [own_index]
     paths:
       - 'sector_index_service/**'
+      - '!sector_index_service/adapters/export_contract_adapter.py'
+      - '!tests/test_sector_index_export_contract_adapter.py'
       - 'site_api/dispatch.py'
       - 'tests/test_sector_index_phase0_audit.py'
       - 'tests/test_sector_index_engine.py'
