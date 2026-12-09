@@ -4,7 +4,7 @@ const { buildGroups, periodReturn, rotationMap } = require("../../docs/sector-in
 
 test("groups are assembled from API series and labels without sample values", () => {
   const groups = buildGroups([
-    {sector_code:"27",index_type:"sector_cap_price",latest_value:1200,latest_daily_return:.01,latest_cumulative_return:.2},
+    {sector_code:"27",index_type:"sector_cap_price",status:"provisional",latest_value:1200,latest_daily_return:.01,latest_cumulative_return:.2},
     {sector_code:"27",index_type:"sector_equal_price",latest_value:1100,latest_daily_return:.02},
     {sector_code:"34",index_type:"sector_cap_price",latest_value:null}
   ], {"27":"فلزات اساسی"});
@@ -13,6 +13,7 @@ test("groups are assembled from API series and labels without sample values", ()
   assert.equal(groups[0].cap.latest_value,1200);
   assert.equal(groups[0].equal.latest_value,1100);
   assert.equal(groups[0].monthly_return,.2);
+  assert.equal(groups[0].status,"provisional");
   assert.equal(groups[1].name,"گروه 34");
 });
 
@@ -39,4 +40,14 @@ test("empty or incomplete histories never manufacture returns", () => {
   const out=rotationMap([{sector_code:"empty",name:"بدون داده"}],{empty:[]});
   assert.equal(out[0].rs,null);
   assert.equal(out[0].momentum,null);
+});
+
+
+test("sector groups preserve blocked/provisional readiness status from the API", () => {
+  const groups = buildGroups([
+    {sector_code:"10",index_type:"sector_cap_price",status:"blocked",latest_value:null},
+    {sector_code:"20",index_type:"sector_equal_price",status:"provisional",latest_value:1000},
+  ], {});
+  assert.equal(groups.find(x=>x.sector_code==="10").status,"blocked");
+  assert.equal(groups.find(x=>x.sector_code==="20").status,"provisional");
 });
