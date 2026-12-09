@@ -34,10 +34,14 @@ def test_every_main_pages_release_requires_build_quality_and_security_gates():
     assert "needs: [build, quality-gate, security-gate]" in pages
 
     for gate in ("quality-gate", "security-gate"):
-        assert "github.ref == 'refs/heads/main'" in workflow_section(pages, gate)
+        section = workflow_section(pages, gate)
+        assert "github.event_name == 'pull_request' && github.base_ref == 'main'" in section
+        assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in section
+        assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" in section
 
     deploy = workflow_section(pages, "deploy")
     assert "github.ref == 'refs/heads/main'" in deploy
+    assert "github.event_name == 'pull_request'" not in deploy
     assert "needs: [build, quality-gate, security-gate]" in deploy
 
 
