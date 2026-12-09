@@ -275,7 +275,7 @@ def run_historical_backfill(
                 "SELECT 1 FROM sector_index_points WHERE index_code=? LIMIT 1",
                 (f"sector:{group_code}:{code}",),
             ).fetchone()
-            for code in SERIES_SPECS
+            for code in series_codes
         )
         if existing_points and not has_checkpoints and rebuild_from_date is None:
             raise BackfillStateError(
@@ -308,7 +308,7 @@ def run_historical_backfill(
                 raise BackfillStateError("cannot begin controlled rebuild inside an active transaction")
             connection.execute("BEGIN IMMEDIATE")
             try:
-                for code in SERIES_SPECS:
+                for code in series_codes:
                     storage_code = f"sector:{group_code}:{code}"
                     connection.execute(
                         "DELETE FROM sector_index_points WHERE index_code=? AND date>=?",
