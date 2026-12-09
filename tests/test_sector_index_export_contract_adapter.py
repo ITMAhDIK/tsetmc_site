@@ -366,3 +366,27 @@ def test_rejects_nonfull_bundle_and_existing_staging_target(tmp_path):
     with pytest.raises(FileExistsError,match="refusing to overwrite"):
         stage_export_bundle(make_bundle(tmp_path/"second_bundle"),target)
     assert target.read_text()=="keep"
+
+
+def test_bundle_without_scoped_snapshot_origin_is_rejected(tmp_path):
+    bundle=make_bundle(tmp_path/"bundle")
+    manifest_path=bundle/"manifest.json"
+    manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["source_database"].pop("origin")
+    manifest_path.write_text(json.dumps(manifest),encoding="utf-8")
+
+    checksum_rows=[]
+    for item in manifest["datasets"]:
+        file_path=bundle/item["path"]
+        checksum_rows.append((hashlib.sha256(file_path.read_bytes()).hexdigest(),item["path"]))
+    checksum_rows.append((hashlib.sha256(manifest_path.read_bytes()).hexdigest(),"manifest.json"))
+    (bundle/"checksums.sha256").write_text(
+        "".join(f"{digest}  {relative}\n" for digest,relative in sorted(checksum_rows,key=lambda pair:pair[1])),
+        encoding="ascii",
+    )
+
+    target=tmp_path/"staging"/"must-not-exist.sqlite"
+    with pytest.raises(ExportBundleError,match="origin is required"):
+        stage_export_bundle(bundle,target)
+    assert not target.exists()
+    assert not list(target.parent.glob(".must-not-exist.sqlite.staging-*"))
