@@ -20,7 +20,7 @@ class IndexDefinition:
     base_value: float = 1000.0
     rebalance_frequency: str = "monthly"
     shares_basis: str = "total_shares"
-    currency: str = "IRR"
+    currency: str = "UNVERIFIED"
 
     def __post_init__(self) -> None:
         if not self.code or not self.group_code:
