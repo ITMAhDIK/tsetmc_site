@@ -91,8 +91,8 @@ row, but neither row has enough cross-date evidence for a persistent xref.
 The date-level fallback is deliberately narrow:
 - The row must be an unlinked record ID on the on-date side and a self/source ID
   on the stable side; already-ambiguous identities are not overridden.
-- Both rows must have exactly the same share count and normalized registry
-  name, with exactly one candidate on each identity scheme for that amount.
+- Both rows must have exactly the same share count and a nonempty normalized
+  registry name, with exactly one candidate on each identity scheme for that amount.
 - All unique candidate pairs are considered together. Sub-majority pairs are
   collapsed only when the pre-resolution sum is above issued shares and
   removing one copy of every candidate pair brings the sum to at most issued
