@@ -1,9 +1,9 @@
 {
   "dataset_repository": "ITMAhDIK/tsetmc-affinity-test-data",
   "dataset_commit": "679ecac29ecf182da00c64c2400ef84664947ab2",
-  "selection_rule": "47 smallest XLSX files among the 102 files added in commit 679ecac29ecf182da00c64c2400ef84664947ab2, plus the explicitly designated additional workbook وسپهر3_7938050719939504.xlsx",
-  "selected_count": 48,
-  "total_size_bytes": 652501394,
+  "selection_rule": "The exact 47 smallest XLSX files by Git blob size among the 102 XLSX files added in dataset commit 679ecac29ecf182da00c64c2400ef84664947ab2; no additional workbook is included.",
+  "selected_count": 47,
+  "total_size_bytes": 651422876,
   "files": [
     {
       "filename": "شسينا3_13742476235028993.xlsx",
@@ -286,12 +286,6 @@
       "size_bytes": 15347394,
       "blob_sha": "10d44f497a784064caed1bfcef490f6c6cd58df9",
       "ins_code": "53686258677793038"
-    },
-    {
-      "filename": "وسپهر3_7938050719939504.xlsx",
-      "size_bytes": 1078518,
-      "blob_sha": "124e48be17c85cc75b9698520efc29a2c2a7cda1",
-      "ins_code": "7938050719939504"
     }
   ]
 }
