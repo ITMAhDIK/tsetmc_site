@@ -1043,6 +1043,7 @@ def _build_dedup_twins(sidecar):
          AND q2.canon_id = q2.shareholder_id
          AND q1.ist = 'unlinked_record_id'
          AND q2.ist = 'source_id'
+         AND q1.nm <> ''
          AND q1.nm = q2.nm
          AND NOT EXISTS (
              SELECT 1 FROM tmp_dedup_quant q3
@@ -1082,11 +1083,14 @@ def _build_dedup_twins(sidecar):
           ON c.ins_code = p.ins_code AND c.date = p.date
         JOIN tmp_dedup_totals t
           ON t.ins_code = p.ins_code AND t.date = p.date
-        WHERE p.shares * 2 > t.total_shares
-           OR (
-               b.pre_twin_shares > t.total_shares
-               AND b.pre_twin_shares - c.duplicate_shares <= t.total_shares
-           )
+        WHERE t.total_shares > 0
+          AND (
+              p.shares * 2 > t.total_shares
+              OR (
+                  b.pre_twin_shares > t.total_shares
+                  AND b.pre_twin_shares - c.duplicate_shares <= t.total_shares
+              )
+          )
     """)
 
 
