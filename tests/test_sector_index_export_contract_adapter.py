@@ -207,7 +207,12 @@ def make_bundle(root: Path) -> Path:
         "contract_version":"1.0","export_mode":"full",
         "source_repository_commit":"synthetic-test-only",
         "source_database":{"snapshot_id":"test-snapshot","database_file_name":"snapshot.sqlite",
-                           "schema_sha256":"a"*64,"user_version":3},
+                           "schema_sha256":"a"*64,"user_version":3,
+                           "origin":{"snapshot_type":"scoped_eligible_ordinary_equity",
+                                     "source_snapshot_id":"b"*64,"source_schema_sha256":"c"*64,
+                                     "source_filename":"tsetmc_holdings.sqlite",
+                                     "source_user_version":3,"source_journal_mode":"wal",
+                                     "source_wal_growth_bytes":0}},
         "schema_version":3,
         "price_units":"raw TSETMC p_closing native source units",
         "currency":"not independently verified",
@@ -252,6 +257,9 @@ def test_bundle_validation_and_staging_import_preserve_data_basis(tmp_path):
         assert con.execute("SELECT COUNT(*) FROM sector_index_source_unresolved_classification").fetchone()[0]==0
         assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='unit_verification_status'").fetchone()[0]=="unverified"
         assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='price_currency_verified'").fetchone()[0]=="false"
+        assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='origin_snapshot_id'").fetchone()[0]=="b"*64
+        assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='origin_database_filename'").fetchone()[0]=="tsetmc_holdings.sqlite"
+        assert con.execute("SELECT value FROM sector_index_import_meta WHERE key='origin_journal_mode'").fetchone()[0]=="wal"
         tables={row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "corporate_actions" not in tables
         assert "dividends" not in tables
