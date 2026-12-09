@@ -74,49 +74,9 @@ class PortfolioService:
         limit = self._q_int(params, "limit", 350, 50, 1000)
         min_score = self._q_int(params, "min_score", 0, 0, 100)
         max_events = 40000
-        candidate_limit = min(5000, limit * 4)
-        cutoff = (date.today() - timedelta(days=days)).isoformat()
-
         sc = self.sidecar()
         try:
             self.require_ready(sc)
-            candidates = sc.execute(
-                "SELECT i.id_scheme, i.shareholder_id, "
-                "n.name AS canonical_name, n.shareholder_type, "
-                "i.linked_records_count "
-                "FROM site_investors i "
-                "LEFT JOIN site_shareholder_names n "
-                "ON n.id_scheme=i.id_scheme AND n.shareholder_id=i.shareholder_id "
-                "ORDER BY i.linked_records_count DESC, i.id_scheme, i.shareholder_id "
-                "LIMIT ?", (candidate_limit,)
-            ).fetchall()
-            if not candidates:
-                return {
-                    "source": "sqlite_sidecar", "nodes": [], "edges": [],
-                    "groups": [], "counts": {"investors": 0, "edges": 0, "events": 0},
-                    "window_days": days, "cutoff_date": cutoff,
-                    "truncated": False,
-                    "methodology": [
-                        "داده از Sidecar عملیاتی خوانده می‌شود؛ هیچ فایل نمونه‌ای مصرف نمی‌شود.",
-                        "شناسهٔ هر گره ترکیب دقیق id_scheme و shareholder_id است.",
-                        "افزایش یا کاهش تعداد سهام، افشای مالکیت است و اثبات معامله نیست."
-                    ],
-                }
-
-            people = {}
-            pairs = []
-            for row in candidates:
-                investor_id = "%s:%s" % (row["id_scheme"], row["shareholder_id"])
-                people[investor_id] = {
-                    "id": investor_id,
-                    "id_scheme": row["id_scheme"],
-                    "shareholder_id": row["shareholder_id"],
-                    "name": row["canonical_name"] or "نامشخص",
-                    "shareholder_type": row["shareholder_type"],
-                    "linked_records_count": int(row["linked_records_count"] or 0),
-                }
-                pairs.append((row["id_scheme"], row["shareholder_id"]))
-
             registry = {}
             registry_meta = {}
             try:
@@ -124,89 +84,97 @@ class PortfolioService:
             except (OSError, ValueError, TypeError):
                 registry, registry_meta = {}, {}
 
-            events_by_security = {}
-            event_keys = set()
-            events_read = 0
-            truncated = False
-            chunk_size = 300
-            select_sql = (
+            # Select investors from qualifying activity in the requested window,
+            # not from the size of their identity-link records. Link count is an
+            # identity-quality attribute, not a measure of recent market activity.
+            # One global, bounded query also avoids one SQL round-trip per chunk of
+            # an arbitrary top-linked investor list.
+            rows = sc.execute(
                 "SELECT h.id_scheme, h.shareholder_id, h.ins_code, h.symbol, "
                 "h.cisin, h.date, h.previous_date, h.shares_change, "
-                "h.shares_change_percent, h.previous_shares, h.identity_status "
+                "h.shares_change_percent, h.previous_shares, h.identity_status, "
+                "COALESCE(i.linked_records_count, 0) AS linked_records_count, "
+                "n.name AS canonical_name, n.shareholder_type "
                 "FROM site_holder_history h "
-                "WHERE (h.id_scheme, h.shareholder_id) IN (%s) "
-                "AND h.date>=? AND h.previous_date IS NOT NULL "
+                "LEFT JOIN site_investors i "
+                "ON i.id_scheme=h.id_scheme AND i.shareholder_id=h.shareholder_id "
+                "LEFT JOIN site_shareholder_names n "
+                "ON n.id_scheme=h.id_scheme AND n.shareholder_id=h.shareholder_id "
+                "WHERE h.date>=? AND h.previous_date IS NOT NULL "
                 "AND h.previous_date<h.date "
                 "AND h.shares_change IS NOT NULL AND h.shares_change<>0 "
                 "AND h.change_calculation_status='consecutive_observations' "
                 "AND COALESCE(h.data_available,0)=1 "
                 "AND COALESCE(h.corporate_action,'')='' "
                 "AND (h.anomaly_flags IS NULL OR TRIM(h.anomaly_flags)='' "
-                "OR LOWER(TRIM(h.anomaly_flags)) IN ('[]','{}','null','none'))"
-            )
-            for start in range(0, len(pairs), chunk_size):
-                remaining = max_events - events_read
-                if remaining <= 0:
-                    truncated = True
-                    break
-                part = pairs[start:start + chunk_size]
-                pair_sql = ",".join("(?,?)" for _ in part)
-                args = [value for pair in part for value in pair]
-                args.extend([cutoff, remaining])
-                rows = sc.execute(
-                    (select_sql % pair_sql) + " ORDER BY h.date DESC LIMIT ?",
-                    args
-                ).fetchall()
-                if len(rows) >= remaining:
-                    truncated = True
-                events_read += len(rows)
-                for raw in rows:
-                    row = dict(raw)
-                    investor_id = "%s:%s" % (row["id_scheme"], row["shareholder_id"])
-                    try:
-                        end_day = date.fromisoformat(str(row["date"])[:10])
-                        start_day = date.fromisoformat(str(row["previous_date"])[:10])
-                        delta = int(row["shares_change"])
-                    except (TypeError, ValueError, OverflowError):
-                        continue
-                    if start_day >= end_day or delta == 0:
-                        continue
-                    direction = "increase" if delta > 0 else "decrease"
-                    security_key = str(row.get("cisin") or row.get("ins_code") or "").strip()
-                    if not security_key:
-                        continue
-                    instrument = registry.get(str(row["ins_code"]), {}) if registry else {}
-                    group_code = instrument.get("cSecVal")
-                    group_label = instrument.get("lSecVal") or "گروه نامشخص"
-                    pct = row.get("shares_change_percent")
-                    if pct is None and row.get("previous_shares") not in (None, 0):
-                        pct = 100.0 * abs(delta) / abs(float(row["previous_shares"]))
-                    try:
-                        pct = abs(float(pct)) if pct is not None else 0.0
-                        if not math.isfinite(pct):
-                            pct = 0.0
-                    except (TypeError, ValueError, OverflowError):
+                "OR LOWER(TRIM(h.anomaly_flags)) IN ('[]','{}','null','none')) "
+                "ORDER BY h.date DESC, h.id DESC LIMIT ?",
+                (cutoff, max_events + 1),
+            ).fetchall()
+            truncated = len(rows) > max_events
+            if truncated:
+                rows = rows[:max_events]
+            events_read = len(rows)
+
+            people = {}
+            events_by_security = {}
+            event_keys = set()
+            for raw in rows:
+                row = dict(raw)
+                investor_id = "%s:%s" % (row["id_scheme"], row["shareholder_id"])
+                if investor_id not in people:
+                    people[investor_id] = {
+                        "id": investor_id,
+                        "id_scheme": row["id_scheme"],
+                        "shareholder_id": row["shareholder_id"],
+                        "name": row["canonical_name"] or "نامشخص",
+                        "shareholder_type": row["shareholder_type"],
+                        "linked_records_count": int(row["linked_records_count"] or 0),
+                    }
+                try:
+                    end_day = date.fromisoformat(str(row["date"])[:10])
+                    start_day = date.fromisoformat(str(row["previous_date"])[:10])
+                    delta = int(row["shares_change"])
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if start_day >= end_day or delta == 0:
+                    continue
+                direction = "increase" if delta > 0 else "decrease"
+                security_key = str(row.get("cisin") or row.get("ins_code") or "").strip()
+                if not security_key:
+                    continue
+                instrument = registry.get(str(row["ins_code"]), {}) if registry else {}
+                group_code = instrument.get("cSecVal")
+                group_label = instrument.get("lSecVal") or "گروه نامشخص"
+                pct = row.get("shares_change_percent")
+                if pct is None and row.get("previous_shares") not in (None, 0):
+                    pct = 100.0 * abs(delta) / abs(float(row["previous_shares"]))
+                try:
+                    pct = abs(float(pct)) if pct is not None else 0.0
+                    if not math.isfinite(pct):
                         pct = 0.0
-                    event_key = (
-                        investor_id, security_key, start_day, end_day, direction
-                    )
-                    if event_key in event_keys:
-                        continue
-                    event_keys.add(event_key)
-                    events_by_security.setdefault((security_key, direction), []).append({
-                        "investor_id": investor_id,
-                        "start": start_day,
-                        "end": end_day,
-                        "date": end_day.isoformat(),
-                        "symbol": row["symbol"],
-                        "ins_code": row["ins_code"],
-                        "group_code": str(group_code) if group_code else None,
-                        "group_label": group_label,
-                        "direction": direction,
-                        "change_percent": pct,
-                        "delta": delta,
-                        "identity_status": row.get("identity_status"),
-                    })
+                except (TypeError, ValueError, OverflowError):
+                    pct = 0.0
+                event_key = (
+                    investor_id, security_key, start_day, end_day, direction
+                )
+                if event_key in event_keys:
+                    continue
+                event_keys.add(event_key)
+                events_by_security.setdefault((security_key, direction), []).append({
+                    "investor_id": investor_id,
+                    "start": start_day,
+                    "end": end_day,
+                    "date": end_day.isoformat(),
+                    "symbol": row["symbol"],
+                    "ins_code": row["ins_code"],
+                    "group_code": str(group_code) if group_code else None,
+                    "group_label": group_label,
+                    "direction": direction,
+                    "change_percent": pct,
+                    "delta": delta,
+                    "identity_status": row.get("identity_status"),
+                })
             pair_operations = 0
             edge_map = {}
             for (security_key, direction), events in events_by_security.items():
@@ -355,7 +323,7 @@ class PortfolioService:
                 "window_days": days,
                 "cutoff_date": cutoff,
                 "universe_limit": limit,
-                "candidate_investors_scanned": len(candidates),
+                "candidate_investors_scanned": len(people),
                 "events_scanned": events_read,
                 "events_used": sum(len(items) for items in events_by_security.values()),
                 "pair_comparisons": pair_operations,
@@ -381,6 +349,7 @@ class PortfolioService:
                     "هر گره با ترکیب دقیق id_scheme و shareholder_id شناسایی می‌شود؛ شناسه‌های متفاوت صرفاً به‌خاطر نام مشابه ادغام نمی‌شوند.",
                     "ارتباط وقتی امتیاز می‌گیرد که دو سرمایه‌گذار در یک ابزار بورسی، در یک جهت افزایش یا کاهش ثبت‌شده و با فاصلهٔ حداکثر ۳۰ روز تغییر مالکیت داشته باشند.",
                     "فاصلهٔ زمانی از بازهٔ بین دو افشای متوالی محاسبه می‌شود؛ تاریخ دقیق انجام معامله از این داده قابل استنتاج نیست.",
+                    "انتخاب گره‌ها بر اساس رویدادهای واجد شرایط در بازهٔ اخیر است؛ تعداد پیوندهای هویتی باعث حذف سرمایه‌گذار فعال نمی‌شود.",
                     "امتیاز با نزدیکی زمانی، اندازهٔ نسبی تغییر و گروه رسمی ابزار تعدیل می‌شود؛ رویداد شرکتی و رکوردهای دارای ناهنجاری حذف می‌شوند.",
                     "افزایش/کاهش تعداد سهام، شاهد تغییر افشاشدهٔ مالکیت است و به‌تنهایی اثبات خرید، فروش، هماهنگی یا رابطهٔ علّی نیست.",
                 ],
