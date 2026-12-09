@@ -22,7 +22,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 
 from sector_index_service.adapters.workbook_dataset_adapter import (
     _align_shares_asof, _iso, _jalali_to_iso, _metadata,
-    _positive, _read_share_history, _sheet_headers, load_workbook_dataset,
+    _positive, _read_official_price_history, _read_price_history, _read_share_history, _sheet_headers,
 )
 
 EXPECTED_GROUPS = {"27", "29", "31", "34", "44", "54", "56", "66", "70"}
@@ -378,10 +378,10 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
         for key, row in reference.items() if isinstance(row, dict)
     }
     manifest_by_id = {str(x["ins_code"]): x for x in files}
-    # Re-run the same adapter over only the 47 manifest files present in this sparse checkout.
-    groups = load_workbook_dataset(
-        dataset_root, sector_reference_path, group_codes=EXPECTED_GROUPS
-    )
+    # Parse only the nine blocked instruments with the exact price/share helpers
+    # used by WorkbookDatasetAdapter. Do not load every constituent of the nine
+    # groups merely to fabricate a group calendar from a sparse sample; the
+    # authoritative exchange calendar is not present in these workbooks.
     results = []
 
     for group_code in sorted(EXPECTED_GROUPS, key=int):
@@ -420,35 +420,42 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             official_prices_asof = _align_shares_asof(official_prices, shares, share_conflicts)
             official_price_without_shares = sorted(set(official_prices) - set(official_prices_asof))
             gaps = _data_gap_summary(wb["data_gaps"] if "data_gaps" in wb.sheetnames else None, stop_date)
+            if "prices" in wb.sheetnames:
+                adapter_prices = _read_official_price_history(
+                    wb["prices"], warnings, instrument_id
+                )
+                adapter_price_source = "prices.p_closing"
+            else:
+                adapter_prices = _read_price_history(
+                    wb["holdings_history"], warnings, instrument_id
+                )
+                adapter_price_source = "holdings_history.price"
+            adapter_shares_asof = _align_shares_asof(
+                adapter_prices, shares, share_conflicts
+            )
+            adapter_dates = sorted(set(adapter_prices) & set(adapter_shares_asof))
+            adapter_has_stop = stop_date in adapter_dates
+            adapter_close_at_stop = adapter_prices.get(stop_date) if adapter_has_stop else None
+            local_days = sorted({
+                day for day in adapter_dates
+                if abs((date.fromisoformat(day) - date.fromisoformat(stop_date)).days) <= 14
+            })
+            sequence = [
+                {
+                    "date": day,
+                    "adapter_state": "fresh_accepted_price",
+                    "close": adapter_prices[day],
+                    "source_gap_verified": False,
+                }
+                for day in local_days
+            ]
         finally:
             wb.close()
 
         ref = reference_by_id.get(instrument_id, {})
-        group = groups.get(group_code)
-        if group is None:
-            raise RuntimeError(f"adapter did not return group {group_code}")
-        adapter_rows = {
-            row.date: row for row in group.observations if row.instrument_id == instrument_id
-        }
-        fresh_dates = sorted(day for day, row in adapter_rows.items() if not row.stale)
-        carried_dates = sorted(day for day, row in adapter_rows.items() if row.stale and row.carried_forward)
-        calendar = sorted({row.date for row in group.observations})
-        missing_dates = [day for day in calendar if day not in adapter_rows]
-        max_missing = _max_missing_run(calendar, set(missing_dates))
-        stop_index = calendar.index(stop_date) if stop_date in calendar else None
-        window = calendar[max(0, stop_index - 6):stop_index + 2] if stop_index is not None else []
-        sequence = []
-        for day in window:
-            row = adapter_rows.get(day)
-            state = "missing_observation" if row is None else (
-                "carried_forward_stale" if row.stale and row.carried_forward else "fresh_accepted_price"
-            )
-            sequence.append({
-                "date": day, "adapter_state": state,
-                "close": row.close if row is not None else None,
-                "source_gap_verified": getattr(row, "source_gap_verified", False) if row is not None else False,
-            })
-
+        fresh_dates = adapter_dates
+        carried_dates = []
+        
         explicit_at_stop = any(
             str(x.get("reason") or "").strip().lower() == "no_price_record_for_date"
             for x in gaps["price_gap_rows_covering_reported_stop_date"]
@@ -462,7 +469,7 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
         official_trading_flag = str(official_meta_at_stop.get("is_trading_day") or "").strip().lower() in {"1", "true", "yes"}
         official_fresh_trade_at_stop = official_status_at_stop == "observed" or official_trading_flag
         if (official_price_at_stop is not None and official_share_at_stop is not None
-                and stop_date not in adapter_rows and official_fresh_trade_at_stop):
+                and not adapter_has_stop and official_fresh_trade_at_stop):
             root = "dedicated_prices_sheet_ignored_by_adapter"
             stage = "workbook_sheet_selection"
             defect = True
@@ -473,7 +480,7 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             stage = "historical_share_reconciliation"
             defect = False
             action = "An official daily close exists on the blocked date, but the selected workbook has no unambiguous as-of issued-share observation. Keep the price and share blockers separate."
-        elif (official_price_at_stop is not None and stop_date not in adapter_rows
+        elif (official_price_at_stop is not None and not adapter_has_stop
                 and not official_fresh_trade_at_stop):
             root = "no_trade_reference_requires_explicit_methodology"
             stage = "price_eligibility_policy"
@@ -484,7 +491,7 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             stage = "historical_share_reconciliation"
             defect = False
             action = "Resolve dated issued-share evidence; this is not a price-parser failure."
-        elif price_at_stop is not None and share_at_stop is not None and stop_date not in adapter_rows:
+        elif price_at_stop is not None and share_at_stop is not None and not adapter_has_stop:
             root = "adapter_dropped_valid_price_and_share_observation"
             stage = "adapter_output_construction"
             defect = True
@@ -542,7 +549,7 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             "metadata_source": metadata.get("source"),
             "metadata_retrieved_at": metadata.get("retrieved_at"),
             "workbook_sheet_names": workbook_sheet_names,
-            "price_field_selection": "holdings_history.price; adapter requires price_date == date_gregorian",
+            "price_field_selection": adapter_price_source,
             "price_row_audit": price_summary,
             "official_prices_sheet_audit": {
                 **official_price_summary,
@@ -569,18 +576,20 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             },
             "data_gaps_evidence": gaps,
             "adapter_reconciliation": {
+                "adapter_price_source": adapter_price_source,
                 "accepted_price_on_reported_stop": price_at_stop,
-                "adapter_has_observation_on_reported_stop": stop_date in adapter_rows,
+                "adapter_price_on_reported_stop": adapter_close_at_stop,
+                "adapter_has_observation_on_reported_stop": adapter_has_stop,
                 "adapter_fresh_price_dates_count": len(fresh_dates),
                 "adapter_carried_stale_dates_count": len(carried_dates),
                 "fresh_accepted_prices_after_stop": [x for x in fresh_dates if x > stop_date][:30],
                 "raw_accepted_price_dates_after_stop": after[:30],
-                "group_observation_union_calendar_count": len(calendar),
-                "missing_dates_on_group_observation_union": len(missing_dates),
-                "maximum_consecutive_missing_dates_on_group_observation_union": max_missing,
-                "missing_dates_sample": missing_dates[:40],
-                "local_group_session_sequence": sequence,
-                "calendar_warning": "This is the union of dates observed in the selected group workbooks, not an authoritative exchange calendar. Absent rows are not classified as holidays, suspensions or no-trade sessions."
+                "group_observation_union_calendar_count": None,
+                "missing_dates_on_group_observation_union": None,
+                "maximum_consecutive_missing_dates_on_group_observation_union": None,
+                "missing_dates_sample": [],
+                "local_instrument_observations_within_14_calendar_days": sequence,
+                "calendar_warning": "No authoritative exchange calendar is included in the exact-47 workbook sample. This diagnostic does not infer missing sessions, holidays, suspensions or no-trade states from absent rows."
             },
             "first_failure_stage": stage,
             "root_cause_category": root,
