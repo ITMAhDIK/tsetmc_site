@@ -5,14 +5,14 @@ import math
 import os
 import sqlite3
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from bisect import bisect_right
 from typing import Any
 
 from ..engine.index_calculator import DailyObservation
-from ..api import calculate_sector_indices
+from ..api import calculate_sector_indices, calculate_sector_price_indices
 from ..models.index import IndexSeries
 from ..models.constituent import Constituent
 from ..models.corporate_action import CorporateAction, CorporateActionType
@@ -107,6 +107,7 @@ def load_group_inputs(
     start_date: str | None = None,
     end_date: str | None = None,
     audit_report: dict[str, Any] | None = None,
+    certify_total_return_history: bool = False,
 ) -> LoadedIndexInputs:
     """Load audited SQLite inputs without mutating the source.
 
@@ -330,13 +331,18 @@ def load_group_inputs(
         actions: list[CorporateAction] = []
         unmapped_actions = 0
         total_return_ready = False
+        has_authoritative_dividend_source = False
+        dividend_rows_seen = 0
+        all_dividend_rows_verified = True
+        dividend_rows_valid = True
         dividend_source = None
         for candidate in ("dividends", "cash_dividends"):
             if candidate not in tables:
                 continue
             dividend_cols = _columns(conn, candidate)
             dividend_id = _choose(dividend_cols, ("ins_code", "instrument_id"))
-            dividend_date = _choose(dividend_cols, ("ex_date", "effective_date", "date"))
+            # A generic `date` column is not enough to establish an ex-date.
+            dividend_date = _choose(dividend_cols, ("ex_date", "effective_date"))
             dividend_cash = _choose(dividend_cols, ("cash_per_share", "dividend_per_share", "amount_per_share"))
             dividend_verify = _choose(dividend_cols, ("verification_status", "verified", "status"))
             if all((dividend_id, dividend_date, dividend_cash, dividend_verify)):
@@ -346,6 +352,7 @@ def load_group_inputs(
         separate_dividend_keys: set[tuple[str, str]] = set()
         if dividend_source:
             table_name, dividend_id, dividend_date, dividend_cash, dividend_verify = dividend_source
+            has_authoritative_dividend_source = True
             table_q = '"' + table_name.replace('"', '""') + '"'
             for row in conn.execute(f'SELECT * FROM {table_q} ORDER BY "{dividend_date}"'):
                 instrument_id = str(row[dividend_id] or "").strip()
@@ -356,6 +363,26 @@ def load_group_inputs(
                     raise DataAdapterError(f"duplicate dividend source row for {instrument_id}/{key[1]}")
                 separate_dividend_keys.add(key)
                 separate_dividend_rows.append(row)
+                dividend_rows_seen += 1
+                try:
+                    date.fromisoformat(str(row[dividend_date]))
+                    cash = _positive(row[dividend_cash], f"cash dividend for {instrument_id}")
+                except (ValueError, DataAdapterError) as exc:
+                    dividend_rows_valid = False
+                    warnings.append(f"Dividend evidence for {instrument_id} on {row[dividend_date]} is invalid: {exc}")
+                    continue
+                verified = _verified(row[dividend_verify])
+                if not verified:
+                    all_dividend_rows_verified = False
+                actions.append(CorporateAction(
+                    instrument_id=instrument_id,
+                    effective_date=str(row[dividend_date]),
+                    action_type=CorporateActionType.CASH_DIVIDEND,
+                    cash_per_share=cash,
+                    verified=verified,
+                    source=table_name,
+                    reference=str(row["id"]) if "id" in row.keys() and row["id"] is not None else None,
+                ))
         if "corporate_actions" in tables:
             cols = _columns(conn, "corporate_actions")
             id_col = _choose(cols, ("ins_code", "instrument_id"))
@@ -365,7 +392,6 @@ def load_group_inputs(
             old_col = _choose(cols, ("old_total_shares", "old_shares"))
             new_col = _choose(cols, ("new_total_shares", "new_shares"))
             cash_col = _choose(cols, ("cash_per_share", "dividend_per_share"))
-            total_return_ready = bool(id_col and date_col and type_col and verify_col and cash_col)
             if id_col and date_col and type_col:
                 query = f'SELECT * FROM "corporate_actions" ORDER BY "{date_col}"'
                 for row in conn.execute(query):
@@ -391,38 +417,50 @@ def load_group_inputs(
                         old_shares = _positive(row[old_col], "old_total_shares")
                         new_shares = _positive(row[new_col], "new_total_shares")
                         multiplier = new_shares / old_shares
-                    cash = float(row[cash_col] or 0.0) if cash_col else 0.0
-                    if action_type == CorporateActionType.CASH_DIVIDEND and cash <= 0:
-                        total_return_ready = False
-                        warnings.append(
-                            f"Cash-dividend row for {instrument_id} on {row[date_col]} has no positive cash_per_share."
-                        )
-                        continue
+                    cash = 0.0
+                    verified = _verified(row[verify_col]) if verify_col else False
+                    if action_type == CorporateActionType.CASH_DIVIDEND:
+                        dividend_rows_seen += 1
+                        # Only an explicitly effective-dated or ex-dated action can
+                        # be used as dividend evidence; event_date/date are not
+                        # silently promoted to an ex-date.
+                        if date_col in {"effective_date", "ex_date"}:
+                            has_authoritative_dividend_source = True
+                        try:
+                            date.fromisoformat(str(row[date_col]))
+                            if not cash_col:
+                                raise DataAdapterError("cash-per-share field is missing")
+                            cash = _positive(row[cash_col], "cash_per_share")
+                        except (ValueError, DataAdapterError) as exc:
+                            dividend_rows_valid = False
+                            warnings.append(
+                                f"Cash-dividend row for {instrument_id} on {row[date_col]} is invalid: {exc}"
+                            )
+                            continue
+                        if not verified:
+                            all_dividend_rows_verified = False
                     actions.append(CorporateAction(
                         instrument_id=instrument_id,
                         effective_date=str(row[date_col]),
                         action_type=action_type,
                         share_multiplier=multiplier,
                         cash_per_share=cash,
-                        verified=_verified(row[verify_col]) if verify_col else False,
+                        verified=verified,
                         source="corporate_actions",
                         reference=str(row["id"]) if "id" in cols and row["id"] is not None else None,
                     ))
-        if dividend_source:
-            table_name, dividend_id, dividend_date, dividend_cash, dividend_verify = dividend_source
-            total_return_ready = True
-            for row in separate_dividend_rows:
-                instrument_id = str(row[dividend_id] or "").strip()
-                cash = _positive(row[dividend_cash], f"cash dividend for {instrument_id}")
-                actions.append(CorporateAction(
-                    instrument_id=instrument_id,
-                    effective_date=str(row[dividend_date]),
-                    action_type=CorporateActionType.CASH_DIVIDEND,
-                    cash_per_share=cash,
-                    verified=_verified(row[dividend_verify]),
-                    source=table_name,
-                    reference=str(row["id"]) if "id" in row.keys() and row["id"] is not None else None,
-                ))
+        total_return_ready = bool(
+            certify_total_return_history
+            and has_authoritative_dividend_source
+            and dividend_rows_seen > 0
+            and all_dividend_rows_verified
+            and dividend_rows_valid
+        )
+        if certify_total_return_history and not total_return_ready:
+            warnings.append(
+                "Total Return certification was requested but failed closed: an authoritative "
+                "effective/ex-date source with at least one valid, verified dividend row was not established."
+            )
         observations_tuple, actions_tuple, phase2_warnings = apply_phase2_events(
             conn, str(group_code), selected_ids, observations, actions
         )
@@ -432,7 +470,7 @@ def load_group_inputs(
         if unmapped_actions:
             warnings.append(f"{unmapped_actions} corporate-action rows have unrecognized types and were not mapped.")
         if not total_return_ready:
-            warnings.append("Total-return inputs are not structurally complete: a verified cash-dividend source is required (corporate_actions, dividends, or cash_dividends).")
+            warnings.append("Total Return remains blocked: schema presence and Phase 2 event rows do not certify complete, verified cash-dividend coverage.")
         return LoadedIndexInputs(str(group_code), tuple(observations), constituents, tuple(actions),
                                  tuple(warnings), membership_basis, total_return_ready, unmapped_actions)
     finally:
@@ -440,11 +478,42 @@ def load_group_inputs(
 
 
 def calculate_loaded_indices(inputs: LoadedIndexInputs) -> dict[str, IndexSeries]:
-    """Calculate all four series only when the source contract can support total return."""
-    if not inputs.total_return_ready:
-        raise DataAdapterError("total-return source contract is incomplete; refusing to publish four-series output")
+    """Calculate price-return series independently; require explicit certification for Total Return."""
     if inputs.unmapped_action_count:
         raise DataAdapterError(
             f"{inputs.unmapped_action_count} corporate-action rows are unmapped; refusing to omit possible return events"
         )
-    return calculate_sector_indices(inputs.group_code, inputs.observations, inputs.constituents, inputs.actions)
+    if inputs.total_return_ready:
+        calculated = calculate_sector_indices(
+            inputs.group_code, inputs.observations, inputs.constituents, inputs.actions
+        )
+    else:
+        # Unverified dividend notices are not price-return events. Keep verified
+        # share-changing actions, and fail closed if any such action is unverified.
+        price_actions = tuple(
+            action for action in inputs.actions
+            if action.action_type != CorporateActionType.CASH_DIVIDEND
+        )
+        calculated = calculate_sector_price_indices(
+            inputs.group_code, inputs.observations, inputs.constituents, price_actions
+        )
+    reasons = ["production database identity and live-source audit have not been supplied",
+               "price units and currency are not independently verified"]
+    if inputs.membership_basis != "effective_dated_history":
+        reasons.append("historical sector membership is not verified; calculation uses current snapshot")
+    if not inputs.total_return_ready:
+        reasons.append("complete verified cash-dividend history is not certified; Total Return is blocked")
+    tagged = {}
+    for code, series in calculated.items():
+        points = tuple(
+            replace(point, metadata={
+                **dict(point.metadata or {}),
+                "readiness_status": "provisional",
+                "readiness_reasons": reasons,
+                "membership_basis": inputs.membership_basis,
+                "total_return_history_certified": bool(inputs.total_return_ready),
+            })
+            for point in series.points
+        )
+        tagged[code] = IndexSeries(series.definition, points)
+    return tagged
