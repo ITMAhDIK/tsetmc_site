@@ -18,6 +18,21 @@ on:
       - "sector_affinity.py"
       - "docs/data/instrument_sectors.json"
       - "docs/data/dashboard_sector_categories.json"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - "server.py"
+      - "ai_studio_code.html"
+      - "tests/test_screener_export_xlsx.py"
+      - "saas_core/**"
+      - "tests/saas/**"
+      - "ui-refresh.css"
+      - ".github/workflows/pages-investor-preview.yml"
+      - "sector_affinity.py"
+      - "docs/data/instrument_sectors.json"
+      - "docs/data/dashboard_sector_categories.json"
   workflow_dispatch:
 
 permissions:
@@ -242,6 +257,7 @@ jobs:
           path: docs
 
   deploy:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
