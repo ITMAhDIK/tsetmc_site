@@ -140,7 +140,7 @@ def portfolio_api(tmp_path):
             "INSERT OR REPLACE INTO site_meta(key,value) VALUES (?,?)",
             [
                 ("last_refresh", "2026-11-26T18:00:00"),
-                ("ownership_resolver_schema", "resolved-v1-source-exclusions"),
+                ("ownership_resolver_schema", "resolved-v2-over100-exact-pairs"),
                 ("sidecar_version", str(server.SIDECAR_VERSION)),
                 ("earliest_date", "2026-11-18"),
                 ("latest_date", "2026-11-18"),

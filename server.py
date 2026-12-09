@@ -1005,6 +1005,95 @@ def _collect_excluded_holder_rows(live, sidecar):
     return mirrored, repeated, excluded
 
 
+def _build_dedup_twins(sidecar):
+    """Build conservative same-day cross-scheme identity pairs.
+
+    Sub-majority pairs are accepted only when the complete set of unique
+    pairs explains the entire over-100% excess. Strict-majority pairs remain
+    independently provable. Names are a consistency check, never identity.
+    """
+    sidecar.execute("""
+        CREATE TEMP TABLE tmp_dedup_pre_twin_totals AS
+        SELECT x.ins_code, x.date,
+               COALESCE(SUM(x.shares), 0) AS pre_twin_shares
+        FROM (
+            SELECT ins_code, date, canon_scheme, canon_id,
+                   MAX(shares) AS shares
+            FROM tmp_dedup_quant
+            GROUP BY ins_code, date, canon_scheme, canon_id
+        ) x
+        GROUP BY x.ins_code, x.date
+    """)
+    sidecar.execute("""
+        CREATE TEMP TABLE tmp_dedup_potential_twins AS
+        SELECT q1.ins_code AS ins_code, q1.date AS date,
+               q1.shareholder_id AS ondate_id,
+               q2.shareholder_id AS share_id,
+               q1.shares AS shares
+        FROM tmp_dedup_quant q1
+        JOIN tmp_dedup_quant q2
+          ON q2.ins_code = q1.ins_code
+         AND q2.date = q1.date
+         AND q2.shares = q1.shares
+         AND q1.id_scheme = 'ondate_share_id'
+         AND q2.id_scheme = 'share_id'
+         AND q1.canon_scheme = q1.id_scheme
+         AND q1.canon_id = q1.shareholder_id
+         AND q2.canon_scheme = q2.id_scheme
+         AND q2.canon_id = q2.shareholder_id
+         AND q1.ist = 'unlinked_record_id'
+         AND q2.ist = 'source_id'
+         AND q1.nm <> ''
+         AND q1.nm = q2.nm
+         AND NOT EXISTS (
+             SELECT 1 FROM tmp_dedup_quant q3
+             WHERE q3.ins_code = q1.ins_code
+               AND q3.date = q1.date
+               AND q3.shares = q1.shares
+               AND q3.id_scheme = 'ondate_share_id'
+               AND q3.canon_scheme = q3.id_scheme
+               AND q3.canon_id = q3.shareholder_id
+               AND q3.shareholder_id <> q1.shareholder_id
+         )
+         AND NOT EXISTS (
+             SELECT 1 FROM tmp_dedup_quant q4
+             WHERE q4.ins_code = q1.ins_code
+               AND q4.date = q1.date
+               AND q4.shares = q1.shares
+               AND q4.id_scheme = 'share_id'
+               AND q4.canon_scheme = q4.id_scheme
+               AND q4.canon_id = q4.shareholder_id
+               AND q4.shareholder_id <> q2.shareholder_id
+         )
+    """)
+    sidecar.execute("""
+        CREATE TEMP TABLE tmp_dedup_potential_twin_totals AS
+        SELECT ins_code, date, SUM(shares) AS duplicate_shares
+        FROM tmp_dedup_potential_twins
+        GROUP BY ins_code, date
+    """)
+    sidecar.execute("""
+        CREATE TEMP TABLE tmp_dedup_twins AS
+        SELECT p.ins_code AS ins_code, p.date AS date,
+               p.ondate_id AS ondate_id, p.share_id AS share_id
+        FROM tmp_dedup_potential_twins p
+        JOIN tmp_dedup_pre_twin_totals b
+          ON b.ins_code = p.ins_code AND b.date = p.date
+        JOIN tmp_dedup_potential_twin_totals c
+          ON c.ins_code = p.ins_code AND c.date = p.date
+        JOIN tmp_dedup_totals t
+          ON t.ins_code = p.ins_code AND t.date = p.date
+        WHERE t.total_shares > 0
+          AND (
+              p.shares * 2 > t.total_shares
+              OR (
+                  b.pre_twin_shares > t.total_shares
+                  AND b.pre_twin_shares - c.duplicate_shares <= t.total_shares
+              )
+          )
+    """)
+
+
 def refresh_summaries(live, sidecar):
     """Rebuild the materialised summary tables from the live DB.
 
@@ -1625,43 +1714,10 @@ def refresh_summaries(live, sidecar):
             sidecar.execute(
                 "CREATE INDEX tmp_dedup_quant_key "
                 "ON tmp_dedup_quant(ins_code, date, shares)")
-            # Provable-majority twins (step 2): unlinked ondate <-> share
-            # pairs, same (ins, date, shares, name), exactly one
-            # candidate on each side, shares a strict majority of the
-            # same-date total. Keyed to the share_id side.
-            sidecar.execute(
-                "CREATE TEMP TABLE tmp_dedup_twins AS "
-                "SELECT q1.ins_code AS ins_code, q1.date AS date, "
-                "  q1.shareholder_id AS ondate_id, "
-                "  q2.shareholder_id AS share_id "
-                "FROM tmp_dedup_quant q1 "
-                "JOIN tmp_dedup_quant q2 "
-                "  ON q2.ins_code = q1.ins_code AND q2.date = q1.date "
-                " AND q2.shares = q1.shares "
-                " AND q1.id_scheme = 'ondate_share_id' "
-                " AND q2.id_scheme = 'share_id' "
-                " AND q1.canon_scheme = q1.id_scheme "
-                " AND q1.canon_id = q1.shareholder_id "
-                " AND q2.canon_scheme = q2.id_scheme "
-                " AND q2.canon_id = q2.shareholder_id "
-                " AND q1.nm = q2.nm "
-                " AND q1.shares * 2 > (SELECT total_shares "
-                "   FROM tmp_dedup_totals t "
-                "   WHERE t.ins_code = q1.ins_code AND t.date = q1.date) "
-                " AND NOT EXISTS (SELECT 1 FROM tmp_dedup_quant q3 "
-                "   WHERE q3.ins_code = q1.ins_code AND q3.date = q1.date "
-                "   AND q3.shares = q1.shares "
-                "   AND q3.id_scheme = 'ondate_share_id' "
-                "   AND q3.canon_scheme = q3.id_scheme "
-                "   AND q3.canon_id = q3.shareholder_id "
-                "   AND q3.shareholder_id <> q1.shareholder_id) "
-                " AND NOT EXISTS (SELECT 1 FROM tmp_dedup_quant q4 "
-                "   WHERE q4.ins_code = q1.ins_code AND q4.date = q1.date "
-                "   AND q4.shares = q1.shares "
-                "   AND q4.id_scheme = 'share_id' "
-                "   AND q4.canon_scheme = q4.id_scheme "
-                "   AND q4.canon_id = q4.shareholder_id "
-                "   AND q4.shareholder_id <> q2.shareholder_id)")
+            # Same-day unique cross-scheme pairs. Sub-majority pairs are
+            # accepted only when all unique pairs together reconcile the
+            # complete over-100% excess; otherwise they remain reviewable.
+            _build_dedup_twins(sidecar)
             # Final holder per quantified row: twin members collapse to
             # the share_id side, the rest keep their canonical id.
             sidecar.execute(
@@ -1800,9 +1856,11 @@ def refresh_summaries(live, sidecar):
         finally:
             sidecar.execute("DETACH DATABASE live")
             for _tmp in ("tmp_dedup_totals", "tmp_dedup_raw",
-                         "tmp_dedup_quant", "tmp_dedup_twins",
-                         "tmp_dedup_final", "tmp_dedup_holder_rank",
-                         "tmp_dedup_holders",
+                         "tmp_dedup_quant", "tmp_dedup_pre_twin_totals",
+                         "tmp_dedup_potential_twins",
+                         "tmp_dedup_potential_twin_totals",
+                         "tmp_dedup_twins", "tmp_dedup_final",
+                         "tmp_dedup_holder_rank", "tmp_dedup_holders",
                          "tmp_dedup_unres"):
                 sidecar.execute("DROP TABLE IF EXISTS " + _tmp)
     except Exception as e:
@@ -1895,7 +1953,7 @@ def refresh_summaries(live, sidecar):
         sidecar.execute(
             "INSERT OR REPLACE INTO site_meta (key, value) "
             "VALUES ('ownership_resolver_schema', ?)",
-            ("resolved-v1-source-exclusions",))
+            ("resolved-v2-over100-exact-pairs",))
     # Completion marker, written ONLY after every table and panel is built.
     # require_ready() uses it, so the API answers 503 (not partial data)
     # until the first full refresh has finished.
@@ -2062,7 +2120,7 @@ class SiteApi:
                     "AND name='site_holder_history'").fetchone() is not None
                 if have == fingerprint and n_watch > 0 and history_ready and \
                         version == str(SIDECAR_VERSION) and \
-                        ownership_schema == "resolved-v1-source-exclusions":
+                        ownership_schema == "resolved-v2-over100-exact-pairs":
                     print("[refresh] live DB unchanged since last build; "
                           "summaries are current, skipping rebuild.",
                           flush=True)
@@ -2104,7 +2162,7 @@ class SiteApi:
             "SELECT 1 FROM sqlite_master WHERE type='table' "
             "AND name='site_holder_history'").fetchone()
         if (not row or not row[0]
-                or ownership_schema != "resolved-v1-source-exclusions"
+                or ownership_schema != "resolved-v2-over100-exact-pairs"
                 or sidecar_version != str(SIDECAR_VERSION)
                 or not history_table):
             raise ApiError(503, "داده‌ها هنوز آماده نیستند؛ ساخت کامل Sidecar لازم است."
