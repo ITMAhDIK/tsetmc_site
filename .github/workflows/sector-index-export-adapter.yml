@@ -1,0 +1,34 @@
+name: Sector index export contract adapter
+
+on:
+  push:
+    branches: [own_index]
+    paths:
+      - "sector_index_service/adapters/export_contract_adapter.py"
+      - "tests/test_sector_index_export_contract_adapter.py"
+  pull_request:
+    branches: [own_index]
+    paths:
+      - "sector_index_service/adapters/export_contract_adapter.py"
+      - "tests/test_sector_index_export_contract_adapter.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: own_index
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile contract adapter
+        run: python -m py_compile sector_index_service/adapters/export_contract_adapter.py
+      - name: Validate and stage synthetic contract bundles
+        run: python -m pytest tests/test_sector_index_export_contract_adapter.py -q
+      - name: Verify existing SQLite adapter remains compatible with staged inputs
+        run: python -m pytest tests/test_sector_index_engine.py -q
