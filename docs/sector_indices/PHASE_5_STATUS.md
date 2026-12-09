@@ -15,7 +15,7 @@
 
 All endpoints are GET-only and return JSON:
 
-- `GET /api/v1/sector-indices` — list/filter active index definitions and latest metrics.
+- `GET /api/v1/sector-indices` — list/filter index definitions by explicit status and latest metrics; no default `active` filter is applied.
 - `GET /api/v1/sector-indices/{sector_code}` — all four series definitions and latest values for a sector.
 - `GET /api/v1/sector-indices/{sector_code}/history` — date-filtered history; accepts `index_type`, `from`, `to`, `limit`.
 - `GET /api/v1/sector-indices/{sector_code}/constituents` — point-in-time active members and their actual daily weights; accepts `date` and `index_type`.
@@ -29,8 +29,10 @@ Compare semantics are strict: every sector must have an observation on the exact
 - Invalid filters and dates return HTTP 422.
 - Missing sector/series returns HTTP 404.
 - Public read-only mode permits these GET routes but rejects all write methods.
-- No calculation, mutation, or frontend code runs inside the API layer.
-- The API reads from the configured SQLite sidecar; production must point the index writer and API reader at the same database file.
+- Sector Index GET uses its dedicated SQLite `mode=ro` connection and `PRAGMA query_only=ON`. It does not invoke `SiteApi.sidecar()` or run the general `SIDECAR_SCHEMA` script. A missing/uninitialized read model returns HTTP 503 instead of creating tables.
+- No calculation, mutation, migration or frontend code runs inside the API layer.
+- Blocked/Unavailable/pending_methodology_alignment series do not expose latest/history/ranking values; provisional series remain visible with their status. Legacy `active` rows are displayed as provisional unless explicitly verified.
+- The API reads from the configured SQLite sidecar; production must verify that the index writer and API reader point to the same physical database file.
 
 ## Verification
 
@@ -39,3 +41,10 @@ The full Phase 0–5 GitHub Actions workflow passed on `own_index`: [run 4752517
 The run verifies the phases sequentially against synthetic/controlled SQLite fixtures. It does not certify full production-database readiness or resolve Phase 0's previously documented live-data coverage limitations. The separate 47-workbook Phase 1–3 run was still processing its real-workbook integration step when this status was recorded.
 
 Run `python -m pytest -q tests/test_sector_index_phase5_api.py` for Phase 5 storage/API integration. The Phase 0–5 workflow reruns all targeted suites in sequence and also verifies the pre-existing API route contract and public read-only policy. Legacy Phase 1 history is migrated once during writer initialization; read-only HTTP requests do not perform schema migrations or writes.
+
+
+## Readiness status and independent series gates (2026-12-09)
+
+A list response is not a production-ready flag. Each group/series may be `verified`, `provisional`, `blocked`, `unavailable` or `pending_methodology_alignment`. Price Return no longer requires dividend readiness. Total Return is omitted/blocked until complete verified dividend history is explicitly certified. The dashboard/API must not convert missing values into zero or infer "verified" from a legacy `active` row.
+
+A new Phase 5 regression suite asserts that Sector Index GET leaves schema_version, user_version, journal_mode and table inventory unchanged, and that its connection rejects UPDATE under query_only. It also asserts that missing read-model tables return 503 without creating them. Current CI rerun is pending.
