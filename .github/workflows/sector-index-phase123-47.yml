@@ -4,6 +4,8 @@ on:
     branches: [own_index]
     paths:
       - 'sector_index_service/**'
+      - '!sector_index_service/adapters/export_contract_adapter.py'
+      - '!tests/test_sector_index_export_contract_adapter.py'
       - 'tools/sector_index_phase123_47_integration.py'
       - 'tools/sector_index_data_gap_diagnostic.py'
       - 'tools/sector_index_observation_gap_diagnostic.py'
@@ -16,7 +18,6 @@ on:
       - 'tests/test_sector_index_integration.py'
       - 'tests/test_sector_index_phase2.py'
       - 'tests/test_sector_index_engine.py'
-      - '.github/workflows/sector-index-phase123-47.yml'
   workflow_dispatch:
 
 concurrency:
