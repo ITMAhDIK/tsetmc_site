@@ -95,6 +95,13 @@ Across all nine exact target dates:
 - Repeated identical values across holder rows were correctly deduplicated. Those duplicate row counts are expected in shareholder-level exports and are not evidence of conflicting prices.
 - The Workbook `data_gaps` entries did not provide an explicit price-gap interval covering any of the nine exact stop dates. They therefore do not prove that the exchange had no trade on those dates.
 
+### Price source and share-observation detail
+
+The positive `holdings_history.price` rows for all nine targets are identified as field `pClosing`, but their recorded `source_endpoint` values are holder-history routes such as `Shareholder/{insCode}/{dEven}` and `Shareholder/GetShareHolderHistory (share_id=...)`. They are not rows exported from the Provider's dedicated `ClosingPrice/GetClosingPriceDailyList` daily-price collector. This is why a workbook can have many thousands of valid `pClosing` observations while still having no close recorded on the exact required group session.
+
+The diagnostic found no ambiguous or conflicting `company_history` share-count dates for these targets and could align a share count as-of every accepted price date. It also found an as-of share count available at each reported stop. That does not mean all nine have a direct share observation on the stop date: Bekab has a direct 2009-04-28 share record; the other eight use the latest valid share observation on or before their stop. The issue remains the price row, not the absence of an as-of share value at that point.
+
+The workbook `data_gaps` sheets contain many explicit `no_price_record_for_date` entries, but none of the diagnostic's intervals covers the exact reported stop date. Therefore the evidence supports 'no accepted price row in the selected holder-history Workbook at the stop date'; it does not support 'the exchange definitely had no trade on that date'.
 ### Root cause classification
 
 **All nine stops are source-observation coverage limitations in the selected 47 Workbook sample, not demonstrated date-parser, numeric-parser, same-day deduplication, conflict-handling, or share-reconciliation defects.** The first failing stage for all nine is `source_price_observation`: there is no accepted same-day close in the legacy `holdings_history` rows at the reported stop date. The diagnostic marked `is_code_defect=false` for all nine.
