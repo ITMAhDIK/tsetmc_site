@@ -15,7 +15,7 @@
 
 ## Verified test evidence
 
-Latest Phase 0 workflow: [run 47423445594](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423445594)
+Historical synthetic Phase 0 audit workflow: [run 47423445594](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47423445594)
 
 - 5 synthetic SQLite audit tests passed.
 - Historical evidence only: a previous Phase 0 run downloaded and schema-validated 48 workbooks (8,484,284 bytes). That run is outside the current exact-47 scope and is not counted as current acceptance.
@@ -33,7 +33,7 @@ This is evidence that the 47 selected workbooks can be read and used by the Phas
 
 The prior dedicated Phase 0 workflow [run 48395825664](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48395825664) passed compilation and synthetic SQLite audit tests, but its exact-47 workbook audit step was cancelled. It is not counted as a completed real-workbook Phase 0 audit.
 
-The workflow time limit was increased from 12 to 60 minutes in commit `f270abdf0c4c108fe2180899efeb72589912d817`. This change does not alter the manifest or audit logic. It automatically triggered [run 48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376), restricted to the 47 entries in `sector_index_phase0_workbooks.tsv`. At the time of this document update, compilation and synthetic SQLite tests had passed and the real-workbook audit step was in progress. Its result is not counted as complete until GitHub Actions reports a final conclusion and the report artifact is available.
+The workflow time limit was increased from 12 to 60 minutes in commit `f270abdf0c4c108fe2180899efeb72589912d817`. This change did not alter the manifest or audit logic. It automatically triggered [run 48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376), restricted to the 47 entries in `sector_index_phase0_workbooks.tsv`. The run completed successfully and produced artifact `sector-index-phase0-workbook-audit` (artifact ID `16338381941`); its detailed result is recorded below.
 
 The Phase 1–3 exact-47 workflow [run 48396535206](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396535206) remains a separate, successful cross-phase integration result; it does not substitute for this dedicated Phase 0 workbook audit or the live production SQLite audit.
 
