@@ -1,0 +1,70 @@
+{
+  "name": "Protect main - mandatory quality and security",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/main"
+      ],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 0,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": true,
+        "allowed_merge_methods": [
+          "merge",
+          "squash",
+          "rebase"
+        ]
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "do_not_enforce_on_create": false,
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          {
+            "context": "build",
+            "integration_id": 15368
+          },
+          {
+            "context": "Required full Python and PostgreSQL test suite / pytest",
+            "integration_id": 15368
+          },
+          {
+            "context": "Required security, secrets, image and SBOM checks / Full-history and all-branches secret scan",
+            "integration_id": 15368
+          },
+          {
+            "context": "Required security, secrets, image and SBOM checks / Dependency vulnerability audit",
+            "integration_id": 15368
+          },
+          {
+            "context": "Required security, secrets, image and SBOM checks / PostgreSQL backup and isolated restore drill",
+            "integration_id": 15368
+          },
+          {
+            "context": "Required security, secrets, image and SBOM checks / High-severity Python security analysis",
+            "integration_id": 15368
+          }
+        ]
+      }
+    },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    }
+  ]
+}
