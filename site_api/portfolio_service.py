@@ -412,7 +412,7 @@ class PortfolioService:
             sc.close()
 
 
-    def _linked_identity_ids(self, live, sc, scheme, sh_id):
+    def _linked_identity_ids(self, live, sc, scheme, sh_id, ins_code=None):
         """(scheme, id) pairs that are the same person as (scheme, sh_id).
 
         Two sources, both conservative:
@@ -476,32 +476,59 @@ class PortfolioService:
                 frontier = nxt
             return found
 
-        ids = _raw_closure([(scheme, sh_id)])
-        # Provable-majority twins, BATCHED over all closure ids at once:
-        # one _majority_twin_map call (3 batched queries) instead of one
-        # _majority_twins per id, which ran a candidate scan plus 2
-        # registry probes plus a companies probe per position row of
-        # every raw member -- for an investor with hundreds of raw
-        # members that was thousands of cold probes into the 55 GB live
-        # DB (134 s for one portfolio). One level only: a twin's twin
-        # is the requested id itself by symmetry.
+        requested_pair = (scheme, sh_id)
+
+        def _history_members(members):
+            # A single-symbol history request only needs identity members
+            # which actually have disclosures for that instrument. Restricting
+            # before majority-twin resolution avoids expanding thousands of
+            # unrelated identity members for a response containing one symbol.
+            if not ins_code:
+                return members
+            matched = {requested_pair}
+            member_list = list(members)
+            for part in _chunks(member_list, 350):
+                ph = ",".join("(?,?)" for _ in part)
+                qargs = [value for pair in part for value in pair]
+                rows = sc.execute(
+                    "SELECT DISTINCT id_scheme, shareholder_id "
+                    "FROM site_holder_history "
+                    "WHERE ins_code=? AND (id_scheme, shareholder_id) IN (%s)" % ph,
+                    [ins_code] + qargs,
+                ).fetchall()
+                matched.update((row["id_scheme"], row["shareholder_id"]) for row in rows)
+            return matched
+
+        ids = _history_members(_raw_closure([requested_pair]))
+        # Provable-majority twins, batched over the relevant identity members.
+        # For a single-instrument history request, the candidate rows are
+        # narrowed to that instrument before calling the shared strict-majority
+        # resolver. The resolver can still inspect CISIN sibling instruments
+        # when proving a cross-instrument twin.
         twin_map = {}
         if ids:
             twin_rows = []
             for part in _chunks(list(ids)):
                 ph = ",".join("(?,?)" for _ in part)
-                qargs = [v for p in part for v in p]
-                twin_rows.extend(sc.execute(
+                qargs = [value for pair in part for value in pair]
+                twin_sql = (
                     "SELECT ins_code, latest_date, shares, id_scheme, "
                     "shareholder_id FROM site_holder_latest "
                     "WHERE (id_scheme, shareholder_id) IN (%s) "
-                    "AND shares IS NOT NULL" % ph, qargs).fetchall())
+                    "AND shares IS NOT NULL" % ph
+                )
+                if ins_code:
+                    twin_sql += " AND ins_code=?"
+                    qargs.append(ins_code)
+                twin_rows.extend(sc.execute(twin_sql, qargs).fetchall())
             if twin_rows:
                 twin_map = self._majority_twin_map(live, sc, twin_rows)
         for cur in list(ids):
-            t = twin_map.get(cur)
-            if t and t not in ids:
-                ids |= _raw_closure([t])
+            twin = twin_map.get(cur)
+            if twin and twin not in ids:
+                ids |= _raw_closure([twin])
+        if ins_code:
+            ids = _history_members(ids)
         # Requested id FIRST: _holder_positions prefers the first id's
         # row for a shared symbol, so the investor's own record wins over
         # a twin's.
@@ -743,7 +770,9 @@ class PortfolioService:
         live, sc = self.live(), self.sidecar()
         try:
             self.require_ready(sc)
-            ids = self._linked_identity_ids(live, sc, scheme, sh_id)
+            ids = self._linked_identity_ids(
+                live, sc, scheme, sh_id, ins_code=ins_code
+            )
             total, page_rows = 0, []
             for row in self._iter_portfolio_history_observations(
                     live, ids, (scheme, sh_id), as_of_dashed, ins_code):
