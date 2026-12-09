@@ -415,6 +415,20 @@ def test_investor_network_scores_same_instrument_changes_from_sqlite_history(por
                 ("share_id", 789, 2, 1, 0),
             ],
         )
+        # More than the former 1,400-candidate cutoff of highly linked but
+        # inactive identities must not crowd out these recent low-link actors.
+        side.executemany(
+            """
+            INSERT INTO site_investors (
+                id_scheme, shareholder_id, linked_records_count,
+                verified_links_count, inferred_links_count
+            ) VALUES (?,?,?,?,?)
+            """,
+            [
+                ("share_id", 10000 + index, 100000, 0, 0)
+                for index in range(1401)
+            ],
+        )
         side.executemany(
             """
             INSERT INTO site_shareholder_names (
@@ -452,6 +466,7 @@ def test_investor_network_scores_same_instrument_changes_from_sqlite_history(por
     result = portfolio_api.investor_network({"days": ["180"], "limit": ["100"]})
     assert result["source"] == "sqlite_sidecar"
     assert result["counts"]["investors"] == 3
+    assert result["candidate_investors_scanned"] == 3
     assert len(result["edges"]) == 1
     edge = result["edges"][0]
     assert {edge["from"], edge["to"]} == {"share_id:123", "share_id:456"}
@@ -484,6 +499,64 @@ def test_portfolio_history_preserves_observation_and_value_fields(portfolio_api)
     assert row["estimated_change_value_rial"] == 130000.0
     assert row["identity_conflict"] is False
 
+
+
+
+def test_portfolio_history_identity_expansion_is_scoped_to_requested_instrument(
+    portfolio_api,
+):
+    source = sqlite3.connect(portfolio_api.db_path)
+    try:
+        source.execute(
+            "UPDATE shareholders SET raw_source_ids=? "
+            "WHERE id_scheme='share_id' AND shareholder_id=123",
+            ("share_id:123,share_id:456,share_id:789",),
+        )
+        source.executemany(
+            """
+            INSERT INTO shareholders (
+                id_scheme, shareholder_id, name, name_normalized,
+                shareholder_type, identity_status, first_seen_date,
+                last_seen_date, raw_source_ids
+            ) VALUES (?,?,?,?,?,?,?,?,?)
+            """,
+            [
+                ("share_id", 456, "سرمایه‌گذار مرتبط", "سرمایه‌گذار مرتبط",
+                 "legal", "source_id", "2024-01-01", "2026-11-18", "share_id:456"),
+                ("share_id", 789, "سرمایه‌گذار نماد دیگر", "سرمایه‌گذار نماد دیگر",
+                 "legal", "source_id", "2024-01-01", "2026-11-18", "share_id:789"),
+            ],
+        )
+        source.commit()
+    finally:
+        source.close()
+
+    side = portfolio_api.sidecar()
+    try:
+        side.executemany(
+            """
+            INSERT INTO site_holder_history (
+                id, id_scheme, shareholder_id, ins_code, symbol, date, shares
+            ) VALUES (?,?,?,?,?,?,?)
+            """,
+            [
+                (2, "share_id", 456, "1001", "فولاد", "2026-11-18", 250),
+                (3, "share_id", 789, "9999", "نماد دیگر", "2026-11-18", 500),
+            ],
+        )
+        side.commit()
+    finally:
+        side.close()
+
+    result = portfolio_api.portfolio_service.portfolio_history(
+        "share_id:123",
+        {"ins_code": ["1001"], "limit": ["10"], "offset": ["0"]},
+    )
+
+    assert result["total"] == 1
+    assert result["rows"][0]["identity_candidate_ids"] == [
+        "share_id:123", "share_id:456"
+    ]
 
 def test_portfolio_detail_preserves_positions_history_and_identity_evidence(
     portfolio_api,
