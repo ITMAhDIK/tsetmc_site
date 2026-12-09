@@ -134,8 +134,8 @@ def audit(manifest_path: str, output_path: str, download_dir: str) -> dict:
             continue
         name, expected_size = line.split("\t", 1)
         entries.append((name, int(expected_size)))
-    if len(entries) != 48 or len({name for name, _ in entries}) != 48:
-        raise AssertionError(f"manifest must contain exactly 48 unique files; found {len(entries)}")
+    if len(entries) != 47 or len({name for name, _ in entries}) != 47:
+        raise AssertionError(f"manifest must contain exactly 47 unique files; found {len(entries)}")
     rows = []
     for name, expected_size in entries:
         encoded = urllib.parse.quote(name, safe="/")
@@ -151,7 +151,7 @@ def audit(manifest_path: str, output_path: str, download_dir: str) -> dict:
         rows.append(_audit_workbook(destination, name, expected_size))
     report = {
         "dataset_repository": DATA_REPO, "dataset_ref": DATA_REF,
-        "selection_policy": "47 smallest .xlsx files by Git tree blob size, plus the explicitly requested file if not already included",
+        "selection_policy": "exact owner-selected 47 XLSX files pinned by the Phase 1–3 manifest; no extra file",
         "selected_count": len(rows), "total_bytes": sum(x["bytes"] for x in rows),
         "required_sheets_checked": sorted(REQUIRED_SHEETS),
         "all_workbooks_schema_valid": True,
