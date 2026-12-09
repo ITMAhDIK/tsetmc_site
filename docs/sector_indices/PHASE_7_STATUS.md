@@ -70,3 +70,10 @@ The previous Phase 6 cross-sectional RRG proxy is no longer used for the display
 - Total tests across the three test commands: 123 passed, 0 failed.
 - This is controlled-fixture validation. The separate 47-workbook Phase 1–3 integration workflow is not part of this Phase 7 result.
 - Official market benchmark import and methodology certification remain outstanding; the tests validate both the pending/unavailable gate and the calculation path using controlled fixtures.
+
+
+## Current readiness gate alignment (2026-12-09)
+
+The analytics service now requires the sector series status to be explicitly `verified` before calculating benchmark-relative strength. A legacy `active` record is mapped to `provisional`; it cannot be used as a benchmark-relative input. Provisional and blocked statuses are returned explicitly in ranking/dashboard payloads.
+
+A new regression test verifies that a provisional Total Return series remains unavailable for official Relative Strength even when an official benchmark fixture is present. It does not certify an actual official benchmark; Phase 4 remains `pending_methodology_alignment`. Current Phase 7 CI rerun is pending.
