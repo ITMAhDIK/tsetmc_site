@@ -1,10 +1,10 @@
 name: SaaS security checks
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches:
-      - main
       - refactor/architecture-stabilization-phase0
   schedule:
     - cron: "23 5 * * 1"
@@ -18,12 +18,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  secret-scan:
+    name: Full-history and all-branches secret scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout all branches and full history
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          fetch-depth: 0
+      - name: Install pinned Gitleaks and verify its release checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="8.30.1"
+          install_dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$install_dir" "$GITHUB_WORKSPACE/security-artifacts"
+          cd "$install_dir"
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_checksums.txt" \
+            --output checksums.txt
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
+            --output "gitleaks_${version}_linux_x64.tar.gz"
+          grep "gitleaks_${version}_linux_x64.tar.gz$" checksums.txt | sha256sum --check
+          tar -xzf "gitleaks_${version}_linux_x64.tar.gz" gitleaks
+          chmod 0755 gitleaks
+          echo "$install_dir" >> "$GITHUB_PATH"
+      - name: Scan every fetched branch and tag history for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gitleaks git --redact --report-format json \
+            --report-path "$GITHUB_WORKSPACE/security-artifacts/gitleaks-redacted.json" \
+            "$GITHUB_WORKSPACE"
+      - name: Retain redacted secret-scan report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gitleaks-redacted-report-${{ github.run_id }}
+          path: security-artifacts/gitleaks-redacted.json
+          if-no-files-found: warn
+          retention-days: 30
+
   dependency-audit:
     name: Dependency vulnerability audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
           python-version: "3.12"
       - name: Install dependency auditor
@@ -49,8 +93,8 @@ jobs:
     name: High-severity Python security analysis
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
           python-version: "3.12"
       - name: Install static analyzer
@@ -135,6 +179,87 @@ jobs:
           docker run --rm tloomberg-saas-edge:ci grep -F '/api/v1/notifications/internal/*' /etc/caddy/Caddyfile
           docker run --rm tloomberg-saas-edge:ci grep -F 'reverse_proxy workspace-api:8000' /etc/caddy/Caddyfile
           docker run --rm -e SAAS_DOMAIN=saas.example.com tloomberg-saas-edge:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Install pinned Trivy scanner
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.77.0
+          cache: true
+      - name: Scan every production service image and generate CycloneDX SBOMs
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p security-artifacts
+          images=(
+            tloomberg-saas-api:ci
+            tloomberg-identity:ci
+            tloomberg-commerce:ci
+            tloomberg-market-api:ci
+            tloomberg-market-data:ci
+            tloomberg-ownership:ci
+            tloomberg-portfolio:ci
+            tloomberg-screener:ci
+            tloomberg-crm:ci
+            tloomberg-notification:ci
+            tloomberg-workspace:ci
+            tloomberg-saas-edge:ci
+          )
+          scan_failed=0
+          for image in "${images[@]}"; do
+            slug="${image%:ci}"
+            report="security-artifacts/${slug}.trivy.json"
+            sbom="security-artifacts/${slug}.sbom.cdx.json"
+            echo "::group::Trivy scan: ${image}"
+            if trivy image --scanners vuln --severity HIGH,CRITICAL \
+                --format json --output "$report" --exit-code 1 "$image"; then
+              echo "No HIGH or CRITICAL image vulnerabilities found: ${image}"
+            else
+              echo "::error::HIGH/CRITICAL vulnerability finding or scan error in ${image}"
+              scan_failed=1
+            fi
+            if ! trivy image --scanners vuln --format cyclonedx --output "$sbom" "$image"; then
+              echo "::error::CycloneDX SBOM generation failed for ${image}"
+              scan_failed=1
+            fi
+            echo "::endgroup::"
+          done
+          python - <<'PY'
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          reports = sorted(Path("security-artifacts").glob("*.trivy.json"))
+          totals = Counter()
+          rows = []
+          for report in reports:
+              data = json.loads(report.read_text(encoding="utf-8"))
+              counts = Counter()
+              for result in data.get("Results") or []:
+                  for finding in result.get("Vulnerabilities") or []:
+                      counts[finding.get("Severity", "UNKNOWN")] += 1
+              totals.update(counts)
+              rows.append((report.name.removesuffix(".trivy.json"), counts))
+          summary = Path("security-artifacts/scan-summary.md")
+          with summary.open("w", encoding="utf-8") as handle:
+              handle.write("# Container image security scan\n\n")
+              handle.write(f"Images with JSON reports: {len(reports)} / 12\n\n")
+              handle.write("| Image | Critical | High |\n|---|---:|---:|\n")
+              for name, counts in rows:
+                  handle.write(f"| {name} | {counts['CRITICAL']} | {counts['HIGH']} |\n")
+              handle.write(
+                  f"\n**Total:** {totals['CRITICAL']} Critical, "
+                  f"{totals['HIGH']} High findings.\n"
+              )
+          print(summary.read_text(encoding="utf-8"))
+          PY
+          exit "$scan_failed"
+      - name: Retain SBOMs and vulnerability reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tloomberg-sbom-and-vulnerability-reports-${{ github.run_id }}
+          path: security-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
       - name: Validate production Compose configurations
         env:
           SAAS_API_IMAGE: tloomberg-saas-api:ci
@@ -262,9 +387,9 @@ jobs:
       COMMERCE_EXPECTED_DATABASE_NAME: tloomberg_commerce_backup_test
       COMMERCE_EXPECTED_DB_NAME: tloomberg_commerce_backup_test
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
       - name: Set up Python for the migration runner
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
           python-version: "3.12"
       - name: Install PostgreSQL driver for migration runner
