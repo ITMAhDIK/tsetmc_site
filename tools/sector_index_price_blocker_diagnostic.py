@@ -454,6 +454,12 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             stage = "workbook_sheet_selection"
             defect = True
             action = "The dedicated prices sheet has an observed trading-day close and an as-of share count on the blocked date, but the adapter omits it. Add a focused real-workbook regression and consume the prices contract."
+        elif (official_price_at_stop is not None and official_fresh_trade_at_stop
+                and official_share_at_stop is None):
+            root = "point_in_time_share_count_unavailable"
+            stage = "historical_share_reconciliation"
+            defect = False
+            action = "An official daily close exists on the blocked date, but the selected workbook has no unambiguous as-of issued-share observation. Keep the price and share blockers separate."
         elif (official_price_at_stop is not None and stop_date not in adapter_rows
                 and not official_fresh_trade_at_stop):
             root = "no_trade_reference_requires_explicit_methodology"
