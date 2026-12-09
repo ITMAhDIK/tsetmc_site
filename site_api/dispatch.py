@@ -7,6 +7,7 @@ the selected API method invocation.
 """
 
 import os
+import sqlite3
 
 from .errors import ApiError
 from .market_data_client import proxy_market_data_request
@@ -120,8 +121,19 @@ def dispatch_api(api, method, path, params, body):
     # Sector indices are served from their own persisted SQLite read model.
     # This keeps the index engine independent from the HTTP/frontend layer.
     if method == "GET" and rest and rest[0] == "sector-indices":
-        from sector_index_service.read_api import SectorIndexReadService
-        connection = api.sidecar()
+        from sector_index_service.read_api import (
+            SectorIndexReadService, open_readonly_index_connection,
+        )
+        try:
+            # Never route an HTTP read through SiteApi.sidecar(): that legacy
+            # helper enables WAL mode and executes the general Sidecar schema.
+            connection = open_readonly_index_connection(
+                getattr(api, "sidecar_path", "")
+            )
+        except (FileNotFoundError, OSError, RuntimeError) as exc:
+            raise ApiError(503, "نمای فقط‌خواندنی شاخص‌ها آماده نیست: %s" % exc) from None
+        except sqlite3.Error:
+            raise ApiError(503, "پایگاه داده شاخص‌ها قابل بازشدن در حالت فقط‌خواندنی نیست.") from None
         try:
             service = SectorIndexReadService(connection)
             if rest == ["sector-indices"]:
