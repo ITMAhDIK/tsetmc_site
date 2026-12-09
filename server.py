@@ -1041,6 +1041,8 @@ def _build_dedup_twins(sidecar):
          AND q1.canon_id = q1.shareholder_id
          AND q2.canon_scheme = q2.id_scheme
          AND q2.canon_id = q2.shareholder_id
+         AND q1.ist = 'unlinked_record_id'
+         AND q2.ist = 'source_id'
          AND q1.nm = q2.nm
          AND NOT EXISTS (
              SELECT 1 FROM tmp_dedup_quant q3
