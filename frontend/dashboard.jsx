@@ -1797,18 +1797,11 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
     // --- 7. Page 4: Investor Portfolio Reconstruction ---
     function PortfolioReconstructionPage({ currency, theme, onOpenStock, dateMode, initialInvestor = '' }) {
       const [invQuery, setInvQuery] = useState('');
-      const [invSort, setInvSort] = useState('linked');
       const [investors, setInvestors] = useState([]);
       const [selectedId, setSelectedId] = useState('');
-      const [idInput, setIdInput] = useState('');
       const [asOfDate, setAsOfDate] = useState('');
       const [portfolio, setPortfolio] = useState(null);
       const [loading, setLoading] = useState(false);
-      const [compQuery, setCompQuery] = useState('');
-      const [compResults, setCompResults] = useState([]);
-      const [compSymbol, setCompSymbol] = useState('');
-      const [compHolders, setCompHolders] = useState([]);
-      const [compLoading, setCompLoading] = useState(false);
       // Historical observations are fetched only for the selected security,
       // in bounded pages; the full investor ledger is never loaded at once.
       const [historyInsCode, setHistoryInsCode] = useState('');
@@ -1819,40 +1812,15 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
 
       // Open a specific investor (e.g. clicked on a holder on the
       // dashboard): the dashboard passes "scheme:id".
-      useEffect(() => { if (initialInvestor) setSelectedId(initialInvestor); }, [initialInvestor]);
-
-      // Direct ID entry: "share_id:123456" / "ondate_share_id:123456",
-      // or a bare number (treated as share_id).
-      const applyIdInput = () => {
-        const v = idInput.trim();
-        if (!v) return;
-        setSelectedId(v.includes(':') ? v : `share_id:${v}`);
-      };
-
-      // Find an investor through a company: search the company, pick it,
-      // and its shareholders appear below -- click one to load them.
       useEffect(() => {
-        if (!compQuery.trim()) { setCompResults([]); return; }
-        const timer = setTimeout(() => {
-          apiFetch(`/api/v1/stocks/search?q=${encodeURIComponent(compQuery.trim())}&limit=8`)
-            .then(res => setCompResults(res.results || []))
-            .catch(() => {});
-        }, 200);
-        return () => clearTimeout(timer);
-      }, [compQuery]);
-
-      useEffect(() => {
-        if (!compSymbol) { setCompHolders([]); return; }
-        setCompLoading(true);
-        apiFetch(`/api/v1/stocks/${encodeURIComponent(compSymbol)}/shareholders`)
-          .then(res => setCompHolders(res.rows || []))
-          .catch(() => setCompHolders([]))
-          .finally(() => setCompLoading(false));
-      }, [compSymbol]);
+        if (!initialInvestor) return;
+        setSelectedId(initialInvestor);
+        setInvQuery(initialInvestor);
+      }, [initialInvestor]);
 
       useEffect(() => {
         const timer = setTimeout(() => {
-          apiFetch(`/api/v1/portfolios/investors?q=${encodeURIComponent(invQuery)}&limit=30&sort_by=${invSort}`)
+          apiFetch(`/api/v1/portfolios/investors?q=${encodeURIComponent(invQuery)}&limit=30&sort_by=linked`)
             .then(res => {
               const list = res.investors || [];
               setInvestors(list);
@@ -1860,7 +1828,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             });
         }, 200);
         return () => clearTimeout(timer);
-      }, [invQuery, invSort]);
+      }, [invQuery]);
 
       useEffect(() => {
         if (!selectedId) return;
@@ -1938,14 +1906,9 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             <div className="portfolio-controls-grid">
               <div className="portfolio-field">
                 <label htmlFor="portfolio-investor-search">جستجوی سرمایه‌گذار</label>
-                <input id="portfolio-investor-search" value={invQuery} onChange={e => setInvQuery(e.target.value)} placeholder="نام یا بخشی از شناسه..." />
+                <input id="portfolio-investor-search" value={invQuery} onChange={e => setInvQuery(e.target.value)} placeholder="شناسه شرکت یا سرمایه گذار" />
               </div>
-              <div className="portfolio-field">
-                <label htmlFor="portfolio-investor-sort">ترتیب نمایش نتایج</label>
-                <select id="portfolio-investor-sort" value={invSort} onChange={e => setInvSort(e.target.value)} title="مرتب‌سازی فهرست سرمایه‌گذاران">
-                  <option value="linked">بیشترین رکورد</option><option value="inferred">بیشترین لینک استنتاجی</option>
-                </select>
-              </div>
+
               <div className="portfolio-field">
                 <label htmlFor="portfolio-investor-select">سرمایه‌گذار انتخاب‌شده</label>
                 <select id="portfolio-investor-select" value={selectedId} onChange={e => setSelectedId(e.target.value)}>
@@ -1959,51 +1922,12 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
             </div>
             <div className="portfolio-controls-secondary">
               <div className="portfolio-field">
-                <label htmlFor="portfolio-direct-id">ورود مستقیم شناسهٔ منبع</label>
-                <input id="portfolio-direct-id" value={idInput} onChange={e => setIdInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') applyIdInput(); }} placeholder="مثلاً share_id:123456" className="num" title="شناسهٔ سرمایه‌گذار به شکل scheme:id — عدد خالی یعنی share_id" />
-              </div>
-              <button onClick={applyIdInput} className="portfolio-apply-button">اعمال شناسه</button>
-              <div className="portfolio-field">
                 <label htmlFor="portfolio-as-of-date">تاریخ مبنای تحلیل (اختیاری)</label>
                 <input id="portfolio-as-of-date" type="date" value={asOfDate} onChange={e => setAsOfDate(e.target.value)} className="num" title="تاریخ میلادی مبنا" />
               </div>
               {asOfDate && <span className="text-[11px] text-[var(--text-secondary)] num" aria-live="polite">{fmtGregorianDate(asOfDate)}</span>}
             </div>
             <p className="portfolio-control-help">توجه: شناسه‌های «تأییدشده» و «استنتاجی» در سامانه یک سطح اطمینان ندارند؛ مقادیر آن‌ها در خلاصهٔ پرتفوی تفکیک شده‌اند.</p>
-          </section>
-
-          <section className="portfolio-lookup-panel p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-2">
-            <div className="font-bold">شروع از روی یک شرکت</div>
-            <p className="text-[11px] text-[var(--text-secondary)]">نماد را انتخاب کنید تا فهرست سهام‌داران عمدهٔ آن شرکت نمایش داده شود؛ با انتخاب هر فرد، پرتفوی او باز می‌شود.</p>
-            <div className="flex flex-wrap gap-2">
-              <input value={compQuery} onChange={e => { setCompQuery(e.target.value); setCompSymbol(''); }} placeholder="نام یا نماد شرکت را جستجو کنید..." className="portfolio-company-search-input px-2.5 py-1.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] w-64" aria-label="جستجوی شرکت برای یافتن سهام‌داران" />
-              {compResults.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {compResults.map(r => (
-                    <button key={r.symbol} onClick={() => { setCompSymbol(r.symbol); setCompQuery(r.symbol); setCompResults([]); }} className={`px-2.5 py-1.5 rounded border border-[var(--border-subtle)] ${compSymbol === r.symbol ? 'bg-blue-600 text-white' : 'bg-[var(--bg-elevated)]'}`}>{r.symbol} — {r.company_name}</button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {compSymbol && (
-              <div className="space-y-1">
-                <div className="text-[var(--text-secondary)]">سهام‌داران عمدهٔ {compSymbol} — روی یک سهام‌دار کلیک کنید تا پرتفوی او باز شود:</div>
-                {compLoading ? (
-                  <div className="text-[var(--text-secondary)]">در حال واکشی سهام‌داران...</div>
-                ) : compHolders.length === 0 ? (
-                  <div className="text-[var(--text-secondary)]">سهام‌داری برای این نماد ثبت نشده است.</div>
-                ) : (
-                  <div className="max-h-56 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-                    {compHolders.map(h => (
-                      <div key={`${h.id_scheme}:${h.shareholder_id}`} role="button" tabIndex={0} onClick={() => setSelectedId(`${h.id_scheme}:${h.shareholder_id}`)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(`${h.id_scheme}:${h.shareholder_id}`); } }} className="py-1.5 flex justify-between gap-2 cursor-pointer hover:text-blue-400">
-                        <span className="font-semibold">{h.shareholder_name} <span className="text-[10px] text-[var(--text-secondary)] num">{h.id_scheme}:{h.shareholder_id}</span></span>
-                        <span className="num">{fmtNum(h.shares)} سهم ({fmtPct(h.ownership_percent_calculated)})</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </section>
 
           {loading ? (
@@ -2031,21 +1955,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
                 </div>
               </div>
 
-              {portfolio.identity_evidence && (
-                <section className="portfolio-identity-panel p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-1.5">
-                  <div className="font-bold">شواهد و سطح اطمینان هویت</div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">
-                    <div>وضعیت در رجیستری هویت: <IdentityBadge status={portfolio.identity_evidence.registry_identity_status} /></div>
-                    <div>نوع سهام‌دار: {portfolio.identity_evidence.shareholder_type === 'legal' ? 'حقوقی' : portfolio.identity_evidence.shareholder_type === 'individual' ? 'حقیقی' : '—'}</div>
-                    <div>اولین مشاهده: <span className="num">{fmtDate(portfolio.identity_evidence.first_seen_date_jalali)}</span> — آخرین مشاهده: <span className="num">{fmtDate(portfolio.identity_evidence.last_seen_date_jalali)}</span></div>
-                    <div>رکوردهای پیوندخورده: <span className="num">{toFa(portfolio.identity_evidence.linked_records_count)}</span> (تأییدشده: <span className="num">{toFa(portfolio.identity_evidence.verified_links_count)}</span>، استنتاجی: <span className="num">{toFa(portfolio.identity_evidence.inferred_links_count)}</span>)</div>
-                    <div>پوزیشن‌ها بر اساس سطح اطمینان — تأییدشده: <span className="num">{toFa(portfolio.identity_evidence.positions_by_tier?.confirmed || 0)}</span>، محتمل: <span className="num">{toFa(portfolio.identity_evidence.positions_by_tier?.probable || 0)}</span>، غیرقطعی: <span className="num">{toFa(portfolio.identity_evidence.positions_by_tier?.uncertain || 0)}</span></div>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    «تأییدشده» یعنی پوزیشن رکورد مستقیم همین شناسه است (یا منبع خودش هر دو شناسه را در یک ردیف گذاشته است). «محتمل» یعنی پوزیشن زیر یک شناسهٔ دوقلوی استنتاجی است: در همهٔ تاریخ‌ها تاریخ + تعداد سهام + نام دقیقاً یکسان بوده، فقط یک کاندید وجود داشته، هیچ تناقضی در هیچ تاریخی نبوده، و برای اشخاص حقیقیِ بدون نام (شخص حقیقی) حداقل دو تاریخ مستقل هم‌خوانی داشته‌اند؛ نام فقط برای بررسی سازگاری استفاده شده، نه به‌تنهایی. بقیهٔ رکوردها «غیرقطعی» هستند و در هیچ جمعی نمی‌آیند.
-                  </div>
-                </section>
-              )}
+
 
               {portfolio.sector_affinity && (
                 <section className="portfolio-sector-affinity rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden">
@@ -2136,28 +2046,20 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
                           </table>
                         </div>
                       </div>
-                      <div className="p-3 border-b border-[var(--border-subtle)]">
-                        <div className="font-bold mb-2">دسته‌بندی تجمیعی داشبورد</div>
-                        {(portfolio.sector_affinity.dashboard_categories || []).length === 0 ? (
-                          <p className="text-[11px] text-[var(--text-secondary)]">هنوز نگاشت صریحی بین گروه‌های رسمی و دسته‌های داشبورد تعریف نشده است. فایل dashboard_sector_categories.json را پس از بازبینی گروه‌ها تکمیل کنید.</p>
-                        ) : (
-                          <div className="flex flex-wrap gap-2">
-                            {portfolio.sector_affinity.dashboard_categories.map(category => (
-                              <div key={category.code} className="rounded bg-[var(--bg-elevated)] p-2 min-w-36">
-                                <div className="font-semibold">{category.label}</div>
-                                <div className="num mt-1">{fmtPct(category.current_weight_pct, 2)}</div>
-                                <div className="text-[10px] text-[var(--text-secondary)]">گرایش تاریخی: {fmtPct(category.historical_affinity_pct, 2)}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
                       <div className="p-3 text-[10px] text-[var(--text-secondary)] space-y-1">
                         <div>تعداد موقعیت ارزش‌گذاری‌شده: {fmtNum(portfolio.sector_affinity.data_quality?.valued_positions)}؛ تعارض هویت: {fmtNum(portfolio.sector_affinity.data_quality?.identity_conflicts)}؛ تعارض CISIN: {fmtNum(portfolio.sector_affinity.data_quality?.cisin_alias_conflicts)}؛ تغییرات قابل‌استفاده برای چرخش: {fmtNum(portfolio.sector_affinity.data_quality?.rotation_eligible)}.</div>
                         <div>وزن امتیاز: ۵۰٪ تخصیص فعلی، ۳۰٪ گرایش تاریخی با نیمه‌عمر شش‌ماهه و ۲۰٪ چرخش خالص ۹۰ روز اخیر. تغییر خالص تعداد سهام × قیمت مرجع است، نه قیمت اجرای معامله.</div>
                         {(portfolio.sector_affinity.warnings || []).map(warning => <div key={warning} className="text-amber-300">{warning}</div>)}
                       </div>
                     </>
+                  )}
+                </section>
+              )}
+
+              {portfolio.historical_summary && (
+                <section className="portfolio-history-panel rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden">
+                  <div className="p-3 border-b border-[var(--border-subtle)]">
+                    <h3 className="font-bold text-sm">تاریخچهٔ تمام نمادهای مشاهد                    </>
                   )}
                 </section>
               )}
@@ -2317,6 +2219,22 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
                     </div>
                   ))}
                 </div>
+              )}
+
+              {portfolio.identity_evidence && (
+                <section className="portfolio-identity-panel p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-1.5">
+                  <div className="font-bold">شواهد و سطح اطمینان هویت</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">
+                    <div>وضعیت در رجیستری هویت: <IdentityBadge status={portfolio.identity_evidence.registry_identity_status} /></div>
+                    <div>نوع سهام‌دار: {portfolio.identity_evidence.shareholder_type === 'legal' ? 'حقوقی' : portfolio.identity_evidence.shareholder_type === 'individual' ? 'حقیقی' : '—'}</div>
+                    <div>اولین مشاهده: <span className="num">{fmtDate(portfolio.identity_evidence.first_seen_date_jalali)}</span> — آخرین مشاهده: <span className="num">{fmtDate(portfolio.identity_evidence.last_seen_date_jalali)}</span></div>
+                    <div>رکوردهای پیوندخورده: <span className="num">{toFa(portfolio.identity_evidence.linked_records_count)}</span> (تأییدشده: <span className="num">{toFa(portfolio.identity_evidence.verified_links_count)}</span>، استنتاجی: <span className="num">{toFa(portfolio.identity_evidence.inferred_links_count)}</span>)</div>
+                    <div>پوزیشن‌ها بر اساس سطح اطمینان — تأییدشده: <span className="num">{toFa(portfolio.identity_evidence.positions_by_tier?.confirmed || 0)}</span>، محتمل: <span className="num">{toFa(portfolio.identity_evidence.positions_by_tier?.probable || 0)}</span>، غیرقطعی: <span className="num">{toFa(portfolio.identity_evidence.positions_by_tier?.uncertain || 0)}</span></div>
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    «تأییدشده» یعنی پوزیشن رکورد مستقیم همین شناسه است (یا منبع خودش هر دو شناسه را در یک ردیف گذاشته است). «محتمل» یعنی پوزیشن زیر یک شناسهٔ دوقلوی استنتاجی است: در همهٔ تاریخ‌ها تاریخ + تعداد سهام + نام دقیقاً یکسان بوده، فقط یک کاندید وجود داشته، هیچ تناقضی در هیچ تاریخی نبوده، و برای اشخاص حقیقیِ بدون نام (شخص حقیقی) حداقل دو تاریخ مستقل هم‌خوانی داشته‌اند؛ نام فقط برای بررسی سازگاری استفاده شده، نه به‌تنهایی. بقیهٔ رکوردها «غیرقطعی» هستند و در هیچ جمعی نمی‌آیند.
+                  </div>
+                </section>
               )}
             </>
           )}
