@@ -15,6 +15,18 @@ on:
       - 'tests/test_sector_index_phase3_checkpoint.py'
       - 'tests/test_sector_index_phase4_validation.py'
       - 'tests/test_sector_index_phase5_api.py'
+      - 'tools/sector_index_runtime_database_identity.py'
+      - 'tools/sector_index_staging_readiness.py'
+      - 'tools/stage_sector_index_export.py'
+      - 'tests/test_sector_index_runtime_database_identity.py'
+      - 'tests/test_sector_index_staging_readiness.py'
+      - 'tests/test_sector_index_stage_export_cli.py'
+      - 'tools/sector_index_runtime_database_identity.py'
+      - 'tools/sector_index_staging_readiness.py'
+      - 'tools/stage_sector_index_export.py'
+      - 'tests/test_sector_index_runtime_database_identity.py'
+      - 'tests/test_sector_index_staging_readiness.py'
+      - 'tests/test_sector_index_stage_export_cli.py'
       - 'tests/architecture/test_api_contract.py'
       - 'tests/architecture/test_public_market_api.py'
   pull_request:
@@ -46,8 +58,8 @@ jobs:
           python-version: '3.12'
       - name: Install test runner
         run: python -m pip install pytest
-      - name: Compile index and API modules
-        run: python -m compileall -q sector_index_service site_api
+      - name: Compile index, API and operator tools
+        run: python -m compileall -q sector_index_service site_api tools/sector_index_runtime_database_identity.py tools/sector_index_staging_readiness.py tools/stage_sector_index_export.py
       - name: Phase 0 audit regressions
         run: python -m pytest -q tests/test_sector_index_phase0_audit.py
       - name: Phase 1 engine and integration regressions
@@ -60,5 +72,11 @@ jobs:
         run: python -m pytest -q tests/test_sector_index_phase4_validation.py
       - name: Phase 5 storage and API integration
         run: python -m pytest -q tests/test_sector_index_phase5_api.py
+      - name: Read-only operator audit and isolated staging CLIs
+        run: >-
+          python -m pytest -q
+          tests/test_sector_index_runtime_database_identity.py
+          tests/test_sector_index_staging_readiness.py
+          tests/test_sector_index_stage_export_cli.py
       - name: Existing HTTP API contract and public read-only regressions
         run: python -m pytest -q tests/architecture/test_api_contract.py tests/architecture/test_public_market_api.py
