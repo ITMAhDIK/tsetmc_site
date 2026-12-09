@@ -138,6 +138,13 @@ def resolve_date_rows(live, ins_code, date_g, rows):
              if len(g["members"]) == 1 and g["shares"] is not None
              and g["members"][0]["id_scheme"] in (
                  "ondate_share_id", "share_id")
+             and (
+                 (g["members"][0]["id_scheme"] == "ondate_share_id"
+                  and g["identity_status"] == "unlinked_record_id")
+                 or
+                 (g["members"][0]["id_scheme"] == "share_id"
+                  and g["identity_status"] == "source_id")
+             )
              and g["group_key"] == "%s:%s" % (
                  g["members"][0]["id_scheme"],
                  g["members"][0]["shareholder_id"])]
