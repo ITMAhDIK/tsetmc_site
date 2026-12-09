@@ -209,6 +209,108 @@ def _read_price_history(ws, warnings: list[str], instrument_id: str) -> dict[str
     return result
 
 
+
+def _flag(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y"}
+
+
+def _read_official_price_history(
+    ws, warnings: list[str], instrument_id: str
+) -> dict[str, float]:
+    """Read the Provider's dedicated raw TSETMC daily-price sheet.
+
+    Only an explicitly observed, traded, raw-unadjusted official p_closing
+    from ClosingPrice/GetClosingPriceDailyList is eligible as a fresh close.
+    A no_trade_reference row is evidence of a reference value, not a new
+    traded-price observation; it remains excluded unless a separate approved
+    no-trade methodology is introduced.
+    """
+    headers, indexes = _sheet_headers(ws)
+    required = {
+        "ins_code", "date_gregorian", "date_jalali", "p_closing",
+        "is_trading_day", "price_basis", "source_endpoint", "data_status",
+    }
+    missing = sorted(required - set(indexes))
+    if missing:
+        raise WorkbookDatasetError(
+            f"{instrument_id}: prices sheet missing required official-price columns {missing}"
+        )
+    max_column = max(indexes[name] for name in required) + 1
+    prices: dict[str, set[float]] = defaultdict(set)
+    rejected: Counter[str] = Counter()
+
+    for row in ws.iter_rows(min_row=2, max_col=max_column, values_only=True):
+        if not any(value is not None and value != "" for value in row):
+            continue
+
+        row_id = str(row[indexes["ins_code"]] or "").strip()
+        if row_id != instrument_id:
+            rejected["instrument_id_mismatch"] += 1
+            continue
+
+        day = _iso(row[indexes["date_gregorian"]])
+        jalali_day = _jalali_to_iso(row[indexes["date_jalali"]])
+        if day is None or jalali_day is None:
+            rejected["invalid_date"] += 1
+            continue
+        if day != jalali_day:
+            rejected["jalali_gregorian_date_mismatch"] += 1
+            continue
+
+        basis = str(row[indexes["price_basis"]] or "").strip().lower()
+        if basis != "raw_unadjusted_official_close":
+            rejected["unsupported_price_basis"] += 1
+            continue
+
+        endpoint = str(row[indexes["source_endpoint"]] or "").strip().lower()
+        if endpoint != "closingprice/getclosingpricedailylist":
+            rejected["unexpected_source_endpoint"] += 1
+            continue
+
+        status = str(row[indexes["data_status"]] or "").strip().lower()
+        is_trading_day = _flag(row[indexes["is_trading_day"]])
+        if status != "observed" or not is_trading_day:
+            if status == "no_trade_reference" or not is_trading_day:
+                rejected["no_trade_reference"] += 1
+            else:
+                rejected["unverified_data_status"] += 1
+            continue
+
+        close = _positive(row[indexes["p_closing"]])
+        if close is None:
+            rejected["invalid_or_nonpositive_p_closing"] += 1
+            continue
+        prices[day].add(round(close, 8))
+
+    result: dict[str, float] = {}
+    conflicts = 0
+    duplicates = 0
+    for day, values in sorted(prices.items()):
+        if len(values) != 1:
+            conflicts += 1
+            continue
+        result[day] = next(iter(values))
+
+    if rejected:
+        warnings.append(
+            f"{instrument_id}: dedicated prices sheet rejected rows by reason "
+            f"{dict(sorted(rejected.items()))}"
+        )
+    if conflicts:
+        warnings.append(
+            f"{instrument_id}: dedicated prices sheet has {conflicts} conflicting same-day close date(s); excluded"
+        )
+    if duplicates:
+        warnings.append(
+            f"{instrument_id}: dedicated prices sheet removed {duplicates} identical duplicate row(s)"
+        )
+    return result
+
+
 def _read_share_history(
     ws, warnings: list[str], instrument_id: str
 ) -> tuple[dict[str, float], set[str]]:
@@ -387,7 +489,25 @@ def load_workbook_dataset(
                 )
             if "holdings_history" not in workbook.sheetnames or "company_history" not in workbook.sheetnames:
                 raise WorkbookDatasetError(f"{instrument_id}: required history worksheet is missing")
-            prices = _read_price_history(workbook["holdings_history"], warnings, instrument_id)
+            if "prices" in workbook.sheetnames:
+                # Prefer the Provider's dedicated, provenance-labelled daily-price
+                # projection. Do not fall back to shareholder-row prices when this
+                # sheet exists but has no usable observations: that would conceal a
+                # broken or incomplete official-price export.
+                prices = _read_official_price_history(
+                    workbook["prices"], warnings, instrument_id
+                )
+            else:
+                # Backward compatibility for the owner-selected legacy 47-file
+                # shareholder-history sample, which predates the dedicated prices
+                # worksheet. This path is not a complete daily-price archive.
+                warnings.append(
+                    f"{instrument_id}: prices worksheet absent; using legacy "
+                    "holdings_history.price observations only"
+                )
+                prices = _read_price_history(
+                    workbook["holdings_history"], warnings, instrument_id
+                )
             share_history, conflicting_share_dates = _read_share_history(
                 workbook["company_history"], warnings, instrument_id
             )
