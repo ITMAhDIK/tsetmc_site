@@ -306,10 +306,13 @@ class PortfolioService:
                     "sector_labels": sorted(stat["groups"]),
                     "degree": 0,
                 })
+            all_degrees = {node["id"]: 0 for node in all_nodes}
+            for edge in edge_map.values():
+                all_degrees[edge["from"]] = all_degrees.get(edge["from"], 0) + 1
+                all_degrees[edge["to"]] = all_degrees.get(edge["to"], 0) + 1
             all_nodes.sort(
                 key=lambda node: (
-                    -sum(1 for edge in edge_map.values()
-                         if edge["from"] == node["id"] or edge["to"] == node["id"]),
+                    -all_degrees.get(node["id"], 0),
                     -node["event_count"], -node["linked_records_count"], node["id"]
                 )
             )
