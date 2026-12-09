@@ -140,7 +140,7 @@ The existing Site calculation adapter may read current classification and will l
 
 ## Snapshot consistency and operational guard
 
-The holder repository includes tools/create_sector_index_snapshot.py. It copies only the tables/rows needed for this export into a new, small scoped SQLite snapshot under a single read transaction. It does not copy the entire source database, shareholder histories or HTTP cache. It monitors elapsed read time and source WAL growth, refuses to overwrite, requires a free-space floor, and checks the new snapshot's integrity before publishing it.
+The holder repository includes tools/create_sector_index_snapshot.py. It copies only the tables/rows needed for this export into a new, small scoped SQLite snapshot under a single read transaction. It does not copy the entire source database, shareholder histories or HTTP cache. Before the read-only connection is opened, it requires pre-existing readable -wal and -shm sidecars; it refuses to create or repair source-side sidecar files. It monitors elapsed read time and source WAL growth, refuses to overwrite, requires a free-space floor, stores origin lineage metadata inside the snapshot, and checks the new snapshot's integrity before publishing it.
 
 A scoped read transaction can still delay WAL checkpoint progress while it runs. Production use is blocked until the operator verifies active paths, disk capacity, live load, concurrent writers and WAL size, and selects conservative time/WAL caps for an off-peak run. No live snapshot was produced in this integration session.
 
