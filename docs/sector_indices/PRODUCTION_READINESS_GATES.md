@@ -107,7 +107,7 @@ Accept only when:
 
 Synthetic benchmark tests are not official parity.
 
-**Current status:** pending_methodology_alignment; no archived official histories/parity proof is available to this audit.
+**Current status:** pending_methodology_alignment. Offline candidate and methodology-behavior regressions passed in run 48396278484, but no archived official history, owner-approved methodology alignment, or numerical official parity proof is available.
 
 ### Phase 5 — storage/API
 
@@ -122,7 +122,7 @@ Accept only when:
 - Old unqualified active rows are never promoted to verified.
 - API reader/writer physical DB identity is verified on the deployed host.
 
-**Current status:** route-level read-only code/test added; current CI and production identity report pending.
+**Current status:** route-level read-only behavior and isolated staging CLIs passed the Phase 0–5 regression in run 48395825282. Production reader/writer physical identity remains blocked pending host/container evidence.
 
 ### Phase 6 — dashboard
 
@@ -135,7 +135,7 @@ Accept only when:
 - Blocked Total Return and incompatible benchmark comparisons remain unavailable.
 - Loading/error/empty states and mobile/browser smoke tests pass against intended deployment API.
 
-**Current status:** status-aware UI changes implemented; current Node tests and deployed browser verification pending.
+**Current status:** UI data-contract tests, embedded JSX parsing and Phase 0–5 regressions passed in run 48396147905. Deployed browser verification against the production API remains outstanding.
 
 ### Phase 7 — advanced analytics
 
@@ -149,7 +149,23 @@ Accept only when:
 - Historical window completeness and data-quality status accompany rankings.
 - Synthetic tests and live staged-data reconciliation pass.
 
-**Current status:** calculations exist; official benchmark and verified histories remain blockers.
+**Current status:** Phase 7 analytics tests and Phase 0–6 regressions passed in run 48396501779. Official benchmark alignment and verified historical input coverage remain blockers.
+
+## 3A. Latest repository CI evidence (2026-12-10)
+
+These are distinct GitHub Actions runs on the named branch commits; a passing CI run validates the tested code paths, not live production data.
+
+| Scope | Run | Tested commit | Result |
+|---|---|---|---|
+| Provider snapshot/export + full project tests | [48394856535](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48394856535) | `f7027d328917e0f24d083cc6731168ef0bc7b229` | Success |
+| Site Phase 0–5 and operator/staging CLI regression | [48395825282](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48395825282) | `37e6e0cf38a4ad9fe5f768a49195134e2e5bf7a0` | Success |
+| Dedicated Phase 0 exact-47 workbook audit | [48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376) | `f270abdf0c4c108fe2180899efeb72589912d817` | In progress at update time; previous attempt's workbook step was cancelled |
+| Phase 1–3 exact-47 real-workbook integration | [48396535206](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396535206) | `4bdad85724594ef65f3ee6b27e63e7174da32a75` | Success; partial data coverage |
+| Phase 4 behavioral/offline benchmark validation | [48396278484](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396278484) | `2fe690cb54de2e7e491f633389389e85deccbec8` | Success; not official numerical parity |
+| Phase 6 UI contract/JSX and Phase 0–5 regression | [48396147905](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396147905) | `d82fb6e87e14541e02d6e7286b9c6d9b8f186bff` | Success; not deployed browser verification |
+| Phase 7 analytics + Phase 0–6 regression | [48396501779](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396501779) | `c8b2f8551ffab1b7c71c1bf2b725ea857b5f0caa` | Success |
+
+The exact-47 manifests were compared directly: both contain 47 unique filenames and identical expected byte sizes, sourced from dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`. The 249-workbook and scale workflows remain manual-dispatch-only; none was run as part of this work.
 
 ## 4. Group and date-range readiness matrix
 
