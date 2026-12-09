@@ -17,8 +17,8 @@ No branch was merged, reset, rebased or force-pushed. No changes were made to ei
 
 Current branch heads at final review:
 
-- holders `feature/sector-index-export-integration`: `3ee88cd9159bba482ddce05be1f8fc7b828c60bb`.
-- site `own_index`: `2da941cf9fe20ea397e032baa5094f05d2a904de`.
+- holders `feature/sector-index-export-integration`: `3684e5d31ddf62b60909265dd18e2544d7154879`.
+- site `own_index`: `70221257973f778277d42967991b5099a822d477` before this final documentation-only audit update.
 - holders `main` remained at `6edc8b60fc8701b40a322454e0dd27a07bf490c0`.
 - site `main` remained at `d2505d1214ad86edde0fec27e43665f4f849bfd0`.
 
@@ -146,8 +146,8 @@ Total Return remains blocked while verified cash-dividend events are missing. Ph
 
 Latest completed CI on the current feature branch:
 
-- Run [48382531725](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48382531725), commit `3ee88cd9159bba482ddce05be1f8fc7b828c60bb`: **10 focused snapshot/export tests passed**; **500 full project tests passed**.
-- The focused set covers WAL-scoped snapshot behavior, read-only source access, preservation of the main database and WAL byte hashes, sidecar-size preservation, source-lineage metadata, manifest/checksum export, source row-basis preservation and related guards.
+- Run [48383274388](https://github.com/ITMAhDIK/tsetmc_holders/actions/runs/48383274388), commit `3684e5d31ddf62b60909265dd18e2544d7154879`: **10 focused snapshot/export tests passed**; **500 full project tests passed**.
+- The focused set covers WAL-scoped snapshot behavior, read-only source access, preservation of the main database and WAL byte hashes, sidecar-size preservation, source-lineage metadata, manifest/checksum export, source row-basis preservation, safe no-overwrite publication and related guards.
 - The test uses a small synthetic SQLite fixture. It is not a production database audit.
 
 Intermediate failed CI attempts during development exposed and corrected:
@@ -162,8 +162,8 @@ The final successful run is after those corrections. The snapshot helper require
 
 Latest completed export-contract adapter CI:
 
-- Run [48382216126](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48382216126), commit `c6ae97c23df9c145ce7868fb7b845f9a2ef9f6be`: **6 export-contract tests passed** and **24 existing sector-index engine tests passed**.
-- The workflow compiles the adapter, validates and stages a synthetic bundle, requires scoped-snapshot origin lineage, checks duplicate-key rejection, and loads staged inputs through the existing SQLite read adapter.
+- Run [48383299203](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48383299203), commit `70221257973f778277d42967991b5099a822d477`: **6 export-contract tests passed** and **24 existing sector-index engine tests passed**.
+- The workflow compiles the adapter, validates and stages a synthetic bundle, requires scoped-snapshot origin lineage, checks duplicate-key rejection and no-overwrite publication, and loads staged inputs through the existing SQLite read adapter.
 - The current `own_index` branch head is ahead of this test commit due to documentation-only updates; no later executable adapter/test change is present after the passing run.
 
 Existing Phase 0–5 and Phase 4 regression workflows on `own_index` also passed on earlier commits (including Phase 0–5 run [48377791757](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791757) and Phase 4 run [48377791781](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791781)). Those are code/fixture regression results, not proof of live source coverage or benchmark methodology alignment.
