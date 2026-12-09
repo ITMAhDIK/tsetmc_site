@@ -6,39 +6,9 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "docs/**"
-      - "frontend/**"
-      - "scripts/build_pages.mjs"
-      - "tests/pages/**"
-      - "server.py"
-      - "ai_studio_code.html"
-      - "tests/test_screener_export_xlsx.py"
-      - "saas_core/**"
-      - "tests/saas/**"
-      - "ui-refresh.css"
-      - ".github/workflows/pages-investor-preview.yml"
-      - "sector_affinity.py"
-      - "docs/data/instrument_sectors.json"
-      - "docs/data/dashboard_sector_categories.json"
   pull_request:
     branches:
       - main
-    paths:
-      - "docs/**"
-      - "frontend/**"
-      - "scripts/build_pages.mjs"
-      - "tests/pages/**"
-      - "server.py"
-      - "ai_studio_code.html"
-      - "tests/test_screener_export_xlsx.py"
-      - "saas_core/**"
-      - "tests/saas/**"
-      - "ui-refresh.css"
-      - ".github/workflows/pages-investor-preview.yml"
-      - "sector_affinity.py"
-      - "docs/data/instrument_sectors.json"
-      - "docs/data/dashboard_sector_categories.json"
   workflow_dispatch:
 
 permissions:
@@ -295,9 +265,23 @@ jobs:
         with:
           path: docs
 
+  quality-gate:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    name: Required full Python and PostgreSQL test suite
+    uses: ./.github/workflows/python-tests.yml
+    permissions:
+      contents: read
+
+  security-gate:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    name: Required security, secrets, image and SBOM checks
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+
   deploy:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: [build, quality-gate, security-gate]
     runs-on: ubuntu-latest
     permissions:
       pages: write
