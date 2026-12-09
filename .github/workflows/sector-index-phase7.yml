@@ -55,3 +55,5 @@ jobs:
           for(const script of scripts) parse(script,{sourceType:'script',plugins:['jsx']});
           console.log('Embedded JSX parse passed');
           JS
+
+# Current remediation regression trigger: 2026-12-09 exact-scope and readiness gates.
