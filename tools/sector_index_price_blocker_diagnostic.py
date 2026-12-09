@@ -45,6 +45,9 @@ def _git_blob_sha(path: Path) -> str:
 def summarize_price_rows(rows: list[dict[str, Any]], stop_date: str) -> dict[str, Any]:
     daily_values: dict[str, Counter] = defaultdict(Counter)
     raw_positive_dates = []
+    invalid_price_dates: set[str] = set()
+    price_date_mismatch_dates: set[str] = set()
+    jalali_gregorian_mismatch_dates: set[str] = set()
     price_fields, endpoints = Counter(), Counter()
     exchange_flags, entry_statuses, change_statuses = Counter(), Counter(), Counter()
     raw_price_rows = positive_rows = invalid_rows = missing_prices = 0
@@ -62,6 +65,9 @@ def summarize_price_rows(rows: list[dict[str, Any]], stop_date: str) -> dict[str
         price = _positive(raw_price)
         if price is None:
             invalid_rows += 1
+            invalid_day = _iso(row.get("date_gregorian"))
+            if invalid_day is not None:
+                invalid_price_dates.add(invalid_day)
             continue
         positive_rows += 1
         for field, counter in (
@@ -87,6 +93,7 @@ def summarize_price_rows(rows: list[dict[str, Any]], stop_date: str) -> dict[str
         if day is not None and jalali_day is not None:
             if day != jalali_day:
                 jalali_gregorian_mismatches += 1
+                jalali_gregorian_mismatch_dates.add(day)
         elif row.get("date") not in (None, "") or raw_day not in (None, ""):
             jalali_uncheckable += 1
 
@@ -98,6 +105,7 @@ def summarize_price_rows(rows: list[dict[str, Any]], stop_date: str) -> dict[str
             continue
         if day != price_day:
             price_date_mismatches += 1
+            price_date_mismatch_dates.add(day)
             continue
         daily_values[day][round(price, 8)] += 1
 
@@ -121,7 +129,10 @@ def summarize_price_rows(rows: list[dict[str, Any]], stop_date: str) -> dict[str
         "rows_with_missing_price_date": missing_price_date,
         "price_date_parse_error_rows": bad_price_date,
         "positive_price_rows_with_price_date_mismatch": price_date_mismatches,
+        "price_date_mismatch_dates": sorted(price_date_mismatch_dates),
+        "invalid_price_dates": sorted(invalid_price_dates),
         "jalali_vs_gregorian_date_mismatch_rows": jalali_gregorian_mismatches,
+        "jalali_vs_gregorian_mismatch_dates": sorted(jalali_gregorian_mismatch_dates),
         "date_crosscheck_uncheckable_rows": jalali_uncheckable,
         "duplicate_same_day_same_value_rows_removed": duplicate_rows,
         "conflicting_same_day_dates": conflict_days,
@@ -198,6 +209,7 @@ def summarize_official_prices_sheet(ws, stop_date: str) -> dict[str, Any]:
     invalid = date_errors = valid_rows = 0
     data_status, price_basis, trading_flags, endpoints = Counter(), Counter(), Counter(), Counter()
     local_rows = []
+    metadata_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
     target = date.fromisoformat(stop_date)
     radius_start = target.fromordinal(max(1, target.toordinal() - 4))
     radius_end = target.fromordinal(target.toordinal() + 4)
@@ -226,17 +238,24 @@ def summarize_official_prices_sheet(ws, stop_date: str) -> dict[str, Any]:
                 if value is not None:
                     counter[str(value).strip() or "<blank>"] += 1
         current = date.fromisoformat(day)
+        row_meta = {
+            "data_status": row[indexes["data_status"]] if "data_status" in indexes else None,
+            "price_basis": row[indexes["price_basis"]] if "price_basis" in indexes else None,
+            "is_trading_day": row[indexes["is_trading_day"]] if "is_trading_day" in indexes else None,
+            "source_endpoint": row[indexes["source_endpoint"]] if "source_endpoint" in indexes else None,
+        }
+        metadata_by_date[day].append(row_meta)
         if radius_start <= current <= radius_end:
-            local_rows.append({
-                "date": day, "p_closing": close,
-                "data_status": row[indexes["data_status"]] if "data_status" in indexes else None,
-                "price_basis": row[indexes["price_basis"]] if "price_basis" in indexes else None,
-                "is_trading_day": row[indexes["is_trading_day"]] if "is_trading_day" in indexes else None,
-                "source_endpoint": row[indexes["source_endpoint"]] if "source_endpoint" in indexes else None,
-            })
+            local_rows.append({"date": day, "p_closing": close, **row_meta})
     accepted = {day: next(iter(values)) for day, values in daily.items() if len(values) == 1}
     conflicts = sorted(day for day, values in daily.items() if len(values) > 1)
     duplicates = sum(max(0, count - 1) for values in daily.values() for count in values.values())
+    daily_metadata = {}
+    for day, metas in metadata_by_date.items():
+        unique = {json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str) for meta in metas}
+        daily_metadata[day] = metas[0] if len(unique) == 1 else {
+            "status": "conflicting_metadata", "rows": len(metas)
+        }
     return {
         "present": True,
         "status": "parsed" if not missing else "missing_required_columns",
@@ -250,7 +269,9 @@ def summarize_official_prices_sheet(ws, stop_date: str) -> dict[str, Any]:
         "earliest_valid_price_date": min(accepted) if accepted else None,
         "latest_valid_price_date": max(accepted) if accepted else None,
         "accepted_price_on_reported_stop": accepted.get(stop_date),
+        "accepted_price_metadata_on_reported_stop": daily_metadata.get(stop_date),
         "accepted_price_dates_after_stop": [x for x in sorted(accepted) if x > stop_date][:30],
+        "daily_metadata": daily_metadata,
         "data_status_counts": dict(data_status),
         "price_basis_counts": dict(price_basis),
         "is_trading_day_counts": dict(trading_flags),
@@ -423,11 +444,22 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
         share_at_stop = shares_asof.get(stop_date)
         official_price_at_stop = official_prices.get(stop_date)
         official_share_at_stop = official_prices_asof.get(stop_date)
-        if official_price_at_stop is not None and official_share_at_stop is not None and stop_date not in adapter_rows:
+        official_meta_at_stop = official_price_summary.get("daily_metadata", {}).get(stop_date) or {}
+        official_status_at_stop = str(official_meta_at_stop.get("data_status") or "").strip().lower()
+        official_trading_flag = str(official_meta_at_stop.get("is_trading_day") or "").strip().lower() in {"1", "true", "yes"}
+        official_fresh_trade_at_stop = official_status_at_stop == "observed" or official_trading_flag
+        if (official_price_at_stop is not None and official_share_at_stop is not None
+                and stop_date not in adapter_rows and official_fresh_trade_at_stop):
             root = "dedicated_prices_sheet_ignored_by_adapter"
             stage = "workbook_sheet_selection"
             defect = True
-            action = "The workbook has a valid official daily close and as-of shares on the blocked date, but the adapter reads holdings_history instead of prices. Add a real-workbook regression and consume the prices contract."
+            action = "The dedicated prices sheet has an observed trading-day close and an as-of share count on the blocked date, but the adapter omits it. Add a focused real-workbook regression and consume the prices contract."
+        elif (official_price_at_stop is not None and stop_date not in adapter_rows
+                and not official_fresh_trade_at_stop):
+            root = "no_trade_reference_requires_explicit_methodology"
+            stage = "price_eligibility_policy"
+            defect = False
+            action = "The prices sheet has a no-trade reference value, not a recorded traded close. Apply only an explicitly approved no-trade/reference-price policy; do not silently treat it as a fresh traded observation."
         elif price_at_stop is not None and share_at_stop is None:
             root = "point_in_time_share_count_unavailable"
             stage = "historical_share_reconciliation"
@@ -438,16 +470,31 @@ def diagnose(dataset_root: Path, manifest_path: Path, phase0_manifest_path: Path
             stage = "adapter_output_construction"
             defect = True
             action = "Add a focused regression for this raw row and correct the adapter if it meets the documented contract."
+        elif price_at_stop is None and stop_date in price_summary["conflicting_same_day_dates"]:
+            root = "conflicting_same_day_price_values"
+            stage = "same_day_deduplication"
+            defect = False
+            action = "Keep conflicting same-day prices rejected; obtain authoritative resolution for the exact conflict."
+        elif price_at_stop is None and stop_date in price_summary["price_date_mismatch_dates"]:
+            root = "price_date_does_not_match_gregorian_observation_date"
+            stage = "price_date_alignment"
+            defect = False
+            action = "Verify source date semantics before changing normalization; do not promote a mismatched-date value to a fresh close."
+        elif price_at_stop is None and stop_date in price_summary["jalali_vs_gregorian_mismatch_dates"]:
+            root = "jalali_gregorian_date_mismatch"
+            stage = "date_normalization"
+            defect = False
+            action = "Resolve the source date inconsistency from authoritative evidence; do not choose one calendar value arbitrarily."
+        elif price_at_stop is None and stop_date in price_summary["invalid_price_dates"]:
+            root = "invalid_or_nonpositive_price_value"
+            stage = "price_numeric_validation"
+            defect = False
+            action = "Keep the invalid close rejected; correct only if the exact source cell proves a parser defect."
         elif price_at_stop is None and explicit_at_stop:
             root = "explicit_source_price_gap"
             stage = "source_price_observation"
             defect = False
-            action = "Acquire the missing close from an authoritative daily-price source or keep the group blocked."
-        elif price_at_stop is None and price_summary["positive_price_rows_with_price_date_mismatch"] > 0:
-            root = "no_same_day_price_at_stop_with_other_price_date_mismatches"
-            stage = "price_date_alignment"
-            defect = False
-            action = "Review the mismatched rows against source semantics; do not relabel a prior close as a fresh observation."
+            action = "The workbook explicitly records no price on this date; obtain an authoritative daily price or retain the block."
         elif price_at_stop is None:
             root = "no_same_day_source_price_observation_at_stop"
             stage = "source_price_observation"
