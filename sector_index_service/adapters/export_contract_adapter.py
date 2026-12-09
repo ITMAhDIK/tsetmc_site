@@ -151,6 +151,19 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], dict[str, str]]:
         raise ExportBundleError("manifest must state price_units, currency, and unit_verification_status")
     if manifest.get("unit_verification_status") not in {"verified", "unverified"}:
         raise ExportBundleError("unsupported unit_verification_status")
+    origin = manifest.get("source_database", {}).get("origin")
+    if origin is not None:
+        if not isinstance(origin, dict):
+            raise ExportBundleError("manifest source_database.origin must be an object")
+        for field in ("source_snapshot_id", "source_schema_sha256", "snapshot_type", "source_filename"):
+            if not origin.get(field):
+                raise ExportBundleError(f"manifest source_database.origin.{field} is required")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(origin["source_snapshot_id"])):
+            raise ExportBundleError("manifest origin source_snapshot_id must be a SHA-256 token")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(origin["source_schema_sha256"])):
+            raise ExportBundleError("manifest origin source_schema_sha256 must be a SHA-256 digest")
+        if origin["snapshot_type"] != "scoped_eligible_ordinary_equity":
+            raise ExportBundleError("unsupported scoped snapshot type in manifest origin")
     records = manifest.get("datasets")
     if not isinstance(records, list):
         raise ExportBundleError("manifest.datasets must be an array")
@@ -586,6 +599,12 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
             meta = {
                 "contract_version": CONTRACT_VERSION,
                 "snapshot_id": manifest.get("source_database",{}).get("snapshot_id"),
+                "origin_snapshot_id": (manifest.get("source_database",{}).get("origin") or {}).get("source_snapshot_id",""),
+                "origin_database_filename": (manifest.get("source_database",{}).get("origin") or {}).get("source_filename",""),
+                "origin_schema_sha256": (manifest.get("source_database",{}).get("origin") or {}).get("source_schema_sha256",""),
+                "origin_user_version": str((manifest.get("source_database",{}).get("origin") or {}).get("source_user_version","")),
+                "origin_journal_mode": (manifest.get("source_database",{}).get("origin") or {}).get("source_journal_mode",""),
+                "origin_wal_growth_bytes": str((manifest.get("source_database",{}).get("origin") or {}).get("source_wal_growth_bytes","")),
                 "manifest_sha256": _sha256(root/"manifest.json"),
                 "source_repository_commit": manifest.get("source_repository_commit"),
                 "source_schema_version": str(manifest.get("schema_version")),
