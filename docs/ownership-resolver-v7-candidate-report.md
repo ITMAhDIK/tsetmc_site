@@ -80,3 +80,28 @@ A candidate-only diagnostic was added before making any further ownership-calcul
 **Local execution is pending.** Run the commands in `docs/ownership-integrity-audit.md` on the workstation, then share the JSON output. Do not modify the resolver based only on these static findings. The audit's raw totals are diagnostic and do not represent final identity-resolved ownership.
 
 This addition does not change the Sidecar schema/version and does not authorize a Sidecar rebuild, canary, production DB write, deployment, or merge. PR #2 remains Draft.
+
+
+## Mainline correction — exact over-100% holder-pair reconciliation (2026-12-09)
+
+The mainline resolver now handles the case where the same holder is present
+once as an unlinked `ondate_share_id` row and once as a stable `share_id`
+row, but neither row has enough cross-date evidence for a persistent xref.
+
+The date-level fallback is deliberately narrow:
+- The row must be an unlinked record ID on the on-date side and a self/source ID
+  on the stable side; already-ambiguous identities are not overridden.
+- Both rows must have exactly the same share count and normalized registry
+  name, with exactly one candidate on each identity scheme for that amount.
+- All unique candidate pairs are considered together. Sub-majority pairs are
+  collapsed only when the pre-resolution sum is above issued shares and
+  removing one copy of every candidate pair brings the sum to at most issued
+  shares. Strict-majority twins retain the existing rule.
+- If these conditions are not met, rows stay separate and the over-100% or
+  unresolved status remains visible. The result is not clamped and no
+  persistent shareholder identity link is created.
+
+The daily Sidecar SQL resolver and the live Ownership endpoint use the same
+rule. The readiness marker is now
+`resolved-v2-over100-exact-pairs`, which forces a complete Sidecar refresh
+before existing projections can be served under the new calculation.
