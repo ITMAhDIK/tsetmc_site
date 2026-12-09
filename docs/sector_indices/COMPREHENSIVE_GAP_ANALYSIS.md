@@ -75,7 +75,7 @@ Index writer schema creation belongs to writer initialization. HTTP GET must not
 | Feature / phase | Implemented? | Tests passed? | Production evidence? | Remaining gap |
 |---|---|---|---|---|
 | Phase 0 — audit contracts | Yes: Site Phase 0 audit and Provider source audit report schema, table metrics, universe and classification reconciliation. Runtime identity tool added. | Earlier synthetic audit tests passed; new identity/readiness tests await current CI. | No | Operator must run against paths proven to be active and measure current universe/coverage. |
-| Phase 0 — workbook scope | Exact 47-file manifest and matching TSV are pinned; appended 48th file removed. | Current exact-47 rerun pending. | No | Await the current 47-file Phase 0/1–3 workflow. |
+| Phase 0 — workbook scope | Dedicated exact-47 audit run 48408252376 succeeded: 47 files, 651,422,876 bytes, all required eight-sheet schemas valid. | Exact-47 Phase 0 workbook audit passed; structural evidence only. | No | None of the selected workbooks has a dedicated prices sheet; this does not certify daily-price coverage or production SQLite. |
 | Phase 1 — four-series engine | Yes: cap/equal × price/total-return foundations, base 1000 and weighting models. | Historical controlled engine suite passed. | No | Inputs, units, membership and events remain provisional; current gate changes require CI rerun. |
 | Phase 2 — membership/events | Yes: effective-dated membership repository, event adapter and supported event types. | Historical Phase 2 tests passed. | No | No authoritative historical classification feed or complete real-world event set is proven. |
 | Phase 3 — backfill | Yes: checkpoints, fingerprints, resume, rebuild and failure ledger. | Historical Phase 3 tests passed; new price-only/TR re-enable tests await CI. | No | Validate enabled-series transition, actual source coverage and physical SQLite scale. |
@@ -123,10 +123,20 @@ The export/audit use ins_code as identity. Ticker names are descriptive only. Ev
 
 ### Price history
 
-- The export selects raw, unadjusted official close (p_closing) from trading_days.
+- The Provider export selects raw, unadjusted official close (p_closing) from persisted trading_days and writes it to a dedicated prices worksheet with endpoint, source URL, retrieval timestamp and trading-day/data-status metadata.
 - The source contract says currency and price units are unverified. Numerical returns do not establish price unit/currency or production methodology approval.
 - Missing rows are not automatically holidays, no-trade dates, suspensions, pre-listing periods, delistings or ingestion failures.
 - Adjusted-close observations remain separate; the engine must not use adjusted prices and also apply the same event through the divisor.
+
+### Exact-47 sample price coverage and adapter compatibility (2026-12-10)
+
+The dedicated Phase 0 exact-47 artifact for run [48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376) was inspected directly. It records exactly the legacy eight workbook sheets for all 47 files; **none of the 47 selected workbooks contains a separate `prices` worksheet**. All nine blocked instruments do have `holdings_history` and `company_history` rows extending into Jalali 1405/08, but this is holder-snapshot coverage, not proof of an official daily close on every session.
+
+The Phase 1–3 artifact [48396535206](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48396535206) identifies the same nine first blocking observations as the integration report: groups 27, 29, 31, 34, 44, 54, 56, 66 and 70. The report's `success` conclusion means the fail-closed integration assertions passed; it does not mean those nine histories were complete.
+
+The Site adapter now supports the Provider's dedicated `prices` worksheet as the preferred price source when present. It only accepts an identity-matched, date-consistent, raw-unadjusted `p_closing` from the expected TSETMC endpoint when the row is explicitly marked `observed` and `is_trading_day=true`. No-trade reference values, adjusted-price rows and same-day conflicts remain excluded. Legacy workbooks without this sheet still use the old holder-row path with an explicit warning. This compatibility fix does not add missing price rows to the selected 47 files.
+
+The next legitimate coverage input is a new workbook/export containing the same canonical instruments' persisted Provider `trading_days` observations. Whether each missing date is present in that Provider database remains unverified until a fresh export or source audit is run; this GitHub-only task does not run a collector or access production SQLite.
 
 ### Issued shares
 
@@ -154,7 +164,7 @@ Phase 4 is mandatory. Behavioral continuity tests do not demonstrate numerical p
 
 ## 7. Scale and workbook policy
 
-The current manifest and Phase 0 TSV each contain exactly 47 XLSX files, derived from the 47 smallest XLSX blobs in dataset commit 679ecac29ecf182da00c64c2400ef84664947ab2. The formerly appended 48th file is excluded. A new exact-47 workflow result is still pending.
+The current manifest and Phase 0 TSV each contain exactly 47 XLSX files, derived from the 47 smallest XLSX blobs in dataset commit 679ecac29ecf182da00c64c2400ef84664947ab2. Their filenames and expected sizes are identical; the formerly appended 48th file is excluded. The dedicated Phase 0 structural audit and earlier Phase 1–3 integration both succeeded, but the calculation result remains partial. A new Phase 1–3 rerun against the updated price-sheet-compatible adapter is [run 48426224057](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48426224057) and was still in progress at the time of this update.
 
 The 249-file workflow is manual-dispatch only. The previously described 5x in-memory engine load is not a physical SQLite ingestion benchmark. No physical 5x scale claim is made. An isolated SQLite harness may later be generated from schema/patterns in the exact 47-file sample and labelled synthetic; report DB size, inserts, calculation time, peak memory, checkpoint size, resume time and query performance.
 
