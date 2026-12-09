@@ -10,7 +10,15 @@
   <!-- Public pages use their configured same-origin API gateway; override this with an absolute HTTPS API origin when hosted separately. -->
   <meta name="tloomberg-api-base" content="same-origin" />
   <meta name="theme-color" content="#0a1220" />
-  <script>try { if (localStorage.getItem('tloomberg-theme') === 'light') document.documentElement.classList.add('theme-light'); } catch (_) {}</script>
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('tloomberg-theme') === 'light' ? 'light' : 'dark';
+      if (savedTheme === 'light') document.documentElement.classList.add('theme-light');
+      document.documentElement.style.colorScheme = savedTheme;
+    } catch (_) {
+      document.documentElement.style.colorScheme = 'dark';
+    }
+  </script>
   <link rel="preload" href="./assets/fonts/vazirmatn-variable.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
   <link rel="preload" href="./assets/tloomberg-logo.png" as="image" fetchpriority="high" />
   <script defer src="./assets/vendor/react.production.min.js"></script>
@@ -19,6 +27,7 @@
   <style>
     @font-face { font-family:'Vazirmatn'; src:url('./assets/fonts/vazirmatn-variable.woff2') format('woff2'); font-style:normal; font-weight:100 900; font-display:swap; }
     :root {
+      color-scheme: dark;
       --bg-canvas: #0b0e14;
       --bg-panel: #131722;
       --bg-elevated: #1a202c;
@@ -71,6 +80,6 @@
   <div id="root"></div>
 
     <!-- Dashboard JSX is compiled and minified during the Pages build. -->
-  <script src="./brand-assets.js"></script>
+  <script defer src="./brand-assets.js"></script>
 </body>
 </html>
