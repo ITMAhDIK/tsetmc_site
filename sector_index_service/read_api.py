@@ -51,12 +51,17 @@ class SectorIndexReadService:
 
     @staticmethod
     def _dict(row: sqlite3.Row) -> dict[str, object]:
-        return dict(row)
+        item = dict(row)
+        # Legacy rows marked "active" had no evidence gate; never expose them
+        # as verified merely because an older writer used that default.
+        if item.get("status") == "active":
+            item["status"] = "provisional"
+        return item
 
     def list_indices(self, params: Mapping[str, object]) -> dict[str, object]:
         sector_code = self._first(params.get("sector_code"))
         index_type = self._first(params.get("index_type"))
-        status = self._first(params.get("status", "active"))
+        status = self._first(params.get("status"))
         clauses, values = [], []
         for column, value in (("sector_code", sector_code), ("index_type", index_type), ("status", status)):
             if value not in (None, ""):
@@ -82,7 +87,8 @@ class SectorIndexReadService:
         result = []
         for row in rows:
             item = self._dict(row)
-            latest = self.connection.execute(
+            status = item.get("status")
+            latest = None if status in {"blocked", "unavailable", "pending_methodology_alignment"} else self.connection.execute(
                 "SELECT * FROM sector_index_daily WHERE index_id=? ORDER BY date DESC LIMIT 1",
                 (row["index_id"],)
             ).fetchone()
@@ -97,11 +103,15 @@ class SectorIndexReadService:
         start, end = self._date(params.get("from"), "from"), self._date(params.get("to"), "to")
         limit = self._limit(params.get("limit"))
         index = self.connection.execute(
-            "SELECT index_id FROM sector_indices WHERE sector_code=? AND index_type=?",
+            "SELECT index_id, status FROM sector_indices WHERE sector_code=? AND index_type=?",
             (sector_code, index_type)
         ).fetchone()
         if index is None:
             raise KeyError(f"sector index not found: {sector_code}/{index_type}")
+        status = "provisional" if index["status"] == "active" else str(index["status"])
+        if status in {"blocked", "unavailable", "pending_methodology_alignment"}:
+            return {"sector_code": sector_code, "index_type": index_type, "status": status,
+                    "items": [], "count": 0}
         clauses, values = ["index_id=?"], [index["index_id"]]
         if start:
             clauses.append("date>=?"); values.append(start)
@@ -112,7 +122,7 @@ class SectorIndexReadService:
             "SELECT * FROM sector_index_daily WHERE " + " AND ".join(clauses)
             + " ORDER BY date LIMIT ?", values
         ).fetchall()
-        return {"sector_code": sector_code, "index_type": index_type,
+        return {"sector_code": sector_code, "index_type": index_type, "status": status,
                 "items": [self._dict(row) for row in rows], "count": len(rows)}
 
     def constituents(self, sector_code: str, params: Mapping[str, object]) -> dict[str, object]:
@@ -172,11 +182,14 @@ class SectorIndexReadService:
         date_sets = []
         for code in codes:
             index = self.connection.execute(
-                "SELECT index_id, base_value FROM sector_indices WHERE sector_code=? AND index_type=?",
+                "SELECT index_id, base_value, status FROM sector_indices WHERE sector_code=? AND index_type=?",
                 (code, index_type)
             ).fetchone()
             if index is None:
                 raise KeyError(f"sector index not found: {code}/{index_type}")
+            status = "provisional" if index["status"] == "active" else str(index["status"])
+            if status in {"blocked", "unavailable", "pending_methodology_alignment"}:
+                raise ValueError(f"sector {code}/{index_type} is {status}; comparison is unavailable")
             base = self.connection.execute(
                 "SELECT close_value FROM sector_index_daily WHERE index_id=? AND date=?",
                 (index["index_id"], base_date)
@@ -193,7 +206,7 @@ class SectorIndexReadService:
             ).fetchall()
             mapping = {row["date"]: (float(row["close_value"]) / float(base["close_value"]) - 1.0) * 100.0
                        for row in points}
-            series.append({"sector_code": code, "base_date": base_date,
+            series.append({"sector_code": code, "status": status, "base_date": base_date,
                            "base_close": float(base["close_value"]),
                            "points": [{"date": d, "return_pct": mapping[d]} for d in sorted(mapping)]})
             date_sets.append(set(mapping))
@@ -209,7 +222,8 @@ class SectorIndexReadService:
         as_of = self._date(params.get("date"), "date")
         windows = (5, 20, 60)
         rows = self.connection.execute(
-            "SELECT sector_code, index_id FROM sector_indices WHERE index_type=? AND status='active' ORDER BY sector_code",
+            "SELECT sector_code, index_id, status FROM sector_indices "
+            "WHERE index_type=? AND status IN ('active','verified','provisional') ORDER BY sector_code",
             (index_type,)
         ).fetchall()
         rankings = {}
@@ -235,7 +249,9 @@ class SectorIndexReadService:
                 if base is None:
                     continue
                 change = (float(latest["close_value"]) / float(base["close_value"]) - 1.0) * 100.0
-                values.append({"sector_code": item["sector_code"], "from_date": base["date"],
-                               "to_date": latest["date"], "return_pct": change})
+                values.append({"sector_code": item["sector_code"],
+                               "status": "provisional" if item["status"] == "active" else item["status"],
+                               "from_date": base["date"], "to_date": latest["date"],
+                               "return_pct": change})
             rankings[f"{window}d"] = sorted(values, key=lambda x: (-x["return_pct"], x["sector_code"]))
         return {"index_type": index_type, "as_of": as_of, "rankings": rankings}
