@@ -67,11 +67,11 @@ The workbook adapter and checkpoint engine are implemented and covered by synthe
 **Do not mark Phase 3 complete or publish historical sector indices on the basis of the synthetic checkpoint tests or current-sector snapshot mapping.**
 
 
-## Targeted integration test on the 48 designated newly uploaded workbooks
+## Historical targeted integration test on 48 workbooks (superseded)
 
 Latest run: [GitHub Actions run 47437483034](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47437483034) — workflow succeeded. The machine-readable report is published as the `sector-index-phase123-47-real-data-report` artifact.
 
-The manifest pins the 47 smallest XLSX files (by Git blob size) among the 102 XLSX files added in dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`, plus the explicitly designated 48th workbook `وسپهر3_7938050719939504.xlsx`. Total selected size: 652,501,394 bytes. All 48 Git blob hashes and workbook structures are checked by the current workflow.
+The historical manifest contained the 47 smallest XLSX files (by Git blob size) among the 102 XLSX files added in dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`, plus an extra explicitly designated 48th workbook `وسپهر3_7938050719939504.xlsx`. This 48-file test is retained as historical evidence only. The current exact-47 scope removes that extra workbook; the current manifest and Phase 0 TSV now pin the same 47 files.
 
 | Measure | Result |
 |---|---:|
@@ -108,6 +108,11 @@ The separate `instrument_classification.xlsx` file provides market/board classif
 This targeted test does not certify historical group membership or complete cash-dividend coverage. The production gates below remain in force.
 
 
-## Current 48-workbook integration rerun
+## Historical 48-workbook integration rerun (not current acceptance)
 
-The Phase 1–3 workflow now uses the complete user-designated 48-workbook set, not just the 47 smallest files. It also checks the actual price/share rows around previously blocked dates, audits explicit stale rows separately from missing observations, preserves stale-price provenance through the Phase 2 adapter, and verifies that a failed date cannot advance any of the four checkpoints. The latest run is [47550644786](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644786); it is queued behind the previous immutable 48-workbook validation run. Its report will supersede the older 47-workbook figures above when complete.
+The previous Phase 1–3 workflow used 48 workbooks and is outside the current authorized sample. Its prior evidence (including [run 47550644786](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47550644786)) is historical only and must not supersede the current exact-47 report. No further 48-file or 249-file run is authorized under the current task.
+
+
+## Current exact-47 workbook acceptance scope (2026-12-09)
+
+The only authorized workbook set is the 47-file manifest `tests/fixtures/sector_index_phase123_47_manifest.json` (dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`). The Phase 0 TSV manifest is now generated from those same 47 entries; the two manifests must remain identical by filename and expected size. The previously appended 48th workbook is excluded. The Phase 1–3 workflow asserts exactly 47 files and uploads a 47-file report. The current 47-file result remains a controlled dataset integration test, not production coverage, historical membership certification, or dividend verification.
