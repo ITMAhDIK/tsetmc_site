@@ -32,7 +32,7 @@ NUMERIC_FIELDS = {
     "p_closing_not_adjusted",
 }
 EXPECTED_DATASETS = {
-    "universe", "prices", "shares", "corporate_actions",
+    "universe", "prices", "shares", "shares_asof", "corporate_actions",
     "price_adjustments", "dividend_notices", "quality", "coverage",
     "reconciliation",
 }
@@ -255,7 +255,14 @@ def _create_staging_schema(conn: sqlite3.Connection) -> None:
     CREATE INDEX idx_staging_trading_days_date ON trading_days(date,ins_code);
     CREATE TABLE company_daily (
         ins_code TEXT NOT NULL, date TEXT NOT NULL, total_company_shares INTEGER,
-        total_shares_basis TEXT NOT NULL, PRIMARY KEY(ins_code,date)
+        total_shares_basis TEXT NOT NULL, share_observation_date TEXT NOT NULL,
+        age_trading_sessions INTEGER NOT NULL, PRIMARY KEY(ins_code,date)
+    );
+    CREATE TABLE sector_index_source_share_asof (
+        ins_code TEXT NOT NULL, price_date TEXT NOT NULL, total_shares TEXT,
+        observation_date TEXT, age_trading_sessions TEXT, observation_basis TEXT,
+        availability_status TEXT NOT NULL, data_available TEXT, source_url TEXT,
+        retrieved_at TEXT, PRIMARY KEY(ins_code,price_date)
     );
     CREATE TABLE sector_index_source_share_counts (
         ins_code TEXT NOT NULL, date TEXT NOT NULL, total_shares TEXT,
@@ -328,6 +335,8 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
         raise ExportBundleError("staging database must be outside the export bundle directory")
     report = inspect_export_bundle(root)
     manifest, _ = _load_manifest(root)
+    if manifest.get("export_mode") != "full":
+        raise ExportBundleError("only a full export bundle can be staged; incremental deltas need a separately reconciled base bundle")
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{target.name}.staging-", suffix=".sqlite", dir=target.parent)
     os.close(fd)
@@ -407,19 +416,41 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
                             row.get("data_available"),row.get("source"),row.get("source_url"),
                             row.get("retrieved_at"),row.get("note"),
                         ))
-                        # Only directly observed, positive dated counts enter the
-                        # engine-facing table. Samples and unavailable rows remain
-                        # in the source-evidence table above.
-                        if (row.get("availability_status") == "observed"
-                                and row.get("observation_basis") == "dated_instrument_history"
-                                and row.get("data_available","").strip().lower() in {"1","true","yes"}):
-                            total=_to_int(row.get("total_shares",""),"shares.total_shares",positive=True)
+                        # Raw share observations are retained above. The engine-facing
+                        # daily denominator is populated separately from the as-of dataset.
+                        count += 1
+                elif dataset == "shares_asof":
+                    for row in rows:
+                        ins,price_day=row["ins_code"],row["price_date"]
+                        status=row.get("availability_status") or "missing_asof"
+                        observation_date=row.get("observation_date") or None
+                        age=_to_int(row.get("age_trading_sessions",""),"shares_asof.age_trading_sessions")
+                        conn.execute("""
+                            INSERT INTO sector_index_source_share_asof
+                            (ins_code,price_date,total_shares,observation_date,age_trading_sessions,
+                             observation_basis,availability_status,data_available,source_url,retrieved_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?)
+                        """, (
+                            ins,price_day,row.get("total_shares") or None,observation_date,
+                            str(age) if age is not None else None,row.get("observation_basis") or None,
+                            status,row.get("data_available") or None,row.get("source_url") or None,
+                            row.get("retrieved_at") or None,
+                        ))
+                        if status=="observed_asof":
+                            if row.get("observation_basis")!="dated_instrument_history" or not observation_date:
+                                raise ExportBundleError("observed_asof must carry dated_instrument_history and its source date")
+                            if age is None or age < 0:
+                                raise ExportBundleError("observed_asof requires a non-negative trading-session age")
+                            total=_to_int(row.get("total_shares",""),"shares_asof.total_shares",positive=True)
                             if total is None:
-                                raise ExportBundleError("observed share count has no integer total")
+                                raise ExportBundleError("observed_asof has no positive issued-share value")
                             conn.execute("""
-                                INSERT INTO company_daily(ins_code,date,total_company_shares,total_shares_basis)
-                                VALUES (?,?,?,?)
-                            """,(ins,day,total,"dated_instrument_history"))
+                                INSERT INTO company_daily
+                                (ins_code,date,total_company_shares,total_shares_basis,share_observation_date,age_trading_sessions)
+                                VALUES (?,?,?,?,?,?)
+                            """,(ins,price_day,total,"dated_instrument_history",observation_date,age))
+                        elif status!="missing_asof":
+                            raise ExportBundleError(f"unsupported as-of shares status: {status!r}")
                         count += 1
                 elif dataset == "corporate_actions":
                     for row in rows:
@@ -527,9 +558,20 @@ def stage_export_bundle(bundle_dir: str | Path, staging_db_path: str | Path) -> 
         "snapshot_id": manifest.get("source_database",{}).get("snapshot_id"),
         "manifest_sha256": _sha256(root/"manifest.json"),
         "row_counts": counts,
-        "observed_share_rows": sqlite3.connect(target).execute(
-            "SELECT COUNT(*) FROM company_daily"
-        ).fetchone()[0],
+        "observed_share_rows": _count_staged_observed_rows(target),
+        "missing_asof_share_rows": _count_staged_missing_asof_rows(target),
         "source_share_rows": counts.get("shares",0),
         "production_database_modified": False,
     }
+
+
+def _count_staged_observed_rows(path: Path) -> int:
+    with sqlite3.connect(path) as connection:
+        return int(connection.execute("SELECT COUNT(*) FROM company_daily").fetchone()[0])
+
+
+def _count_staged_missing_asof_rows(path: Path) -> int:
+    with sqlite3.connect(path) as connection:
+        return int(connection.execute(
+            "SELECT COUNT(*) FROM sector_index_source_share_asof WHERE availability_status='missing_asof'"
+        ).fetchone()[0])
