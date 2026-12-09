@@ -174,9 +174,9 @@ The first Site adapter commit in this task, `9498e39e2a118a45d35eff2287179fbeca2
 
 - 48-designated-workbook integration: [48377791889](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791889), completed successfully. This workflow uses 48 designated workbooks.
 - Full 249-workbook / scale / security / UI validation: [48377791811](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48377791811), status last checked: pending.
-- A separate earlier 249-workbook run on commit `11d153b4e0565dca9fbec6319218eb073ce179`: [48369986494](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48369986494), status last checked: in_progress; it predates the adapter commit listed above and is not attributed to this integration.
+- A separate earlier 249-workbook run on commit `11d153b4e0565dca9fbec6319218eb073ce179`: [48369986494](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48369986494), completed successfully; it predates the adapter commit listed above and is not attributed to this integration.
 
-The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The 249-workbook runs are likewise not counted as production database coverage. This was an unintended CI side effect and did not comply with the selected-47-only testing constraint. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
+The 48-file workflow is not the user's designated 47-file test set and is **not** counted as a verification result for this integration. The two 249-workbook runs are likewise not counted as production database coverage; one completed successfully and another remains in progress at the last check. This was an unintended CI side effect and did not comply with the selected-47-only testing constraint. The available GitHub connection in this session did not provide a cancel-run action, so already queued/running jobs could not be cancelled from here.
 
 The six heavy push/PR workflows now explicitly exclude changes to `sector_index_service/adapters/export_contract_adapter.py` and its focused test from their broad adapter-path triggers. This prevents future adapter-only edits from automatically launching the designated-data jobs; it does not retroactively cancel existing runs.
 
