@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tloomberg.example/schemas/sector_index_readiness.schema.json",
+  "title": "Tloomberg Sector Index Readiness Matrix",
+  "description": "Per-group, per-series readiness evidence. Status is not inferred from code presence or CI success.",
+  "type": "object",
+  "required": ["report_version", "generated_at", "status", "source_provenance", "groups", "limitations"],
+  "properties": {
+    "report_version": {"type": "string", "const": "1.0"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "status": {"enum": ["verified", "provisional", "blocked", "unavailable", "pending_methodology_alignment"]},
+    "source_provenance": {"type": "object"},
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["group_code", "eligible_constituent_count", "membership_status", "series"],
+        "properties": {
+          "group_code": {"type": "string", "minLength": 1},
+          "group_name": {"type": ["string", "null"]},
+          "eligible_constituent_count": {"type": "integer", "minimum": 0},
+          "membership_status": {"enum": ["verified", "partially_verified", "current_snapshot_only", "unavailable"]},
+          "constituent_ids": {"type": "array", "items": {"type": "string"}},
+          "price_coverage": {"type": "object"},
+          "point_in_time_share_coverage": {"type": "object"},
+          "corporate_action_verification_coverage": {"type": "object"},
+          "verified_dividend_coverage": {"type": "object"},
+          "missing_data_count": {"type": "integer", "minimum": 0},
+          "stale_data_count": {"type": "integer", "minimum": 0},
+          "start_date": {"type": ["string", "null"], "format": "date"},
+          "end_date": {"type": ["string", "null"], "format": "date"},
+          "series": {
+            "type": "object",
+            "required": ["sector_cap_price", "sector_equal_price", "sector_cap_total_return", "sector_equal_total_return"],
+            "properties": {
+              "sector_cap_price": {"$ref": "#/$defs/seriesReadiness"},
+              "sector_equal_price": {"$ref": "#/$defs/seriesReadiness"},
+              "sector_cap_total_return": {"$ref": "#/$defs/seriesReadiness"},
+              "sector_equal_total_return": {"$ref": "#/$defs/seriesReadiness"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "seriesReadiness": {
+      "type": "object",
+      "required": ["status", "methodology_id", "reasons"],
+      "properties": {
+        "status": {"enum": ["verified", "provisional", "blocked", "unavailable", "pending_methodology_alignment"]},
+        "methodology_id": {"type": "string", "minLength": 1},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "eligible_constituent_count": {"type": "integer", "minimum": 0},
+        "verified_membership_coverage": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "price_coverage": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "valid_issued_share_coverage": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "corporate_action_verified_coverage": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "verified_dividend_coverage": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "missing_data_count": {"type": "integer", "minimum": 0},
+        "stale_data_count": {"type": "integer", "minimum": 0},
+        "source_provenance": {"type": "object"}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}
