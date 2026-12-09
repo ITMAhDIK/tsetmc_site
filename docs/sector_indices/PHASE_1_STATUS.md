@@ -30,7 +30,7 @@
 - Total in this workflow: **57 tests passed, 0 failed**
 - Compile step passed.
 
-The separate Phase 0 workflow also revalidated all 48 selected workbook files successfully: [run 47415885248](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47415885248).
+The separate Phase 0 workflow historically revalidated 48 workbook files in [run 47415885248](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/47415885248). That run predates the current exact-47 scope and is not current sample acceptance; see `PHASE_0_STATUS.md` for the 2026-12-09 sample correction.
 
 ## Known limitations before production use
 
@@ -42,3 +42,8 @@ The separate Phase 0 workflow also revalidated all 48 selected workbook files su
 6. Final production SQLite audit and full-universe validation remain deferred.
 
 A green integration test proves the Phase 0 → Phase 1 contract for the tested SQLite schema and scenarios. It is not a production-data certification.
+
+
+## Current workbook scope
+
+Phase 1 workbook validation is restricted to the exact 47 files pinned in the current manifest. Previous 48-file evidence is retained for historical traceability only; the full 249-file workflow is not authorized for automatic or manual execution as part of the current task.
