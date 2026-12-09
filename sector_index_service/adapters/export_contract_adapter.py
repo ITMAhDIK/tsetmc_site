@@ -24,12 +24,15 @@ INS_CODE_RE = re.compile(r"^\d{14,17}$")
 DATE_FIELDS = {
     "date_gregorian", "date", "date_from", "date_to", "effective_date",
     "event_date", "announcement_date", "assembly_date", "ex_date",
-    "payment_date",
+    "payment_date", "price_date", "observation_date",
 }
 NUMERIC_FIELDS = {
     "p_closing", "p_last", "p_first", "p_min", "p_max", "p_yesterday",
     "volume", "value", "reported_ratio", "dps", "p_closing_adjusted",
-    "p_closing_not_adjusted",
+    "p_closing_not_adjusted", "total_shares", "previous_total_shares",
+    "total_shares_change", "old_total_shares", "new_total_shares",
+    "share_change_amount", "age_trading_sessions", "trades_count",
+    "is_trading_day", "flow",
 }
 EXPECTED_DATASETS = {
     "universe", "prices", "shares", "shares_asof", "corporate_actions",
