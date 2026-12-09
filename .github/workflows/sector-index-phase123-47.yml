@@ -9,6 +9,8 @@ on:
       - 'tools/sector_index_phase123_47_integration.py'
       - 'tools/sector_index_data_gap_diagnostic.py'
       - 'tools/sector_index_observation_gap_diagnostic.py'
+      - 'tools/sector_index_price_blocker_diagnostic.py'
+      - 'tests/test_sector_index_price_blocker_diagnostic.py'
       - 'tools/resolve_sector_reference_from_tsetmc.py'
       - 'tests/test_sector_index_tsetmc_sector_resolver.py'
       - 'tests/fixtures/sector_index_phase123_47_manifest.json'
@@ -105,6 +107,15 @@ jobs:
             --sector-reference output/sector_reference_enriched.json \
             --manifest tests/fixtures/sector_index_phase123_47_manifest.json \
             --output output/sector_index_phase123_47_report.json
+      - name: Diagnose all nine blocked price constituents from the exact 47 workbooks
+        run: |
+          python tools/sector_index_price_blocker_diagnostic.py \
+            --dataset-root designated-dataset \
+            --manifest tests/fixtures/sector_index_phase123_47_manifest.json \
+            --phase0-manifest tests/fixtures/sector_index_phase0_workbooks.tsv \
+            --sector-reference output/sector_reference_enriched.json \
+            --integration-report output/sector_index_phase123_47_report.json \
+            --output-dir output/sector_index_price_blockers
       - name: Upload 47-workbook integration report
         if: always()
         uses: actions/upload-artifact@v4
@@ -112,6 +123,9 @@ jobs:
           name: sector-index-phase123-47-real-data-report
           path: |
             output/sector_index_phase123_47_report.json
+            output/sector_index_price_blockers/price_blockers.json
+            output/sector_index_price_blockers/price_blockers.md
+            output/sector_index_price_blockers/price_blockers.csv
             output/sector_index_gap_diagnostic.json
             output/sector_index_observation_gap_diagnostic.json
             output/sector_index_gap_targets.json
