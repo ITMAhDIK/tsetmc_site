@@ -17,8 +17,8 @@ No branch was merged, reset, rebased or force-pushed. No changes were made to ei
 
 Current branch heads at final review:
 
-- holders `feature/sector-index-export-integration`: `3684e5d31ddf62b60909265dd18e2544d7154879`.
-- site `own_index`: `70221257973f778277d42967991b5099a822d477` before this final documentation-only audit update.
+- holders `feature/sector-index-export-integration`: `7cbf9f65bd37ab933bbaf32ded2b4f7e44727f1f` (latest commit is documentation-only; latest executable/tested code commit is `3684e5d31ddf62b60909265dd18e2544d7154879`).
+- site `own_index`: latest executable adapter/test commit `70221257973f778277d42967991b5099a822d477`; the subsequent commits in this report update the audit documentation only.
 - holders `main` remained at `6edc8b60fc8701b40a322454e0dd27a07bf490c0`.
 - site `main` remained at `d2505d1214ad86edde0fec27e43665f4f849bfd0`.
 
