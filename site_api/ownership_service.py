@@ -130,12 +130,10 @@ def resolve_date_rows(live, ins_code, date_g, rows):
             g["rep_key"] = rep_key
         if basis and g["basis"] == "single":
             g["basis"] = basis
-    # (2) provable-majority twins among the unlinked single-row
-    # groups: bucket the candidates by shares (not by name -- the
-    # name check runs after the exactly-one check, as in the
-    # portfolio twin rule), require exactly one ondate + one share
-    # candidate, equal registry names, strict majority of the
-    # same-date total. Twins collapse to the share_id side.
+    # (2) same-day one-to-one twins across ondate_share_id and share_id.
+    # Names remain a consistency check only. Sub-majority pairs are merged
+    # only when every unique pair together explains the complete excess over
+    # issued shares; strict-majority pairs remain independently provable.
     cands = [g for g in groups.values()
              if len(g["members"]) == 1 and g["shares"] is not None
              and g["members"][0]["id_scheme"] in (
@@ -146,7 +144,7 @@ def resolve_date_rows(live, ins_code, date_g, rows):
     by_shares = {}
     for g in cands:
         by_shares.setdefault(g["shares"], []).append(g)
-    merged = set()
+    potential_pairs = []
     for shares, lst in by_shares.items():
         ondates = [g for g in lst
                    if g["members"][0]["id_scheme"] == "ondate_share_id"]
@@ -157,10 +155,25 @@ def resolve_date_rows(live, ins_code, date_g, rows):
         o, s = ondates[0], share_ids[0]
         if o["name_key"] != s["name_key"]:
             continue
-        if not total or shares * 2 <= total:
+        potential_pairs.append((shares, o, s))
+
+    pre_twin_shares = sum(g["shares"] or 0 for g in groups.values())
+    potential_duplicate_shares = sum(
+        shares for shares, _ondate, _stable in potential_pairs)
+    over100_reconciles = bool(
+        total and total > 0
+        and pre_twin_shares > total
+        and pre_twin_shares - potential_duplicate_shares <= total
+    )
+
+    merged = set()
+    for shares, o, s in potential_pairs:
+        majority = bool(total and shares * 2 > total)
+        if not majority and not over100_reconciles:
             continue
         s["members"] = s["members"] + o["members"]
-        s["basis"] = "majority_twin"
+        s["basis"] = ("majority_twin" if majority
+                      else "over100_exact_pair")
         merged.add(o["group_key"])
     # (3) unresolved: distinct groups sharing (shares, name).
     by_sn = {}
