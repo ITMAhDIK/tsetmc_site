@@ -172,7 +172,7 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(DataAdapterError, "lacks old/new total shares"):
             load_group_inputs(str(self.db_path), "10", str(self.reference_path))
 
-    def test_unverified_corporate_action_is_rejected_by_phase1(self):
+    def test_unverified_cash_dividend_does_not_block_price_return_or_enable_total_return(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("UPDATE corporate_actions SET verification_status='pending'")
         conn.commit()
@@ -277,7 +277,10 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         conn.execute("UPDATE company_daily SET total_company_shares=200 WHERE ins_code='A' AND date='2026-01-02'")
         conn.commit()
         conn.close()
-        inputs = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        inputs = load_group_inputs(
+            str(self.db_path), "10", str(self.reference_path),
+            certify_total_return_history=True,
+        )
         calculated = calculate_loaded_indices(inputs)
         self.assertAlmostEqual(calculated["sector_cap_price"].points[1].value, 950.0)
         self.assertAlmostEqual(calculated["sector_cap_total_return"].points[1].value, 980.0)
@@ -388,6 +391,45 @@ class Phase0Phase1IntegrationTests(unittest.TestCase):
         db.close()
 
 
+
+
+    def test_generic_event_date_is_not_promoted_to_dividend_ex_date(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("ALTER TABLE corporate_actions RENAME TO corporate_actions_old")
+        conn.execute("""CREATE TABLE corporate_actions (
+            ins_code TEXT, event_date TEXT, action_type TEXT, cash_per_share REAL,
+            verification_status TEXT
+        )""")
+        conn.execute(
+            "INSERT INTO corporate_actions VALUES ('A','2026-01-03','cash_dividend',5,'verified')"
+        )
+        conn.commit()
+        conn.close()
+        inputs = load_group_inputs(
+            str(self.db_path), "10", str(self.reference_path),
+            certify_total_return_history=True,
+        )
+        self.assertFalse(inputs.total_return_ready)
+        self.assertFalse(any(a.action_type.value == "cash_dividend" for a in inputs.actions))
+        self.assertTrue(any("no authoritative ex/effective-date column" in warning for warning in inputs.warnings))
+        calculated = calculate_loaded_indices(inputs)
+        self.assertEqual(set(calculated), {"sector_cap_price", "sector_equal_price"})
+
+    def test_empty_dividend_history_needs_explicit_completeness_certification(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("""CREATE TABLE cash_dividends (
+            ins_code TEXT, ex_date TEXT, cash_per_share REAL, verification_status TEXT
+        )""")
+        conn.commit()
+        conn.close()
+        unconfirmed = load_group_inputs(str(self.db_path), "10", str(self.reference_path))
+        self.assertFalse(unconfirmed.total_return_ready)
+        confirmed = load_group_inputs(
+            str(self.db_path), "10", str(self.reference_path),
+            certify_total_return_history=True,
+        )
+        self.assertTrue(confirmed.total_return_ready)
+        self.assertFalse(any(a.action_type.value == "cash_dividend" for a in confirmed.actions))
 
     def test_partial_separate_dividend_source_does_not_hide_other_corporate_action_dividends(self):
         conn = sqlite3.connect(self.db_path)
