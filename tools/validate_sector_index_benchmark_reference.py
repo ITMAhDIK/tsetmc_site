@@ -56,6 +56,7 @@ def validate_candidate(
     index_key: str,
     official_index_code: str,
     source_url: str,
+    retrieved_at: str,
 ) -> dict[str, Any]:
     candidate = load_tsetmc_sourced_fundai_reference(catalogue, history, index_key)
     missing = [
@@ -78,6 +79,10 @@ def validate_candidate(
         raise ValueError("source URL must be an HTTPS TSETMC domain URL")
     if not str(official_index_code or "").strip():
         raise ValueError("an exact official index code must be supplied for review")
+    try:
+        datetime.fromisoformat(str(retrieved_at).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("retrieved_at must be an ISO-8601 timestamp") from exc
     return {
         "report_version": "1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -89,6 +94,7 @@ def validate_candidate(
             "catalogue_name": candidate.name,
             "operator_claimed_official_index_code": str(official_index_code).strip(),
             "operator_supplied_source_url": source_url,
+            "retrieved_at": retrieved_at,
             "catalogue_payload_sha256_normalized": candidate.catalogue_payload_sha256,
             "history_payload_sha256_normalized": candidate.history_payload_sha256,
             "observation_count": len(candidate.observations),
@@ -158,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--index-key", required=True)
     parser.add_argument("--official-index-code", required=True)
     parser.add_argument("--source-url", required=True)
+    parser.add_argument("--retrieved-at", required=True, help="ISO-8601 archive retrieval timestamp")
     parser.add_argument("--output-json", required=True)
     parser.add_argument("--output-md", required=True)
     args = parser.parse_args(argv)
@@ -183,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             index_key=args.index_key,
             official_index_code=args.official_index_code,
             source_url=args.source_url,
+            retrieved_at=args.retrieved_at,
         )
         report["raw_files"] = {
             "catalogue": {"path": str(catalogue_path), "sha256": _sha256(catalogue_path)},
