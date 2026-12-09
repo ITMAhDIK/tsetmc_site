@@ -158,11 +158,12 @@ jobs:
           auth_source = auth
           expected_dashboard_logo = './assets/tloomberg-logo.png'
           expected_auth_logo = '../assets/tloomberg-logo.png'
-          if f'src="{expected_dashboard_logo}"' not in page_source:
+          dashboard_public_source = page_source + "\\n" + dashboard_source
+          if f'src="{expected_dashboard_logo}"' not in dashboard_public_source:
               raise SystemExit("Main dashboard is not using the Minimal Tloomberg Finance logo")
           if f'src="{expected_auth_logo}"' not in auth_source:
               raise SystemExit("Auth page is not using the Minimal Tloomberg Finance logo")
-          if "LegoV3.png" in page_source or "LegoV3.png" in auth_source or "tloomberg.webp" in page_source or "tloomberg.webp" in auth_source:
+          if "LegoV3.png" in dashboard_public_source or "LegoV3.png" in auth_source or "tloomberg.webp" in dashboard_public_source or "tloomberg.webp" in auth_source:
               raise SystemExit("Previous logo reference remains")
           if '<link rel="icon" type="image/svg+xml" href="./assets/tloomberg-favicon.svg" />' not in page_source:
               raise SystemExit("Dashboard SVG favicon is missing")
