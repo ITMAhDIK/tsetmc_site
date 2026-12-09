@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -85,3 +86,28 @@ def test_all_service_images_are_scanned_for_high_and_critical_vulnerabilities_an
     assert "--exit-code 1" in scan_step
     assert "--format cyclonedx" in scan_step
     assert "retention-days: 30" in security
+
+
+def test_gitleaks_allowlist_only_exempts_verified_synthetic_test_fixtures():
+    config = tomllib.loads((ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
+
+    assert config["extend"]["useDefault"] is True
+    allowlists = config["allowlists"]
+    assert len(allowlists) == 6
+    expected_paths = {
+        r"^tests/commerce/test_commerce_service\.py$",
+        r"^tests/saas/test_mfa\.py$",
+        r"^tests/saas/test_postgres_integration_phase9\.py$",
+        r"^tests/saas/test_payment_domain\.py$",
+        r"^tests/saas/test_superadmin_phase8_postgres\.py$",
+        r"^\.github/workflows/security\.yml$",
+    }
+    actual_paths = set()
+    for allowlist in allowlists:
+        assert allowlist["targetRules"] == ["generic-api-key"]
+        assert allowlist["condition"] == "AND"
+        assert allowlist["regexTarget"] == "line"
+        assert len(allowlist["paths"]) == 1
+        assert len(allowlist["regexes"]) == 1
+        actual_paths.update(allowlist["paths"])
+    assert actual_paths == expected_paths

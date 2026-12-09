@@ -50,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gitleaks git --redact --report-format json \
+          gitleaks git --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact --report-format json \
             --report-path "$GITHUB_WORKSPACE/security-artifacts/gitleaks-redacted.json" \
             "$GITHUB_WORKSPACE"
       - name: Retain redacted secret-scan report

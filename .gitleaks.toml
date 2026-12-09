@@ -1,0 +1,64 @@
+title = "Tloomberg secret scanning policy"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Deterministic synthetic idempotency keys in the Commerce unit-test fixture only"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/commerce/test_commerce_service\.py$''']
+regexTarget = "line"
+regexes = [
+  '''(?i)^.*(?:Idempotency-Key|idempotency_key).*"(?:commerce|wallet)-[a-z0-9-]+".*$''',
+]
+
+[[allowlists]]
+description = "Public RFC 6238 SHA-1 test vector in the MFA unit-test only"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/saas/test_mfa\.py$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*secret\s*=\s*"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"\s*$''',
+]
+
+[[allowlists]]
+description = "Synthetic Phase 9 idempotency fixture in the PostgreSQL integration test only"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/saas/test_postgres_integration_phase9\.py$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*.*idempotency_key\s*=\s*"phase9-order-idempotency-1".*$''',
+]
+
+[[allowlists]]
+description = "Synthetic refund idempotency key in the payment-domain unit-test only"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/saas/test_payment_domain\.py$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*.*idempotency_key\s*=\s*"refund-123456".*$''',
+]
+
+[[allowlists]]
+description = "Generated x-only test HMAC strings in the Phase 8 PostgreSQL test only"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/saas/test_superadmin_phase8_postgres\.py$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*monkeypatch\.setenv\("SAAS_OTP_HMAC_SECRET",\s*"phase8-(?:signup|login)-secret-"\s*\+\s*"x"\s*\*\s*32\)\s*$''',
+]
+
+[[allowlists]]
+description = "Explicit ci-placeholder SMS key used only for non-production Compose validation"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^\.github/workflows/security\.yml$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*SMS_API_KEY:\s*ci-placeholder-[A-Za-z0-9_-]+\s*$''',
+]
