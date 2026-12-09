@@ -1,3 +1,4 @@
+# Current owner-authorized workbook scope is exactly 47 files; keep this integration path pinned to the 47-file manifest.
 from __future__ import annotations
 
 import argparse
