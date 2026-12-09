@@ -9,8 +9,6 @@ on:
       - 'tools/sector_index_phase123_47_integration.py'
       - 'tools/sector_index_data_gap_diagnostic.py'
       - 'tools/sector_index_observation_gap_diagnostic.py'
-      - 'tools/sector_index_price_blocker_diagnostic.py'
-      - 'tests/test_sector_index_price_blocker_diagnostic.py'
       - 'tools/resolve_sector_reference_from_tsetmc.py'
       - 'tests/test_sector_index_tsetmc_sector_resolver.py'
       - 'tests/fixtures/sector_index_phase123_47_manifest.json'
