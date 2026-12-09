@@ -60,6 +60,69 @@ The workbook metadata reports 473,734 price records and 520,099 issued-share dat
 4. **Universe reconciliation:** 70 of the 249 instrument workbooks do not match the current sector reference. They remain unresolved, not silently excluded.
 5. **Daily value reconciliation:** the current dataset audit validates workbook contracts and metadata coverage. Before calculation, the workbook adapter must deduplicate repeated same-day prices across holder rows, verify that prices agree within each instrument/date, reconcile them with dated issued shares, and emit per-instrument/per-date exceptions.
 
+
+## Exact-47 nine-instrument price blocker investigation (2026-12-10)
+
+### Method and evidence boundary
+
+The investigation used only the exact owner-authorized 47 Workbook files from dataset commit `679ecac29ecf182da00c64c2400ef84664947ab2`. The JSON manifest and Phase 0 TSV were verified to contain the same 47 unique filenames and expected sizes. The previously appended 48th Workbook is excluded.
+
+The dedicated Phase 0 artifact (run [48408252376](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48408252376), artifact `sector-index-phase0-workbook-audit`) was inspected. It confirms all 47 workbooks satisfy the legacy eight-sheet structural contract. None of the 47 includes a separate `prices` sheet. Thus the selected sample provides repeated holder-snapshot `holdings_history.price` values, not a complete daily-price archive.
+
+For each blocked instrument, the diagnostic recomputed accepted daily prices using the same adapter rules: positive numeric `price`, parseable `date_gregorian` and `price_date`, exact equality between those two dates, and same-day agreement across repeated holder rows. It independently checked Jalali/Gregorian consistency, same-day conflicts, and dated issued-share availability. The authoritative exchange trading calendar is not part of the selected sample; no missing date is labelled a holiday, suspension or no-trade session.
+
+### Instrument-by-instrument findings
+
+| Group | Symbol / ins_code | Reported stop | Earliest accepted price | Latest accepted price | Accepted distinct dates | Positive raw rows | Identical duplicate rows removed | As-of shares at stop | Accepted price after stop? |
+|---:|---|---|---|---|---:|---:|---:|---:|---|
+| 27 | فجر۲ / `33973158128384967` | 2026-11-10 | 2008-12-06 | 2026-11-04 | 3,457 | 49,340 | 45,883 | 20,000,000,000 | No |
+| 29 | وتوشه۳ / `32558370076411121` | 2026-11-10 | 2008-12-06 | 2026-11-04 | 3,454 | 48,883 | 45,429 | 13,000,000,000 | No |
+| 31 | بکاب / `70219663893822560` | 2009-04-28 | 2008-12-06 | 2026-11-07 | 3,442 | 47,406 | 43,964 | 15,400,000 | Yes — 2009-05-17 |
+| 34 | ختور / `50185721305191887` | 2026-11-10 | 2008-12-06 | 2026-11-04 | 3,455 | 44,645 | 41,190 | 7,350,000,000 | No |
+| 44 | جم۲ / `10589770805157298` | 2026-11-10 | 2015-08-09 | 2026-11-04 | 2,219 | 43,188 | 40,969 | 18,000,000,000 | No |
+| 54 | کپشیر / `57639364758870873` | 2026-11-11 | 2008-12-06 | 2026-11-07 | 3,458 | 47,546 | 44,088 | 6,000,000,000 | No |
+| 56 | وسپه۳ / `15395217608228230` | 2026-11-09 | 2008-12-06 | 2026-11-03 | 3,452 | 48,166 | 44,714 | 51,700,000,000 | No |
+| 66 | ملت / `13611044044646901` | 2026-11-10 | 2012-05-30 | 2026-11-04 | 2,799 | 44,224 | 41,425 | 30,657,213,899 | No |
+| 70 | ثامان۳ / `33691604510941113` | 2026-11-10 | 2008-12-06 | 2026-11-04 | 3,457 | 46,441 | 42,984 | 700,000,000 | No |
+
+Across all nine exact target dates:
+- No accepted same-day price observation exists in the selected Workbook input.
+- Zero same-day conflicting-price dates were found.
+- Zero positive price rows had `price_date != date_gregorian`.
+- Zero Jalali/Gregorian date mismatches were found.
+- Zero invalid/non-positive nonempty price rows were found.
+- All nine had an unambiguous as-of issued-share observation on the reported stop date; the price blocker is not an issued-share blocker.
+- Repeated identical values across holder rows were correctly deduplicated. Those duplicate row counts are expected in shareholder-level exports and are not evidence of conflicting prices.
+- The Workbook `data_gaps` entries did not provide an explicit price-gap interval covering any of the nine exact stop dates. They therefore do not prove that the exchange had no trade on those dates.
+
+### Root cause classification
+
+**All nine stops are source-observation coverage limitations in the selected 47 Workbook sample, not demonstrated date-parser, numeric-parser, same-day deduplication, conflict-handling, or share-reconciliation defects.** The first failing stage for all nine is `source_price_observation`: there is no accepted same-day close in the legacy `holdings_history` rows at the reported stop date. The diagnostic marked `is_code_defect=false` for all nine.
+
+Bekab is materially different from the other eight. Its Workbook contains accepted prices after 2009-04-28, with the first later accepted observation on 2009-05-17 and latest on 2026-11-07. Therefore 2009-04-28 is not the last price date in the Workbook; it is the first integration stop where the active group's session sequence exhausted the three-session stale-price allowance. This diagnostic does not infer that every date in the interval was an exchange trading session.
+
+For the other eight instruments, the last accepted `holdings_history.price` date in the selected Workbook is 2026-11-03, 2026-11-04 or 2026-11-07, before the reported stop date. The selected workbooks do not contain later accepted closes after their stop dates.
+
+### Separately identified repository compatibility defect and fix
+
+The Provider already has a dedicated official daily-price path: `collectors/prices.py` fetches `ClosingPrice/GetClosingPriceDailyList`, persists `pClosing` in `trading_days`, and `exporters/excel.py` emits a `prices` worksheet with `p_closing`, raw-unadjusted basis, source endpoint, date fields and trading-status metadata. The legacy 47-file sample predates that worksheet and does not contain it.
+
+Site's Workbook adapter previously read only `holdings_history.price`. This was a real interoperability gap for future Provider exports that include the authoritative daily-price sheet. It did not cause the current nine stops, because none of these nine Workbook files contains the sheet. The adapter now prefers the dedicated `prices` sheet when present, validates instrument/date/source/basis/status and positive close, deduplicates identical values, rejects conflicts and no-trade reference rows, and retains an explicitly warned legacy path for older files without the sheet.
+
+Focused real-workbook adapter regression tests use synthetic `prices` sheets to prove the contract; they are labelled synthetic and do not claim that the current 47 workbooks have acquired new price history. The 47-file scope and three-session stale-price limit are unchanged.
+
+### Outstanding evidence and legitimate next step
+
+The code change makes Site compatible with the Provider's dedicated daily-price export, but this GitHub-only investigation has not inspected the live Provider SQLite database and has not run a collector or new export. It is therefore **not yet known** whether persisted `trading_days` contains the missing exact dates for any of the nine instruments. The next legitimate coverage step is a new, owner-approved export/workbook built from the already persisted Provider `trading_days` rows for these same canonical `ins_code` values and required historical dates, then rerun the exact-47-scope adapter tests with that new artifact explicitly authorized. Do not infer production availability or modify any production database.
+
+Effective-dated historical sector membership remains unverified; complete verified cash-dividend history and reinvestment methodology remain unavailable; Total Return therefore remains blocked. Official benchmark methodology alignment and production DB identity are also outside this diagnostic.
+
+### Current regression evidence
+
+- Phase 3 checkpoint/resume and Workbook adapter tests passed on the price-sheet-compatible adapter in [run 48426223712](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48426223712): 24 Phase 1 engine, 22 Phase 0→2 integration, 15 Phase 2, 19 Phase 3 checkpoint/resume and 14 Workbook adapter tests (94 total).
+- The updated exact-47 integration is [run 48426224057](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48426224057); its real-workbook calculation step was still in progress when this status section was drafted.
+- The independent nine-instrument report run is [48428848757](https://github.com/ITMAhDIK/tsetmc_site/actions/runs/48428848757); the synthetic diagnostic tests passed. Its final JSON/CSV/Markdown artifact was still being produced at this update.
+
 ## Next implementation gate
 
 The workbook adapter and checkpoint engine are implemented and covered by synthetic tests. The full four-series historical backfill must remain blocked until the designated dataset provides effective-dated group membership and a complete verified cash-dividend-per-share history, and until the 70 unmatched instruments are reconciled. The current snapshot map must not be used as if it were historical membership. Once those inputs are added to the designated dataset, run the deep audit, then start the all-group backfill with the checkpointed runner.
