@@ -7,6 +7,10 @@ on:
       - "tools/sector_index_phase0_workbook_audit.py"
       - "tests/test_sector_index_phase0_audit.py"
       - "tests/test_sector_index_phase0_workbooks.py"
+      - "tools/sector_index_runtime_database_identity.py"
+      - "tools/sector_index_staging_readiness.py"
+      - "tests/test_sector_index_runtime_database_identity.py"
+      - "tests/test_sector_index_staging_readiness.py"
       - "tests/fixtures/sector_index_phase0_workbooks.tsv"
       - ".github/workflows/sector-index-phase0.yml"
   workflow_dispatch:
@@ -24,11 +28,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install workbook reader
-        run: python -m pip install --upgrade pip openpyxl
+        run: python -m pip install --upgrade pip openpyxl pytest
       - name: Compile audit modules
-        run: python -m py_compile tools/sector_index_phase0_audit.py tools/sector_index_phase0_workbook_audit.py
+        run: python -m py_compile tools/sector_index_phase0_audit.py tools/sector_index_phase0_workbook_audit.py tools/sector_index_runtime_database_identity.py tools/sector_index_staging_readiness.py
       - name: Run synthetic SQLite audit tests
-        run: python -m unittest discover -s tests -p "test_sector_index_phase0_audit.py" -v
+        run: python -m pytest -q tests/test_sector_index_phase0_audit.py tests/test_sector_index_runtime_database_identity.py tests/test_sector_index_staging_readiness.py
       - name: Run exact 47-workbook real-data integration test
         run: python -m unittest discover -s tests -p "test_sector_index_phase0_workbooks.py" -v
       - name: Upload workbook audit report
