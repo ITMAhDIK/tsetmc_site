@@ -203,6 +203,18 @@ def test_python_resolver_does_not_override_an_explicit_ambiguous_identity():
     assert all(g["merged_count"] == 1 for g in groups)
 
 
+def test_python_and_sql_resolvers_do_not_merge_when_name_key_is_empty():
+    rows = [
+        _row("ondate_share_id", 1, 240, ""),
+        _row("share_id", 101, 240, ""),
+        _row("share_id", 103, 800, "شرکت نمونه"),
+    ]
+    groups = _resolve(rows)
+    assert sum(g["shares"] for g in groups) == 1280
+    assert all(g["merged_count"] == 1 for g in groups)
+    assert _sql_twins(rows) == []
+
+
 def test_sql_daily_resolver_merges_the_same_unique_pairs():
     pairs = _sql_twins(_two_exact_pairs())
     assert [(r[0], r[1]) for r in pairs] == [(1, 101), (2, 102)]
