@@ -152,6 +152,10 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], dict[str, str]]:
     if manifest.get("unit_verification_status") not in {"verified", "unverified"}:
         raise ExportBundleError("unsupported unit_verification_status")
     origin = manifest.get("source_database", {}).get("origin")
+    if origin is None:
+        raise ExportBundleError(
+            "manifest source_database.origin is required; export must originate from the scoped snapshot helper"
+        )
     if origin is not None:
         if not isinstance(origin, dict):
             raise ExportBundleError("manifest source_database.origin must be an object")
