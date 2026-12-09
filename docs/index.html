@@ -3196,6 +3196,7 @@ function StockDetailPage({ symbol, currency, theme, dateMode, onOpenInvestor }) 
       const chooseInvestor = node => {
         if (!node) return;
         setSelectedId(node.id);
+        setSector('');
         setQuery(node.name || node.id);
       };
       const resetGraph = () => { setSelectedId('');setQuery('');setSector(''); };
