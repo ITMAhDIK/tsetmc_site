@@ -29,7 +29,7 @@ jobs:
         run: python -m py_compile tools/sector_index_phase0_audit.py tools/sector_index_phase0_workbook_audit.py
       - name: Run synthetic SQLite audit tests
         run: python -m unittest discover -s tests -p "test_sector_index_phase0_audit.py" -v
-      - name: Run 48-workbook real-data integration test
+      - name: Run exact 47-workbook real-data integration test
         run: python -m unittest discover -s tests -p "test_sector_index_phase0_workbooks.py" -v
       - name: Upload workbook audit report
         if: always()
