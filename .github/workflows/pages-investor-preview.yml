@@ -1,23 +1,22 @@
-name: Deploy Tloomberg AI Studio frontend to GitHub Pages
+name: Deploy new Tloomberg frontend to GitHub Pages
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
-      - "ai_studio_frontend/**"
-      - "ai-studio-source-parts/**"
+      - "tloomberg-source-parts/**"
+      - "tloomberg_frontend/**"
       - ".github/workflows/pages-investor-preview.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
   group: github-pages-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -25,51 +24,67 @@ jobs:
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
+        with:
+          ref: main
 
-      - name: Restore complete AI Studio frontend source
+      - name: Restore new Tloomberg React frontend into the repository
         shell: bash
         run: |
           set -euo pipefail
-          cat ai-studio-source-parts/part-*.b64 | base64 --decode > /tmp/ai-studio-frontend.tar.xz
-          xz -t /tmp/ai-studio-frontend.tar.xz
-          tar -xJf /tmp/ai-studio-frontend.tar.xz
-          test -s ai_studio_frontend/package.json
-          test -s ai_studio_frontend/src/main.tsx
-          test -s ai_studio_frontend/src/services/api/client.ts
-          test -s ai_studio_frontend/src/services/api/endpoints.ts
-          test -s ai_studio_frontend/public/CNAME
+          if [ -d tloomberg-source-parts ]; then
+            cat tloomberg-source-parts/part-*.b64 | base64 --decode > /tmp/tloomberg-frontend.tar.xz
+            xz -t /tmp/tloomberg-frontend.tar.xz
+            mkdir -p tloomberg_frontend
+            tar -xJf /tmp/tloomberg-frontend.tar.xz -C tloomberg_frontend
+            test -s tloomberg_frontend/package.json
+            test -s tloomberg_frontend/index.html
+            test -s tloomberg_frontend/vite.config.ts
+            test -s tloomberg_frontend/src/main.tsx
+            test -s tloomberg_frontend/src/App.tsx
+            test -s tloomberg_frontend/src/components/layout/AppShell.tsx
+            test -s tloomberg_frontend/src/services/api/client.ts
+            test -s tloomberg_frontend/public/.nojekyll
+
+            rm -rf tloomberg-source-parts
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A tloomberg_frontend tloomberg-source-parts
+            if ! git diff --cached --quiet; then
+              git commit -m "Replace published frontend with new Tloomberg React app"
+              git push origin HEAD:main
+            fi
+          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ai_studio_frontend/package.json
 
       - name: Install frontend dependencies
-        working-directory: ai_studio_frontend
+        working-directory: tloomberg_frontend
         run: npm install --legacy-peer-deps --no-package-lock --no-audit --no-fund
 
-      - name: Run frontend API and utility tests
-        working-directory: ai_studio_frontend
+      - name: Run frontend tests
+        working-directory: tloomberg_frontend
         run: npm run test
 
       - name: Build production frontend
-        working-directory: ai_studio_frontend
+        working-directory: tloomberg_frontend
         env:
           VITE_API_BASE: ${{ vars.VITE_API_BASE }}
           VITE_AUTH_API_BASE: ${{ vars.VITE_AUTH_API_BASE }}
-          VITE_WORKSPACE_API_BASE: ${{ vars.VITE_WORKSPACE_API_BASE }}
-          VITE_ACCOUNT_PORTAL_URL: ${{ vars.VITE_ACCOUNT_PORTAL_URL }}
+        run: npm run build
+
+      - name: Validate GitHub Pages output and SPA fallback
+        shell: bash
         run: |
-          npm run build
-          test -s dist/index.html
-          test -s dist/CNAME
-          test -f dist/.nojekyll
-          cp dist/index.html dist/404.html
-          test -s dist/404.html
-          find dist/assets -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .
-          find dist/assets -maxdepth 1 -type f -name '*.css' -print -quit | grep -q .
+          set -euo pipefail
+          test -s tloomberg_frontend/dist/index.html
+          test -s tloomberg_frontend/dist/.nojekyll
+          find tloomberg_frontend/dist/assets -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .
+          find tloomberg_frontend/dist/assets -maxdepth 1 -type f -name '*.css' -print -quit | grep -q .
+          cp tloomberg_frontend/dist/index.html tloomberg_frontend/dist/404.html
+          test -s tloomberg_frontend/dist/404.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -77,7 +92,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: ai_studio_frontend/dist
+          path: tloomberg_frontend/dist
 
   deploy:
     needs: build
@@ -86,6 +101,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy Tloomberg AI Studio to GitHub Pages
+      - name: Deploy new Tloomberg frontend
         id: deployment
         uses: actions/deploy-pages@v4
