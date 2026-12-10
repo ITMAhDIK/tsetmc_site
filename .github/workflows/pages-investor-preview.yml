@@ -8,13 +8,6 @@ on:
       - "ai_studio_frontend/**"
       - "ai-studio-source-parts/**"
       - ".github/workflows/pages-investor-preview.yml"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "ai_studio_frontend/**"
-      - "ai-studio-source-parts/**"
-      - ".github/workflows/pages-investor-preview.yml"
   workflow_dispatch:
 
 permissions:
@@ -87,7 +80,6 @@ jobs:
           path: ai_studio_frontend/dist
 
   deploy:
-    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:
