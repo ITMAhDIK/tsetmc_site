@@ -17,7 +17,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: github-pages-investor-preview
+  group: github-pages-production
   cancel-in-progress: false
 
 jobs:
@@ -28,6 +28,13 @@ jobs:
     steps:
       - name: Checkout dashboard source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Restore Google AI Studio frontend source
+        run: |
+          cat ai-studio-source-parts/part-*.b64 | base64 --decode > /tmp/ai-studio-frontend.tar.xz
+          tar -xJf /tmp/ai-studio-frontend.tar.xz
+          test -s ai_studio_frontend/package.json
+          test -s ai_studio_frontend/src/main.tsx
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -260,10 +267,42 @@ jobs:
           PY
           node --check /tmp/tloomberg-auth.js
 
-      - name: Upload static investor preview
+      - name: Set up Node.js 22 for the Google AI Studio frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Bun for the Google AI Studio frontend
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.22
+
+      - name: Install Google AI Studio frontend dependencies
+        working-directory: ai_studio_frontend
+        run: bun install
+
+      - name: Run Google AI Studio frontend tests
+        working-directory: ai_studio_frontend
+        run: bun run test
+
+      - name: Build Google AI Studio frontend for production
+        working-directory: ai_studio_frontend
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+          VITE_AUTH_API_BASE: ${{ vars.VITE_AUTH_API_BASE }}
+          VITE_WORKSPACE_API_BASE: ${{ vars.VITE_WORKSPACE_API_BASE }}
+          VITE_ACCOUNT_PORTAL_URL: ${{ vars.VITE_ACCOUNT_PORTAL_URL }}
+        run: |
+          bun run build
+          test -s dist/index.html
+          test -s dist/CNAME
+          cp dist/index.html dist/404.html
+          test -s dist/404.html
+
+      - name: Upload Google AI Studio frontend Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
-          path: docs
+          path: ai_studio_frontend/dist
 
   quality-gate:
     if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
