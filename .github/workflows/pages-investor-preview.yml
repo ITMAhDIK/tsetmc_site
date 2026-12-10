@@ -55,7 +55,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: ai_studio_frontend
-        run: npm install --no-package-lock --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-package-lock --no-audit --no-fund
 
       - name: Run frontend API and utility tests
         working-directory: ai_studio_frontend
