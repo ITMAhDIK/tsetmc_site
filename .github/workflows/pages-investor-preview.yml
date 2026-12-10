@@ -43,7 +43,7 @@ jobs:
             test -s tloomberg_frontend/src/App.tsx
             test -s tloomberg_frontend/src/components/layout/AppShell.tsx
             test -s tloomberg_frontend/src/services/api/client.ts
-            test -s tloomberg_frontend/public/.nojekyll
+            test -f tloomberg_frontend/public/.nojekyll
 
             rm -rf tloomberg-source-parts
             git config user.name "github-actions[bot]"
@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s tloomberg_frontend/dist/index.html
-          test -s tloomberg_frontend/dist/.nojekyll
+          test -f tloomberg_frontend/dist/.nojekyll
           find tloomberg_frontend/dist/assets -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .
           find tloomberg_frontend/dist/assets -maxdepth 1 -type f -name '*.css' -print -quit | grep -q .
           cp tloomberg_frontend/dist/index.html tloomberg_frontend/dist/404.html
