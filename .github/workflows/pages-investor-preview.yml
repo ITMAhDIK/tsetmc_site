@@ -72,7 +72,7 @@ jobs:
           npm run build
           test -s dist/index.html
           test -s dist/CNAME
-          test -s dist/.nojekyll
+          test -f dist/.nojekyll
           cp dist/index.html dist/404.html
           test -s dist/404.html
           find dist/assets -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .
