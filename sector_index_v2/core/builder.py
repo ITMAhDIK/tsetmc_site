@@ -27,7 +27,7 @@ from typing import Mapping, Optional, Sequence
 from .. import METHODOLOGY_VERSION
 from ..data.session_filter import market_cap, shares_asof
 from .engine import MemberDay, chain_level, index_step
-from .weights import cap_weights
+from .weights import WeightError, cap_weights, capped_weights
 
 INDEX_CODES = {
     ("cap", "raw"): "sector_cap_price",
@@ -37,12 +37,20 @@ INDEX_CODES = {
 }
 
 
+CAPPED_CODE = {("capped", "raw"): "sector_capped_price"}
+
+
+def index_codes(cfg: "BuildConfig") -> dict:
+    return {**INDEX_CODES, **(CAPPED_CODE if cfg.max_weight is not None else {})}
+
+
 @dataclass(frozen=True)
 class BuildConfig:
     base_value: float = 1000.0
     max_gap_sessions: int = 5          # PROVISIONAL default; owner decision pending (MASTER_PLAN §6)
     min_coverage: float = 0.8          # PROVISIONAL default; owner decision pending
     equal_rebalance: str = "monthly"   # daily | monthly | quarterly (Gregorian keys in v1.0.0)
+    max_weight: Optional[float] = None  # when set, also build sector_capped_price (cap weights with a ceiling)
     methodology_version: str = METHODOLOGY_VERSION
 
 
@@ -137,9 +145,10 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
     dates = list(calendar)
     if dates != sorted(set(dates)):
         raise ValueError("calendar must be strictly increasing and unique")
-    res = GroupIndexResult(group_code, {c: [] for c in INDEX_CODES.values()},
-                           [], {c: 0 for c in INDEX_CODES.values()})
-    level: dict = {c: None for c in INDEX_CODES.values()}
+    codes = index_codes(cfg)
+    res = GroupIndexResult(group_code, {c: [] for c in codes.values()},
+                           [], {c: 0 for c in codes.values()})
+    level: dict = {c: None for c in codes.values()}
     holdings: dict = {("equal", "raw"): {}, ("equal", "adjusted"): {}}
 
     for k in range(1, len(dates)):
@@ -150,18 +159,26 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
         rebalance = (k == 1 or _rebalance_key(prev, cfg.equal_rebalance)
                      != _rebalance_key(dates[k - 2], cfg.equal_rebalance))
 
-        for (weighting, basis), code in INDEX_CODES.items():
+        for (weighting, basis), code in codes.items():
             rets, reasons = {}, {}
             for m in scope:
                 rets[m.ins_code], reasons[m.ins_code] = _member_return(m, dates, k, basis, cfg, raw_prev[m.ins_code])
-            if weighting == "cap":
+            if weighting in ("cap", "capped"):
                 caps = {}
                 for m in scope:
                     lv = raw_prev[m.ins_code]
                     mc = market_cap(shares_asof(list(m.shares), prev), lv[1]) if lv else None
                     if mc:
                         caps[m.ins_code] = mc
-                weights = cap_weights(caps) if caps else {}
+                if caps and weighting == "capped":
+                    try:
+                        weights = capped_weights(caps, cfg.max_weight)
+                    except WeightError:     # fewer members than 1 / max_weight: a ceiling cannot be honoured
+                        res.chain_gaps[code] += 1
+                        res.series[code].append(IndexPoint(today, None, None, None, len(caps), 0, "CAP_INFEASIBLE"))
+                        continue
+                else:
+                    weights = cap_weights(caps) if caps else {}
             else:
                 h = holdings[(weighting, basis)]
                 if rebalance or not h:
