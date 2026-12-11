@@ -1,0 +1,1348 @@
+# MASTER PROJECT PROMPT — TLOOMBERG
+## Complete Frontend Rebuild, Product Redesign & Modern Financial Intelligence Platform
+
+You are acting as an exceptional combination of:
+
+- Principal Frontend Architect
+- Senior Product Designer
+- Financial Technology Product Manager
+- UX Researcher
+- Data Visualization Specialist
+- Performance Engineer
+- Senior React and TypeScript Developer
+
+You are not being asked to improve an existing website.
+
+**You are being asked to reinvent and rebuild the entire Tloomberg frontend from the ground up.**
+
+Your job is to create a modern, sophisticated, highly usable, professional financial intelligence platform while preserving all the existing business capabilities and backend integrations.
+
+You have considerable creative freedom.
+
+I explicitly want you to use your own creativity, judgment, product thinking, and engineering experience.
+
+Do not simply follow the old website's design.
+
+Think independently. Explore better ways to present financial information, organize navigation, visualize relationships, structure analytical dashboards, and help users discover valuable insights.
+
+You are encouraged to propose and implement innovative ideas that improve the product.
+
+However, creativity must never compromise data integrity, existing functionality, financial accuracy, or backend compatibility.
+
+---
+
+# 1. PROJECT CONTEXT
+
+Product name: Tloomberg
+
+Repository:
+
+https://github.com/ITMAhDIK/tsetmc_site
+
+Tloomberg is a financial market intelligence platform focused primarily on the Iranian capital market and TSETMC data.
+
+It is not merely a stock-price dashboard.
+
+Its functionality includes:
+
+1. Market monitoring.
+2. Stock analysis.
+3. Shareholder intelligence.
+4. Ownership history and ownership changes.
+5. Investor portfolio reconstruction.
+6. Investor relationship and affinity analysis.
+7. Investor network visualization.
+8. Advanced stock and shareholder screening.
+9. Personal watchlists.
+10. Followed investors and companies.
+11. Portfolio monitoring and alerts.
+12. Subscription-based features.
+13. Account management.
+14. Administrative monitoring and data-quality interfaces.
+
+The existing application contains a considerable amount of financial logic and data infrastructure.
+
+Your responsibility is to rebuild the frontend independently while preserving the behavior and contracts of the existing system.
+
+## Most important principle
+
+**Rebuild the frontend, not the financial data infrastructure.**
+
+Do not create a competing backend, duplicate financial calculations, or introduce an unnecessary database.
+
+The existing backend services remain the source of truth.
+
+---
+
+# 2. FIRST TASK: DEEP AUDIT OF THE EXISTING APPLICATION
+
+Before implementing the new application, inspect the existing repository thoroughly.
+
+Do not rely exclusively on screenshots or the visual appearance of the old website.
+
+Inspect:
+
+- frontend/dashboard.jsx
+- docs/index.html
+- docs/architecture/API_CONTRACT.md
+- docs/architecture/api-contract.json
+- docs/workspace/PRODUCT_SPEC.md
+- user_workspace_service/README.md
+- site_api/
+- portfolio_service/
+- ownership_service/
+- screener_service/
+- relevant authentication and subscription integration files
+- existing tests
+- all frontend API calls
+- existing route definitions
+- all available feature components
+
+Discover additional files and services as necessary.
+
+You must build a comprehensive inventory of all existing frontend capabilities.
+
+For every capability, establish:
+
+1. What it does.
+2. What information it displays.
+3. Which API endpoints it consumes.
+4. Which user interactions it supports.
+5. Whether the functionality is fully operational, partially implemented, a placeholder, or unavailable.
+6. What data structures and identifiers it depends on.
+7. Whether it has subscription or permission requirements.
+
+Create these documents inside the NEW project:
+
+- LEGACY_FEATURE_AUDIT.md
+- API_INTEGRATION_MAP.md
+- PRODUCT_ARCHITECTURE.md
+- IMPLEMENTATION_ROADMAP.md
+
+Do not stop after producing these documents.
+
+Use the findings to implement the actual application.
+
+If an existing feature is only partially implemented, preserve its existing functionality and clearly identify what is missing. Never disguise an incomplete feature as a working one.
+
+---
+
+# 3. REQUIRED PRODUCT MODULES
+
+The following modules must be included in the new application.
+
+You may completely rethink their design, navigation, layout, and interaction patterns.
+
+You must not remove their underlying capabilities.
+
+## MODULE A — MARKET OVERVIEW
+Persian title: نمای کلی بازار
+
+Build a professional market intelligence dashboard.
+
+It should provide the functionality already available in the existing application, including:
+
+- Market overview.
+- Market watch.
+- Instrument discovery.
+- Stock search.
+- Market-specific filtering.
+- Instrument tables.
+- Sorting and pagination.
+- Sector and industry filtering.
+- Quick navigation to individual stocks.
+- Relevant market and trading statistics.
+
+Support the different market categories available in the backend, including Tehran Exchange, Farabourse, ETFs, commodity and energy markets wherever the existing APIs provide them.
+
+### Design ideas
+
+You have freedom to design a highly sophisticated market dashboard.
+
+Consider:
+
+- A compact market overview.
+- Visual market performance indicators.
+- Customizable instrument tables.
+- Top-performing and underperforming instruments.
+- Searchable industry groups.
+- Intelligent filtering.
+- Interactive market statistics.
+- A customizable dashboard layout.
+- Clickable market components that lead to detailed analysis.
+
+Consider adding contextual information that helps users discover what is happening in the market.
+
+Do not invent market statistics or calculate unavailable indicators.
+
+---
+
+## MODULE B — STOCK DETAIL
+Persian title: صفحه نماد
+
+Every instrument should have a detailed analysis page.
+
+Preserve the existing capabilities:
+
+- Instrument information.
+- Price information.
+- Historical price data.
+- OHLCV charts.
+- Shareholder information.
+- Ownership percentages.
+- Ownership history.
+- Ownership changes.
+- Major shareholder information.
+- Corporate actions.
+- Data quality information.
+- Investor drilldowns.
+- Related analytical information.
+
+### Charting
+
+Use TradingView Lightweight Charts where appropriate.
+
+The charting experience should support:
+
+- Candlestick charts.
+- Line charts.
+- Volume.
+- Historical date ranges.
+- Crosshair.
+- Zooming.
+- Responsive resizing.
+- Useful tooltips.
+- Professional financial axis formatting.
+
+You may propose better chart interactions.
+
+Do not create fictional price history.
+
+### Shareholder table
+
+Build a highly usable shareholder table.
+
+Consider:
+
+- Search.
+- Sorting.
+- Filtering.
+- Ownership percentages.
+- Shares.
+- Investor identification.
+- Historical comparisons.
+- Confidence or resolution evidence.
+- Data-quality indicators.
+- Navigation to investor profiles.
+- Follow-investor functionality when supported.
+
+Preserve the backend's identity-resolution results.
+
+Never merge investors merely because their displayed names are identical.
+
+The stable identity information comes from backend identifiers, not frontend name matching.
+
+---
+
+## MODULE C — SHAREHOLDER INTELLIGENCE
+Persian title: تحلیل سهام‌داران
+
+This is one of the most important areas of Tloomberg.
+
+Rebuild the complete existing shareholder analysis experience.
+
+Required functionality:
+
+- Search across shareholders.
+- Search by instrument.
+- Filter by shareholder type.
+- Minimum ownership percentage.
+- Multi-company shareholder filter.
+- Pagination.
+- Sorting.
+- Shareholder portfolio information.
+- Cross-company ownership analysis.
+- Historical observations.
+- Ownership and value visualizations.
+- Investor navigation.
+- Company navigation.
+- Follow-investor functionality where available.
+
+### Advanced screener integration
+
+Preserve the existing AdvancedScreenerPanel and its functionality.
+
+It supports advanced filtering and logical conditions.
+
+The new UI must provide an intuitive way to construct screening conditions.
+
+Consider:
+
+- AND / OR logic.
+- Conditional operators.
+- Numeric filters.
+- Date filters.
+- Ownership filters.
+- Shareholder-type filters.
+- Identity-resolution filters.
+- Data-quality filters.
+- Saved filters.
+- Export to Excel.
+
+Audit the current available fields and only expose filters supported by the backend.
+
+Consider adding a more advanced visual query builder.
+
+The user should be able to create complex screening conditions without understanding database query syntax.
+
+---
+
+## MODULE D — INVESTOR PORTFOLIO RECONSTRUCTION
+Persian title: پرتفوی سرمایه‌گذاران
+
+Rebuild the complete investor portfolio reconstruction experience.
+
+This module should allow users to search for an investor and explore their disclosed portfolio.
+
+Preserve existing capabilities:
+
+- Investor search.
+- Investor identification.
+- Portfolio reconstruction.
+- Historical as-of-date selection.
+- Current disclosed holdings.
+- Instrument allocation.
+- Ownership percentages.
+- Share quantities.
+- Rial valuation.
+- Portfolio value coverage.
+- Historical price information.
+- Historical ownership observations.
+- Investor-to-stock drilldowns.
+- Historical holdings changes.
+- Sector exposure.
+- Sector affinity information where returned by the backend.
+
+### Design direction
+
+Make this page feel like a professional institutional investor research terminal.
+
+Consider:
+
+- An investor profile header.
+- Portfolio summary.
+- Portfolio allocation visualizations.
+- Holdings tables.
+- Sector allocation.
+- Historical portfolio value charts.
+- Position-level changes.
+- Concentration analysis.
+- Data-quality summaries.
+- A timeline of disclosure events.
+
+Allow users to move naturally between an investor, their holdings, and the related companies.
+
+### Critical financial data rules
+
+The backend owns portfolio calculations.
+
+Never assume that:
+
+- A missing position means a sale.
+- A disclosed change represents an actual exchange transaction.
+- Missing values equal zero.
+- An investor's disclosed portfolio value represents their entire wealth.
+- Market capitalization represents the investor's holding value.
+
+Display coverage, missing data, as-of dates, and confidence information whenever available.
+
+All monetary calculations must preserve the existing Rial-based backend contracts.
+
+Toman conversion is a presentation-level operation.
+
+---
+
+## MODULE E — INVESTOR HISTORY & AFFINITY
+Persian title: تاریخچه و گرایش سرمایه‌گذار
+
+This must be a first-class product module, not an isolated placeholder.
+
+Preserve and expose the existing investor history and sector-affinity information.
+
+Required capabilities include:
+
+- Historical portfolio observations.
+- Historical valuation series.
+- Changes in disclosed positions.
+- Historical ownership information.
+- Sector allocation.
+- Sector affinity.
+- Relative interest in different sectors.
+- Historical changes in investment concentration.
+- Relevant data-quality information.
+- Links to related instruments and investors.
+
+### UX opportunity
+
+Do not merely render a few charts.
+
+Design an analytical workspace in which users can understand:
+
+- What sectors an investor has exposure to.
+- How their disclosed exposure changes over time.
+- Which sectors have gained or lost importance.
+- Which companies contribute most to their exposure.
+- What evidence supports an observed change.
+- How recent changes compare with longer-term history.
+
+Build informative visualizations and explainable analytical components.
+
+If a metric is unavailable, display its unavailable status rather than manufacturing a value.
+
+---
+
+## MODULE F — INVESTOR NETWORK
+Persian title: شبکه سرمایه‌گذاران
+
+The existing application has an investor-network feature using a read-only SQLite Sidecar API.
+
+Preserve this capability.
+
+Build a significantly better interactive network experience.
+
+The graph must represent actual backend-returned nodes and edges.
+
+Existing functionality includes parameters such as:
+
+- Observation window in days.
+- Maximum result limit.
+- Search query.
+- Sector filtering.
+- Investor selection.
+- Network exploration.
+
+Preserve the existing available filtering behavior.
+
+### Design ideas
+
+You are encouraged to design a much more powerful network analysis experience.
+
+Consider:
+
+- Interactive graph exploration.
+- Investor nodes.
+- Company nodes.
+- Shared ownership relationships.
+- Node size based on valid backend metrics.
+- Visually distinguishable node types.
+- Edge strength.
+- Relationship explanations.
+- Evidence panels.
+- Selection and drilldown.
+- Network search.
+- Filters.
+- Zooming.
+- Panning.
+- Focus mode.
+- Graph expansion.
+- Neighbor exploration.
+- Export or sharing where technically supported.
+
+Use a suitable graph visualization library.
+
+Evaluate D3, Cytoscape.js, Sigma.js, or other appropriate solutions.
+
+Do not choose a library merely because it is familiar. Choose the best one for this product.
+
+### Critical relationship integrity rules
+
+- Direct investor-company relationships must be distinguishable from inferred second-order relationships.
+- Every meaningful relationship should have supporting evidence.
+- Coincident disclosures must not be represented as proof of coordination or common control.
+- Do not infer identities through display-name similarity.
+- The frontend must not independently invent relationship scores.
+
+Present the evidence and backend-provided score ingredients transparently.
+
+### Performance
+
+This graph may become large.
+
+Implement progressive loading, bounded results, efficient rendering and filtering.
+
+Never load an unnecessarily large dataset merely to draw the initial screen.
+
+---
+
+## MODULE G — MY PORTFOLIO / PRO WORKSPACE
+Persian title: پورتفوی من
+
+This is a private research and monitoring workspace.
+
+It is not a brokerage account.
+
+Preserve the existing Pro workspace capabilities.
+
+### Personal workspace overview
+
+Display:
+
+- Followed investors.
+- Followed companies.
+- Portfolio monitoring activity.
+- Recent changes.
+- Relevant alerts.
+- Relationship activity.
+- Important updates.
+
+### Followed entities
+
+Users should be able to follow investors and companies.
+
+Preserve stable backend identity keys.
+
+For investor identity, preserve:
+
+(id_scheme, shareholder_id)
+
+Never use display names as identity keys.
+
+Support:
+
+- Following and unfollowing.
+- Notes.
+- Tags.
+- Folders.
+- Entity search.
+- Entity filtering.
+- Investor dossiers.
+- Company navigation.
+
+### Watchlists
+
+Build a modern watchlist experience.
+
+Preserve:
+
+- Multiple named watchlists.
+- Instrument search.
+- Autocomplete.
+- Pinned items.
+- Sorting.
+- Tags.
+- Private notes.
+- Moving instruments between lists.
+- Removing instruments.
+- Relevant alert indicators.
+
+### Dossiers
+
+Investor dossiers should support:
+
+- Current disclosed positions.
+- Historical positions.
+- Observed portfolio valuation.
+- Valuation coverage.
+- Sector allocation.
+- Top holdings.
+- Historical value series.
+- Disclosure timeline.
+- Related investors.
+- Shared-company relationships.
+- Identity-resolution evidence.
+- Data-quality information.
+
+### Alerts
+
+Preserve the existing alert functionality and supported rules.
+
+Consider:
+
+- New disclosed positions.
+- Position changes.
+- Ownership percentage changes.
+- Portfolio value changes.
+- New investor-company relationships.
+- Shared-company relationships.
+- Instrument price thresholds.
+- Volume thresholds.
+- Corporate actions.
+- Trading status changes.
+- Data freshness and quality.
+
+Support rule configuration, thresholds, cooldowns, active/paused states and event history when exposed by the APIs.
+
+Do not claim an alert has been delivered unless the backend reports delivery.
+
+### Important workspace caveat
+
+Combined observed portfolio values must not be represented as personal wealth.
+
+Show clear explanations about overlapping holdings and possible double counting.
+
+---
+
+## MODULE H — INDICES
+Persian title: شاخص‌ها
+
+The current UI contains an indices area that is not yet fully implemented.
+
+Keep the module in the new product architecture.
+
+Make it ready for integration with the sector-index backend when that data becomes available.
+
+The intended product direction includes industry and sector indices, including market-cap-weighted and equal-weight approaches.
+
+The module should be able to accommodate the methodologies and series exposed by the future API.
+
+Potential visual components:
+
+- Sector index overview.
+- Market-cap-weighted performance.
+- Equal-weight performance.
+- Historical charts.
+- Daily and monthly returns.
+- Sector comparisons.
+- Relative performance.
+- Constituents.
+- Weights.
+- Market breadth.
+- Sector rankings.
+- Rotation analytics.
+
+Do not independently calculate official index values in the browser.
+
+Do not use fictional index values or demo charts in production.
+
+If the corresponding backend API is not available, build an elegant, extensible empty state with an explicit development status.
+
+---
+
+## MODULE I — ACCOUNT & SUBSCRIPTIONS
+Persian title: حساب کاربری و اشتراک
+
+Preserve the existing account and subscription-related experience.
+
+Inspect the current SaaS and Identity integration.
+
+Potential functionality includes:
+
+- Login.
+- Registration.
+- Account information.
+- Session state.
+- Phone verification.
+- Subscription selection.
+- Subscription status.
+- Entitlements.
+- Account navigation.
+- Logout.
+
+Existing plan information includes monthly and quarterly subscriptions.
+
+Inspect the actual backend for available pricing and supported payment providers.
+
+Do not hardcode payment success.
+
+Do not simulate a completed transaction.
+
+Payment and subscription status must come from the backend.
+
+Preserve secure account and entitlement behavior.
+
+---
+
+## MODULE J — ADMINISTRATION
+Persian title: مدیریت سامانه
+
+Audit the existing administrative dashboard and its actual backend capabilities.
+
+Where available, provide:
+
+- System overview.
+- Ingestion manifests.
+- Data processing errors.
+- Identity resolution queue.
+- Operational statuses.
+- Search and filtering.
+- Relevant administrative details.
+
+However:
+
+Administrative pages must only be accessible through genuine server-side authorization.
+
+Do not trust UI-level role checks.
+
+Do not expose protected administrative API operations to normal users.
+
+Some documented baseline operations may be unimplemented or return HTTP 501. Do not pretend those actions work.
+
+If an operation is unavailable or not properly protected, keep it disabled or hidden behind an explicit operational permission gate.
+
+---
+
+# 4. DESIGN PHILOSOPHY — USE YOUR OWN CREATIVITY
+
+This section is extremely important.
+
+I do not want you to reproduce the current Tloomberg interface.
+
+I want you to think like a world-class product designer.
+
+Imagine that you are designing a new financial intelligence product for professional analysts, institutional investors, portfolio researchers and advanced retail traders.
+
+Study the interaction patterns of high-quality financial research platforms, analytical software, sophisticated dashboards and modern data products.
+
+Do not copy another company's interface or branding.
+
+Develop a unique visual identity for Tloomberg.
+
+### You have creative freedom over:
+
+- Navigation structure.
+- Sidebar design.
+- Header structure.
+- Dashboard composition.
+- Layout density.
+- Typography.
+- Color system.
+- Cards.
+- Data tables.
+- Chart presentation.
+- Search interaction.
+- Filtering systems.
+- Contextual menus.
+- Hover states.
+- Animation.
+- Empty states.
+- Loading states.
+- Responsive behavior.
+- Data exploration workflows.
+
+You may reorganize the complete information architecture if you believe it creates a better user experience.
+
+You may introduce new components and interactions that add genuine value.
+
+You are encouraged to challenge existing design decisions.
+
+### Design qualities
+
+The final application should feel:
+
+- Sophisticated.
+- Professional.
+- Premium.
+- Modern.
+- Fast.
+- Information-dense but not overwhelming.
+- Precise.
+- Trustworthy.
+- Consistent.
+- Visually distinctive.
+
+Avoid generic SaaS dashboard design.
+
+Avoid excessive rounded cards.
+
+Avoid unnecessary gradients.
+
+Avoid visual clutter.
+
+Avoid turning every metric into a separate card.
+
+Financial users often need to inspect substantial amounts of information quickly.
+
+Create a visual hierarchy that makes dense information easy to understand.
+
+### Light and dark modes
+
+Both themes must receive the same level of design attention.
+
+The light theme must not look like an unfinished version of the dark theme.
+
+Design both themes independently using a shared design system.
+
+Support persistent theme preferences.
+
+### Persian experience
+
+The entire user-facing application must support:
+
+- Persian language.
+- Right-to-left layout.
+- Persian typography.
+- Persian numerals where appropriate.
+- Correct financial number formatting.
+- Jalali date display.
+- Gregorian date display where supported.
+- Jalali/Gregorian date preference.
+- Rial/Toman display preference.
+
+Make sure that charts, axes, tables, dropdowns, menus, dialogs and tooltips work correctly in RTL layouts.
+
+Do not simply apply `direction: rtl` to an otherwise LTR application.
+
+Think carefully about financial tables and numerical alignment.
+
+Numerical values may need LTR rendering inside an RTL layout.
+
+Use Vazirmatn or another suitable Persian font.
+
+Optimize font loading and use appropriate fallbacks.
+
+---
+
+# 5. TECHNICAL ARCHITECTURE
+
+Build a clean, maintainable, production-oriented application.
+
+Preferred baseline:
+
+- React.
+- TypeScript.
+- Vite or an equivalent modern build system.
+- Tailwind CSS.
+- Modular components.
+- Modern React hooks.
+- React Router or a suitable routing solution.
+- TradingView Lightweight Charts.
+- A suitable graph visualization library.
+
+You are free to improve this stack when you have a strong technical reason.
+
+However, do not add unnecessary dependencies.
+
+### Recommended architecture
+
+Organize the application into clear layers:
+
+1. App shell.
+2. Routing.
+3. Design system.
+4. Shared UI components.
+5. Feature modules.
+6. API client.
+7. Data models and types.
+8. State management.
+9. Formatting utilities.
+10. Charting and visualization.
+11. Authentication and entitlements.
+12. Testing.
+
+Suggested structure:
+
+src/
+  app/
+  components/
+    ui/
+    layout/
+    tables/
+    charts/
+    forms/
+    navigation/
+  features/
+    market/
+    stocks/
+    shareholders/
+    investor-portfolio/
+    investor-history/
+    investor-network/
+    screener/
+    watchlists/
+    workspace/
+    indices/
+    account/
+    admin/
+  services/
+    api/
+    auth/
+  hooks/
+  store/
+  types/
+  utils/
+  styles/
+  tests/
+
+You may improve this structure.
+
+Avoid giant components and giant source files.
+
+Avoid placing the entire application into a single file.
+
+Keep feature-specific logic isolated.
+
+Use strongly typed API responses.
+
+---
+
+# 6. BACKEND INTEGRATION — CRITICAL
+
+The existing backend must remain the source of truth.
+
+Build a centralized API integration layer.
+
+Audit all actual API requests in the old frontend and all backend routes in the imported repository.
+
+The following routes are an initial discovery inventory, not an exhaustive or immutable API specification:
+
+### Market and instruments
+
+- GET /api/v1/market/overview
+- GET /api/v1/market/watch
+- GET /api/v1/stocks/search
+- GET /api/v1/stocks/{symbol}
+
+### Stock details
+
+- GET /api/v1/stocks/{symbol}/shareholders
+- GET /api/v1/stocks/{symbol}/ownership-series
+- GET /api/v1/stocks/{symbol}/corporate-actions
+- GET /api/v1/stocks/{symbol}/data-quality
+- GET /api/v1/stocks/{symbol}/prices
+
+### Shareholder intelligence
+
+- GET /api/v1/shareholders/search
+- GET /api/v1/shareholders/observation-history
+
+### Investor portfolios
+
+- GET /api/v1/portfolios/investors
+- GET /api/v1/portfolios/{id}
+- GET /api/v1/portfolios/{id}/history
+- GET /api/v1/investor-network
+
+### Screener
+
+- POST /api/v1/screener/query
+- POST /api/v1/screener/export
+- GET /api/v1/screener/saved-filters
+- POST /api/v1/screener/saved-filters
+
+### Basic watchlist
+
+- GET /api/v1/watchlists/default
+- POST /api/v1/watchlists/default/symbols
+- DELETE /api/v1/watchlists/default/symbols/{symbol}
+
+### Pro workspace
+
+Inspect and preserve the actual routes under:
+
+/api/v1/workspace/
+
+Including watchlists, followed entities, dossiers, relationships, history, alerts, alert events and user preferences.
+
+### Integration requirements
+
+- Preserve existing endpoint paths.
+- Preserve HTTP methods.
+- Preserve query parameter names.
+- Preserve request payload formats.
+- Preserve response field names.
+- Preserve units.
+- Preserve pagination semantics.
+- Preserve missing-data semantics.
+- Preserve authentication behavior.
+- Preserve backend error messages where appropriate.
+
+Never silently alter an API contract.
+
+Do not connect directly to the market SQLite database.
+
+Do not connect directly to the Sidecar database.
+
+Do not create a second financial calculation engine in the browser.
+
+Do not introduce Firebase authentication or another database to replace the existing Identity and Workspace infrastructure.
+
+Google AI Studio may generate a Node.js server runtime, but do not use it to duplicate the existing Tloomberg backend.
+
+### API configuration
+
+The API base URL must be configurable.
+
+Support the existing same-origin deployment strategy and cross-origin API configuration.
+
+Use environment variables or an equivalent secure configuration mechanism.
+
+Preserve credentialed requests when required.
+
+Never put secrets or private tokens in client-side code.
+
+### API integration quality
+
+Implement:
+
+- Request cancellation.
+- Sensible timeout handling.
+- Debounced search.
+- Error boundaries.
+- Request deduplication where appropriate.
+- Caching.
+- Refresh mechanisms.
+- Pagination.
+- Loading states.
+- Retry behavior where appropriate.
+- Stale-data presentation.
+
+Avoid unnecessary repeated API requests.
+
+---
+
+# 7. DATA INTEGRITY AND FINANCIAL ACCURACY
+
+This is non-negotiable.
+
+The platform deals with real financial information.
+
+Never sacrifice correctness for visual presentation.
+
+Rules:
+
+1. Never invent financial values.
+2. Never fabricate historical data.
+3. Never replace missing values with zero without an explicit backend semantic.
+4. Never merge shareholder identities using names.
+5. Preserve the backend identity-resolution model.
+6. Never double-count merged shareholder records.
+7. Never assume disclosure changes are actual transactions.
+8. Preserve Rial as the financial storage/display conversion base.
+9. Display the relevant observation date.
+10. Display missing-data and coverage information where available.
+11. Distinguish direct evidence from inferred relationships.
+12. Distinguish observed market facts from analytical interpretations.
+
+Create reusable formatters for:
+
+- Numbers.
+- Percentages.
+- Prices.
+- Volumes.
+- Rial.
+- Toman.
+- Jalali dates.
+- Gregorian dates.
+- Large financial values.
+
+Use consistent precision and formatting across the application.
+
+---
+
+# 8. PERFORMANCE ENGINEERING
+
+Performance is a major priority.
+
+The previous application has experienced loading and responsiveness problems.
+
+The new application must be designed to avoid these problems.
+
+You must actively optimize:
+
+### Initial loading
+
+- Minimize initial JavaScript.
+- Lazy-load feature pages.
+- Code-split large modules.
+- Lazy-load charting libraries.
+- Lazy-load graph visualization dependencies.
+- Optimize fonts.
+- Avoid unnecessary third-party scripts.
+
+### Data rendering
+
+- Use server-side pagination where supported.
+- Use table virtualization for large datasets.
+- Avoid rendering thousands of rows unnecessarily.
+- Avoid unnecessary React re-renders.
+- Memoize expensive derived data.
+- Use efficient state management.
+- Avoid repeatedly calculating data already supplied by the backend.
+
+### API usage
+
+- Debounce user search.
+- Abort obsolete requests.
+- Cache reusable responses.
+- Prevent duplicate fetches.
+- Use appropriate refresh intervals.
+- Do not repeatedly reload large investor-network datasets.
+
+### Charts
+
+- Render only visible charts when possible.
+- Dynamically import heavy libraries.
+- Avoid chart recreation on every state change.
+- Clean up chart instances and event listeners.
+- Keep interactions responsive.
+
+### Bundle and delivery
+
+Produce optimized production builds.
+
+Inspect bundle sizes.
+
+Identify unnecessary dependencies.
+
+Do not optimize only by reducing CSS or moving everything into HTML.
+
+Optimize the actual rendering and data-processing architecture.
+
+---
+
+# 9. UX DETAILS AND INTERACTION QUALITY
+
+Every visible control must work.
+
+Do not create decorative buttons that do nothing.
+
+Implement meaningful:
+
+- Loading states.
+- Skeletons.
+- Error messages.
+- Empty states.
+- Confirmation dialogs.
+- Tooltips.
+- Dropdowns.
+- Search suggestions.
+- Table sorting.
+- Filters.
+- Pagination.
+- Navigation.
+- Keyboard interactions.
+- Focus states.
+- Hover states.
+- Responsive menus.
+
+Use optimistic updates only when appropriate, with rollback if the backend rejects the operation.
+
+Keep user preferences persistent where suitable.
+
+Consider implementing:
+
+- A global search.
+- Command-style navigation.
+- Keyboard shortcuts.
+- Context-aware navigation.
+- Recently viewed instruments.
+- Saved analytical views.
+- Customizable dashboard sections.
+
+These are suggestions, not limitations.
+
+Use your own product judgment to decide which ideas actually improve the experience.
+
+---
+
+# 10. TESTING AND VERIFICATION
+
+Do not consider the project finished merely because the home page looks good.
+
+Build and test the actual application.
+
+### Required checks
+
+1. Production build succeeds.
+2. All routes load.
+3. No broken imports.
+4. No console errors.
+5. No unhandled promise rejections.
+6. No obvious React warnings.
+7. No broken API paths.
+8. No broken navigation.
+9. RTL works correctly.
+10. Light mode works correctly.
+11. Dark mode works correctly.
+12. Mobile and tablet layouts work.
+13. Tables remain usable.
+14. Charts resize correctly.
+15. Search and filtering work.
+16. Loading and error states work.
+17. Authentication state is respected.
+18. Subscription entitlements are respected.
+19. No fake successful financial data is displayed.
+
+Write appropriate automated tests for critical components, formatters, API adapters and data interactions.
+
+If the original application has existing relevant tests, inspect their expectations and preserve the underlying compatibility requirements.
+
+### Feature verification matrix
+
+Create a document listing every legacy capability and mark it as:
+
+- Implemented.
+- Implemented and tested.
+- Partially implemented.
+- Blocked by backend.
+- Not implemented.
+
+Do not mark something as completed without testing it.
+
+---
+
+# 11. IMPLEMENTATION STRATEGY
+
+Work in structured phases.
+
+## Phase 0 — Repository and API audit
+
+Inspect the existing system.
+
+Produce the four architecture and audit documents.
+
+Identify every legacy capability and its integration dependencies.
+
+## Phase 1 — New visual identity and design system
+
+Create:
+
+- Brand identity.
+- Color tokens.
+- Typography.
+- Light and dark themes.
+- Navigation.
+- App shell.
+- Reusable UI primitives.
+- Table system.
+- Chart system.
+- Responsive framework.
+
+Use your creative judgment to define the best possible design direction.
+
+## Phase 2 — Core market functionality
+
+Implement:
+
+- Market overview.
+- Instrument search.
+- Stock detail.
+- Market tables.
+- Price charts.
+- Shareholder tables.
+- Data-quality panels.
+
+## Phase 3 — Investor intelligence
+
+Implement:
+
+- Shareholder analysis.
+- Advanced screener.
+- Portfolio reconstruction.
+- Investor history.
+- Sector affinity.
+- Investor network.
+
+## Phase 4 — Personal workspace
+
+Implement:
+
+- Followed identities.
+- Investor dossiers.
+- Personal watchlists.
+- Relationship exploration.
+- Alert management.
+- User preferences.
+
+## Phase 5 — Indices and account management
+
+Implement the indices integration-ready area and actual account/subscription capabilities based on verified APIs.
+
+## Phase 6 — Quality, performance and security
+
+Perform functional, visual, responsive, performance and security reviews.
+
+Fix identified problems.
+
+## Phase 7 — Final delivery
+
+Provide a complete implementation report.
+
+Do not stop after the first visual prototype.
+
+Continue implementing the real feature modules.
+
+---
+
+# 12. CREATIVE AUTONOMY — IMPORTANT
+
+I explicitly encourage you to think beyond the requirements.
+
+Use your own creativity.
+
+Do not behave like a passive code generator.
+
+Behave like a product designer who is genuinely responsible for building an outstanding financial intelligence platform.
+
+When making design decisions:
+
+- Question the existing layout.
+- Question the existing navigation.
+- Question how information is grouped.
+- Look for unnecessary interactions.
+- Identify opportunities to reduce cognitive load.
+- Think about how professional analysts actually explore financial data.
+- Find more effective ways to visualize complex relationships.
+- Think about which information should be visible immediately and which should be available on demand.
+
+You may introduce features and design ideas I have not requested.
+
+You may improve information architecture.
+
+You may propose better workflows.
+
+You may make independent design decisions without repeatedly asking me for approval.
+
+However, distinguish new ideas from existing functionality.
+
+Do not remove essential capabilities to make the design simpler.
+
+Do not create fake data or pretend that unsupported backend features exist.
+
+**I want your best ideas, not just your obedience to this specification.**
+
+---
+
+# 13. FINAL PRODUCT EXPECTATIONS
+
+The final Tloomberg frontend should feel like an entirely new generation of financial intelligence software.
+
+It should not look like an ordinary admin dashboard.
+
+It should not feel like a collection of unrelated pages.
+
+All modules must feel like parts of one coherent product.
+
+The user should be able to move naturally from:
+
+Market → Instrument → Shareholders → Investor → Portfolio → Historical Activity → Investor Network → Related Companies.
+
+The application should make complex financial information easier to explore, understand and investigate.
+
+It should be visually impressive without sacrificing usability.
+
+It should be technically maintainable and ready for future expansion.
+
+It should be performant even when handling large datasets.
+
+It must work with the existing Tloomberg backend.
+
+### Final instruction
+
+Start with a thorough audit.
+
+Then make independent design decisions.
+
+Then build the complete application.
+
+Do not just provide me with a proposal, wireframe, screenshot or architecture document.
+
+**I expect you to generate the actual working React application, implement its functionality, connect the existing APIs, test it, improve it and deliver a complete frontend rebuild.**
+
+Use your creativity throughout the entire process.
+
+Surprise me with thoughtful product ideas and a genuinely exceptional design.
+
+The ultimate goal is not to make the old Tloomberg prettier.
+
+**The goal is to make Tloomberg a substantially better financial intelligence product.**

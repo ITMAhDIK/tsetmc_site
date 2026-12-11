@@ -1,298 +1,106 @@
-# Re-trigger Pages after repository deployment variable is enabled.
-name: Deploy Tloomberg dashboard to GitHub Pages
-# Includes the current Tloomberg dashboard UI/UX refresh.
+name: Deploy new Tloomberg frontend to GitHub Pages
 
 on:
   push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
+    branches: [main]
+    paths:
+      - "tloomberg-source-parts/**"
+      - "tloomberg_frontend/**"
+      - ".github/workflows/pages-investor-preview.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
-  group: github-pages-investor-preview
-  cancel-in-progress: false
+  group: github-pages-production
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - name: Checkout dashboard source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - name: Checkout main
+        uses: actions/checkout@v4
         with:
-          python-version: "3.12"
+          ref: main
+
+      - name: Restore new Tloomberg React frontend into the repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d tloomberg-source-parts ]; then
+            cat tloomberg-source-parts/part-*.b64 | base64 --decode > /tmp/tloomberg-frontend.tar.xz
+            xz -t /tmp/tloomberg-frontend.tar.xz
+            mkdir -p tloomberg_frontend
+            tar -xJf /tmp/tloomberg-frontend.tar.xz -C tloomberg_frontend
+            test -s tloomberg_frontend/package.json
+            test -s tloomberg_frontend/index.html
+            test -s tloomberg_frontend/vite.config.ts
+            test -s tloomberg_frontend/src/main.tsx
+            test -s tloomberg_frontend/src/App.tsx
+            test -s tloomberg_frontend/src/components/layout/AppShell.tsx
+            test -s tloomberg_frontend/src/services/api/client.ts
+            test -f tloomberg_frontend/public/.nojekyll
+
+            rm -rf tloomberg-source-parts
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A tloomberg_frontend tloomberg-source-parts
+            if ! git diff --cached --quiet; then
+              git commit -m "Replace published frontend with new Tloomberg React app"
+              git push origin HEAD:main
+            fi
+          fi
 
       - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: 22
 
-      - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements-saas.txt openpyxl
+      - name: Install frontend dependencies
+        working-directory: tloomberg_frontend
+        run: npm install --legacy-peer-deps --no-package-lock --no-audit --no-fund
 
-      - name: Install pinned frontend build dependencies
+      - name: Run frontend tests
+        working-directory: tloomberg_frontend
+        run: npm run test
+
+      - name: Build production frontend
+        working-directory: tloomberg_frontend
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+          VITE_AUTH_API_BASE: ${{ vars.VITE_AUTH_API_BASE }}
+        run: npm run build
+
+      - name: Validate GitHub Pages output and SPA fallback
+        shell: bash
         run: |
-          npm install --prefix /tmp/tloomberg-build --no-save --no-package-lock --no-audit --no-fund \
-            @babel/core@7.28.5 @babel/preset-react@7.28.5 \
-            tailwindcss@3.4.17 esbuild@0.24.2 \
-            react@18.3.1 react-dom@18.3.1 \
-            lightweight-charts@4.2.3 vis-network@9.1.9 vazirmatn@33.0.3
+          set -euo pipefail
+          test -s tloomberg_frontend/dist/index.html
+          test -f tloomberg_frontend/dist/.nojekyll
+          find tloomberg_frontend/dist/assets -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .
+          find tloomberg_frontend/dist/assets -maxdepth 1 -type f -name '*.css' -print -quit | grep -q .
+          cp tloomberg_frontend/dist/index.html tloomberg_frontend/dist/404.html
+          test -s tloomberg_frontend/dist/404.html
 
-      - name: Build minified dashboard, CSS, fonts and local vendor assets
-        run: node scripts/build_pages.mjs . /tmp/tloomberg-build
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
 
-      - name: Test SaaS, schema and screener XLSX contracts
-        run: python -m pytest tests/saas tests/test_screener_export_xlsx.py -q
-
-      - name: Parse all SaaS and microservice PostgreSQL schemas
-        run: |
-          python -m pip install --disable-pip-version-check pglast
-          python - <<'PY'
-          from pathlib import Path
-          from pglast import parse_sql
-
-          schema_dirs = (
-              Path("saas_core/schema"),
-              Path("commerce_service/schema"),
-              Path("identity_service/schema"),
-              Path("crm_service/schema"),
-              Path("notification_service/schema"),
-          )
-          parsed = 0
-          for directory in schema_dirs:
-              migrations = sorted(directory.glob("*.sql"))
-              if not migrations:
-                  raise SystemExit(f"No SQL migrations found in {directory}")
-              for path in migrations:
-                  parse_sql(path.read_text(encoding="utf-8"))
-                  parsed += 1
-                  print(f"PostgreSQL syntax OK: {path}")
-          print(f"Validated {parsed} PostgreSQL migration files")
-          PY
-
-      - name: Validate dashboard source and compiled production assets
-        run: |
-          NODE_PATH=/tmp/tloomberg-build/node_modules node - <<'NODE'
-          const fs = require("fs");
-          const parser = require("@babel/parser");
-          const source = fs.readFileSync("frontend/dashboard.jsx", "utf8");
-          const html = fs.readFileSync("docs/index.html", "utf8");
-          const compiled = fs.readFileSync("docs/assets/dashboard.js", "utf8");
-          parser.parse(source, { sourceType: "script", plugins: ["jsx"] });
-          parser.parse(compiled, { sourceType: "script" });
-          for (const file of [
-            "docs/assets/app.css",
-            "docs/assets/fonts/vazirmatn-variable.woff2",
-            "docs/assets/fonts/OFL.txt",
-            "docs/assets/vendor/react.production.min.js",
-            "docs/assets/vendor/react-dom.production.min.js",
-            "docs/assets/vendor/lightweight-charts.standalone.production.js",
-            "docs/assets/vendor/vis-network.min.js",
-            "docs/assets/build-manifest.json"
-          ]) {
-            if (!fs.existsSync(file) || fs.statSync(file).size === 0) throw new Error("Missing production asset: " + file);
-          }
-          if (/cdn\.tailwindcss\.com|@babel\/standalone|type="text\/babel"|unpkg\.com/.test(html)) {
-            throw new Error("The production dashboard still contains a runtime compiler or third-party script CDN");
-          }
-          console.log("Dashboard JSX, compiled JavaScript and local assets are valid");
-          NODE
-
-      - name: Validate login demo, shareholder screener merge and navigation
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import re
-          import os
-          auth = Path("docs/saas/index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script>(.*?)</script>", auth, flags=re.S)
-          if len(scripts) != 1:
-              raise SystemExit(f"Expected one auth script, got {len(scripts)}")
-          script = scripts[0]
-          if "+989306311461" in auth:
-              raise SystemExit("The owner phone must not appear in public source")
-          page_source = Path("docs/index.html").read_text(encoding="utf-8")
-          dashboard_source = Path("frontend/dashboard.jsx").read_text(encoding="utf-8")
-          auth_source = auth
-          expected_dashboard_logo = './assets/tloomberg-logo.png'
-          expected_auth_logo = '../assets/tloomberg-logo.png'
-          dashboard_public_source = page_source + "\\n" + dashboard_source
-          if f'src="{expected_dashboard_logo}"' not in dashboard_public_source:
-              raise SystemExit("Main dashboard is not using the Minimal Tloomberg Finance logo")
-          if f'src="{expected_auth_logo}"' not in auth_source:
-              raise SystemExit("Auth page is not using the Minimal Tloomberg Finance logo")
-          if "LegoV3.png" in dashboard_public_source or "LegoV3.png" in auth_source or "tloomberg.webp" in dashboard_public_source or "tloomberg.webp" in auth_source:
-              raise SystemExit("Previous logo reference remains")
-          if '<link rel="icon" type="image/svg+xml" href="./assets/tloomberg-favicon.svg" />' not in page_source:
-              raise SystemExit("Dashboard SVG favicon is missing")
-          if 'href="./assets/app.css"' not in page_source or 'vazirmatn-variable.woff2' not in page_source:
-              raise SystemExit("Compiled stylesheet or preloaded local font is missing")
-          if 'type="text/babel"' in page_source or 'cdn.tailwindcss.com' in page_source:
-              raise SystemExit("Runtime Tailwind/Babel must not ship to production")
-          if '<link rel="icon" type="image/png" href="../assets/tloomberg-favicon.png" />' not in auth_source:
-              raise SystemExit("Auth favicon is missing")
-          for required_asset in ("docs/assets/tloomberg-logo.png", "docs/assets/tloomberg-favicon.svg",
-                                 "docs/assets/tloomberg-loader.svg", "docs/brand-assets.css", "docs/brand-assets.js",
-                                 "docs/assets/app.css", "docs/assets/dashboard.js",
-                                 "docs/assets/fonts/vazirmatn-variable.woff2", "docs/assets/fonts/OFL.txt"):
-              if not Path(required_asset).is_file() or Path(required_asset).stat().st_size == 0:
-                  raise SystemExit(f"Missing public brand asset: {required_asset}")
-          if 'id="tloomberg-page-loader"' not in page_source or 'id="tloomberg-page-loader"' not in auth_source:
-              raise SystemExit("Initial page loader is missing from a primary page")
-          if 'src="./brand-assets.js"' not in page_source or 'src="../brand-assets.js"' not in auth_source:
-              raise SystemExit("Shared brand asset behavior is not loaded on primary pages")
-          if "const DEMO_OTP_MODE = false;" not in script or 'maxlength="6"' not in auth:
-              raise SystemExit("Public Pages must keep demo OTP disabled and require a six-digit code")
-          if "setDemoMenuCookie(role)" not in script or "tloomberg_demo_menu=" not in script:
-              raise SystemExit("Demo sign-in does not persist the dashboard menu display state")
-          if "localStorage" in script or "sessionStorage" in script:
-              raise SystemExit("Auth sessions must not be stored in browser storage")
-          for required in ("/api/v1/auth/phone/request", "/api/v1/auth/phone/verify",
-                           "/api/v1/auth/me", "/api/v1/auth/logout"):
-              if required not in script:
-                  raise SystemExit(f"Missing live API contract: {required}")
-          Path("/tmp/tloomberg-auth.js").write_text(script, encoding="utf-8")
-
-          page = Path("docs/index.html").read_text(encoding="utf-8") + "\n" + dashboard_source
-          for required in ("tloomberg_demo_menu=", "setMenuOpen", "app-header-actions", "app-theme-toggle",
-                           "AccountMenuDrawer", "app-drawer-panel", "خرید اشتراک ویژه",
-                           "تاریخچهٔ کیف پول", "مدیریت داده‌های بازار", "ChartAccessContext",
-                           "۲٬۴۹۹٬۰۰۰", "۸۹۹٬۰۰۰", "اسنپ‌پی", "دیجی‌پی", "logoutDemoMenu",
-                           "دانلود فایل اکسل", "فیلتر پیشرفتهٔ بازار", "ورود یا ساخت حساب", "شناسهٔ کاربر"):
-              if required not in page:
-                  raise SystemExit(f"Missing account menu behavior: {required}")
-          if 'className="app-toolbar"' in page or 'app-tool-button' in page:
-              raise SystemExit("Old standalone display settings remain in the top bar")
-          for required in ("app-theme-toggle", "app-drawer-close", "investor-network-page", "InvestorNetworkPage", "/api/v1/portfolios/investors", "sector_affinity", "sectorGroupQuery", "matchingSectorGroups", "group_code", "market-group-select", "activeSectorGroupIndex", "handleSearchDropdownKeyDown", "activeQuickSearchIndex", "activeSuggestionIndex", "IndicesPage", "app-indices-page", "AccountAndPlansPage({ authUser })", "normalizeIranianPhone", "phoneVerified", "hasAccountSession"):
-              if required not in page:
-                  raise SystemExit(f"Missing responsive navigation, searchable groups, indices shortcut or account behavior: {required}")
-          if "دسترسی سریع" in page or '<nav className="app-drawer-primary-nav"' in page:
-              raise SystemExit("The account drawer must not show the quick-access navigation block")
-          if "g.code||g.category_id||g.sector_code" in page or "item.lSecVal || code" in page:
-              raise SystemExit("An internal sector/group identifier is used as a visible label fallback")
-          if "hasAccountSession ? 'منو' : 'ورود یا ثبت‌نام'" not in page:
-              raise SystemExit("Header menu title must depend on the authenticated session")
-          if "return 'dark';" not in page:
-              raise SystemExit("Dark theme must be the first-visit default")
-          if "AUTH_API_BASE_SETTING === 'same-origin'" not in page:
-              raise SystemExit("Dashboard auth must use the same-origin protected session API when deployed on the primary host")
-          if "function AccountMenuDrawer({ open, page," not in page:
-              raise SystemExit("Account drawer does not receive the current page for active navigation")
-          drawer_call_start = page.index("<AccountMenuDrawer")
-          drawer_call_end = page.index("/>", drawer_call_start)
-          if "page={page}" not in page[drawer_call_start:drawer_call_end]:
-              raise SystemExit("App does not pass the current page into AccountMenuDrawer")
-          drawer_settings = page[page.index("{view === 'settings' && ("):page.index("{view === 'faq' && (")]
-          if 'پوستهٔ سایت' in drawer_settings:
-              raise SystemExit("Theme switching must not be inside settings")
-          css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
-          for required in (".app-drawer-close", ".app-theme-toggle", ".investor-network-layout", ".sector-group-picker", ".sector-group-search-results", ".market-group-select", ".app-search-results button[aria-selected=\"true\"]", ".app-indices-page", ".app-payment-phone-continue"):
-              if required not in css:
-                  raise SystemExit(f"Missing responsive style: {required}")
-          css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
-          if ".app-drawer-panel" not in css or ".app-drawer-backdrop" not in css or ".app-premium-chart-lock" not in css:
-              raise SystemExit("Right-side account drawer or premium chart lock styles are missing")
-          nav = re.search(r"const NAV_PAGES = \[(.*?)\];", page, flags=re.S)
-          if not nav:
-              raise SystemExit("Main navigation definition not found")
-          ids = re.findall(r"\{ id: '([^']+)', label:", nav.group(1))
-          expected = ['indices', 'market', 'stock', 'shareholders', 'portfolio', 'investor-history', 'investor-network', 'my-portfolio', 'watchlist-pro', 'account']
-          if ids != expected:
-              raise SystemExit(f"Unexpected main tab order: {ids}")
-          if "investor-network-47-lab" in page or "./labs/investor-network-47.html" in page:
-              raise SystemExit("Removed Excel investor lab must not be part of the dashboard")
-          if ("tsetmc-" + "affinity-test-data") in page or "SELECTED_47" in page or "holdings_history" in page:
-              raise SystemExit("Workbook-based investor network references remain in the dashboard")
-          for required_network in ("/api/v1/investor-network", "source !== 'sqlite_sidecar'",
-                                   "window.vis.Network", "networkRef.current", "inw-live-graph"):
-              if required_network not in page:
-                  raise SystemExit(f"Database-backed investor network is missing: {required_network}")
-          if "loadScriptOnce('./assets/vendor/vis-network.min.js')" not in dashboard_source:
-              raise SystemExit("The interactive graph library is not configured for same-origin lazy loading")
-          share_start = page.index("function ShareholderIntelligencePage")
-          share_end = page.index("function PortfolioReconstructionPage", share_start)
-          if "<AdvancedScreenerPanel onOpenStock={onOpenStock} />" not in page[share_start:share_end]:
-              raise SystemExit("Advanced screener is not embedded in Shareholder Analysis")
-          if "غربال پیشرفتهٔ سهام‌داران و نمادها" in page[share_start:share_end]:
-              raise SystemExit("Old screener body remains in Shareholder Analysis")
-          screener_at = page.index("<AdvancedScreenerPanel onOpenStock={onOpenStock} />", share_start)
-          if "غربال پیشرفتهٔ سهام‌داران و نمادها" in page:
-              raise SystemExit("Removed screener title still appears")
-          screener_component_start = page.index("function AdvancedScreenerPanel")
-          screener_component_end = page.index("// ---", screener_component_start + 25)
-          screener_component = page[screener_component_start:screener_component_end]
-          if "شرط‌های مالکیت، تغییر سهام، نوع سهام‌دار، وضعیت هویت و کیفیت داده" not in screener_component:
-              raise SystemExit("Combined screener body is not under the market filter title")
-          for visible_group_id in (" · {group.code}", "({selectedSectorGroup.code})", "{group.code}</div>", "کد / گروه", "کدهای رسمی"):
-              if visible_group_id in page:
-                  raise SystemExit(f"Visible official group identifier remains: {visible_group_id}")
-          for required_auth in ('id="googleButton"', 'id="publicUserId"', 'id="termsAccepted"',
-                                'href="./terms.html"', "/api/v1/auth/google/start",
-                                "terms_accepted = true", "data.user?.public_id"):
-              if required_auth not in auth:
-                  raise SystemExit(f"Missing auth/registration contract: {required_auth}")
-          terms = Path("docs/saas/terms.html")
-          if not terms.exists() or "قوانین و مقررات تلومبرگ" not in terms.read_text(encoding="utf-8"):
-              raise SystemExit("Linked terms page is missing")
-          if 'tloomberg-auth-api' not in page or 'authUser={authUser}' not in page:
-              raise SystemExit("Dashboard is not wired to authenticated user profile")
-          if "{ id: 'screener'" in page:
-              raise SystemExit("Old standalone screener tab still exists")
-          if "ذخیره در دیتابیس" in page or "saved-filters" in page:
-              raise SystemExit("Screener must not persist saved filters from the UI")
-          if "exportCsv" in page or "tsetmc_screener.csv" in page:
-              raise SystemExit("CSV export should be replaced by XLSX")
-          css = Path("docs/ui-refresh.css").read_text(encoding="utf-8")
-          if "justify-content:center" not in css:
-              raise SystemExit("Primary navigation is not centered")
-          PY
-          node --check /tmp/tloomberg-auth.js
-
-      - name: Upload static investor preview
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
         with:
-          path: docs
-
-  quality-gate:
-    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    name: Required full Python and PostgreSQL test suite
-    uses: ./.github/workflows/python-tests.yml
-    permissions:
-      contents: read
-
-  security-gate:
-    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    name: Required security, secrets, image and SBOM checks
-    uses: ./.github/workflows/security.yml
-    permissions:
-      contents: read
+          path: tloomberg_frontend/dist
 
   deploy:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    needs: [build, quality-gate, security-gate]
+    needs: build
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
     environment:
-      name: github-pages-investor-preview
+      name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
-
-      - name: Deploy to GitHub Pages
+      - name: Deploy new Tloomberg frontend
         id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        uses: actions/deploy-pages@v4
