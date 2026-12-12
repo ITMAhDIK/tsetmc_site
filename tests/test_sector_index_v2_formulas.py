@@ -10,7 +10,7 @@ import pytest
 
 from sector_index_v2.analytics import health, liquidity, participation, performance as P, relative as R, stats
 from sector_index_v2.core.builder import BuildConfig
-from sector_index_v2.data.v5_source import build_from_v5
+from sector_index_v2.data.holdings_source import build_from_holdings
 from test_sector_index_v2_builder import D, db  # noqa: F401  (synthetic real-DDL fixture)
 
 A = dict(abs=1e-12)
@@ -173,13 +173,13 @@ def test_health_missing_factor_is_not_zero_and_confidence_gates_publication():
 # ---------------------------------------------------------------- capped index in the builder
 def test_capped_price_index_golden_and_infeasible_ceiling(db):  # noqa: F811
     cfg = BuildConfig(max_gap_sessions=1, min_coverage=0.5, max_weight=0.35)
-    r = build_from_v5(db, cfg=cfg)["S1"]
+    r = build_from_holdings(db, cfg=cfg)["S1"]
     # D1 weights by cap .4/.2/.4 -> ceiling .35: A=.35, C=.35, B=.30 ; return = .35*.10 + 0 + .35*.05
     assert r.series["sector_capped_price"][1].ret == pytest.approx(0.0525, abs=1e-15)
     w = {m.ins_code: m.weight_prev for m in r.member_days if m.index_code == "sector_capped_price" and m.date == D[1]}
     assert w == pytest.approx({"A": .35, "B": .30, "C": .35}, abs=1e-15)
-    assert "sector_capped_price" not in build_from_v5(db, cfg=BuildConfig(max_gap_sessions=1, min_coverage=.5))["S1"].series
-    bad = build_from_v5(db, cfg=BuildConfig(max_gap_sessions=1, min_coverage=.5, max_weight=0.30))["S1"]
+    assert "sector_capped_price" not in build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=1, min_coverage=.5))["S1"].series
+    bad = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=1, min_coverage=.5, max_weight=0.30))["S1"]
     assert {p.status for p in bad.series["sector_capped_price"]} == {"CAP_INFEASIBLE"}      # 3 * 0.30 < 1
     assert bad.chain_gaps["sector_capped_price"] == 3 and all(p.level is None for p in bad.series["sector_capped_price"])
 

@@ -63,6 +63,8 @@ class MemberData:
     shares: Sequence[tuple[str, float]]         # sorted (date, issued shares)
     events: set                                 # dates with a corporate-action record
     intervals: Sequence[tuple[str, Optional[str]]]  # inclusive (from, to|None) group membership
+    values: Mapping[str, float] = field(default_factory=dict)       # date -> traded value (liquidity)
+    adj_lineage: Optional[Mapping] = None                           # type-3 download lineage (quality evidence)
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,8 @@ class GroupIndexResult:
     series: dict = field(default_factory=dict)       # index_code -> list[IndexPoint]
     member_days: list = field(default_factory=list)  # list[MemberDayRecord]
     chain_gaps: dict = field(default_factory=dict)   # index_code -> unpublished sessions
+    quality: dict = field(default_factory=dict)      # evidence about the inputs behind the total-return series
+    members: list = field(default_factory=list)      # the MemberData used (read-only reference for analytics)
 
 
 def _in_group(intervals, d: str) -> bool:
@@ -147,7 +151,7 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
         raise ValueError("calendar must be strictly increasing and unique")
     codes = index_codes(cfg)
     res = GroupIndexResult(group_code, {c: [] for c in codes.values()},
-                           [], {c: 0 for c in codes.values()})
+                           [], {c: 0 for c in codes.values()}, members=list(members))
     level: dict = {c: None for c in codes.values()}
     holdings: dict = {("equal", "raw"): {}, ("equal", "adjusted"): {}}
 
@@ -216,4 +220,12 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
                 for i in list(holdings[(weighting, basis)]):
                     if rets.get(i) is not None:
                         holdings[(weighting, basis)][i] *= 1.0 + rets[i]
+    lin = [m.adj_lineage for m in members if m.adj_lineage]
+    res.quality = {
+        "members": len(members),
+        "adjusted_missing": sum(1 for m in members if not m.adj_closes),
+        "adjusted_legacy_unbatched": sum(1 for x in lin if x.get("legacy_unbatched")),
+        "adjusted_history_revisions": sum(1 for x in lin if x.get("history_revision_detected")),
+        "adjusted_semantics": sorted({x["semantics_status"] for x in lin if x.get("semantics_status")}),
+    }
     return res
