@@ -86,6 +86,42 @@ class HoldingsSource:
         rows = self.con.execute(f"select distinct date from trading_days where is_trading_day=1 and trades_count>0 and ins_code in ({ph}) order by date", list(ins_codes))
         return [r["date"] for r in rows]
 
+    def calendar_with_jalali(self, ins_codes) -> tuple:
+        """(dates, {date: jalali_date}) from the source's own jalali_date column. A date whose instruments
+        disagree about its Jalali date fails closed (the rebalance calendar would be ambiguous)."""
+        ph = ",".join("?" * len(ins_codes))
+        rows = self.con.execute(
+            f"select date, min(jalali_date) a, max(jalali_date) b from trading_days where is_trading_day=1 and trades_count>0 "
+            f"and ins_code in ({ph}) group by date order by date", list(ins_codes)).fetchall()
+        bad = [r["date"] for r in rows if r["a"] != r["b"]]
+        if bad:
+            raise ValueError(f"conflicting jalali_date for sessions: {bad[:5]}")
+        return [r["date"] for r in rows], {r["date"]: r["a"] for r in rows}
+
+    def markets(self) -> dict:
+        """ins_code -> benchmark market bucket (TSE | IFB). IFB_BASE belongs to the IFB benchmark."""
+        if not self._has("equity_universe"):
+            return {}
+        bucket = {"TSE": "TSE", "IFB": "IFB", "IFB_BASE": "IFB"}
+        return {r["ins_code"]: bucket.get(r["market"]) for r in self.con.execute("select ins_code, market from equity_universe")}
+
+    def benchmarks_by_market(self) -> dict:
+        """{market: (levels, catalogue row)} for the broad-market official series. Never combines markets.
+        If several broad-market rows exist for a market the lowest index_code is used and ``candidates`` says so."""
+        if not self._has("market_indices"):
+            return {}
+        out: dict = {}
+        for mk in ("TSE", "IFB"):
+            rows = self.con.execute("select index_code from market_indices where market=? and index_kind='broad_market' "
+                                    "order by index_code", (mk,)).fetchall()
+            if not rows:
+                continue
+            levels, cat = self.benchmark(rows[0]["index_code"])
+            if cat is not None:
+                cat["candidates"] = len(rows)
+            out[mk] = (levels, cat)
+        return out
+
     def shares(self, ins: str) -> list:
         return [(r["date"], float(r["total_shares"])) for r in self.con.execute(
             "select date,total_shares from company_share_counts where ins_code=? and basis=? and data_available=1 "
@@ -197,8 +233,12 @@ class HoldingsSource:
 
 
 def build_from_holdings(path: str, level: str = "sector", cfg: BuildConfig = BuildConfig(),
-                        classification_provider: Optional[str] = "tsetmc") -> dict:
-    """Build the core series for every group that has members. Returns {group_code: GroupIndexResult}."""
+                        classification_provider: Optional[str] = "tsetmc", split_by_market: bool = False) -> dict:
+    """Build the core series for every group that has members. Returns {group_code: GroupIndexResult}.
+
+    With ``split_by_market`` a group that spans both markets additionally yields ``"<group>|TSE"`` and
+    ``"<group>|IFB"`` so relative strength can use each market's own official benchmark.
+    """
     src = HoldingsSource(path)
     try:
         uni = src.universe()
@@ -206,7 +246,8 @@ def build_from_holdings(path: str, level: str = "sector", cfg: BuildConfig = Bui
         all_ins = sorted({i for g in groups.values() for i in g if uni is None or i in uni})
         if not all_ins:
             return {}
-        calendar = src.calendar(all_ins)
+        calendar, jalali = src.calendar_with_jalali(all_ins)
+        mk = src.markets()
         cache: dict = {}
 
         def member(ins: str, intervals) -> MemberData:
@@ -215,13 +256,18 @@ def build_from_holdings(path: str, level: str = "sector", cfg: BuildConfig = Bui
                 cache[ins] = (src.closes(ins), adj, src.shares(ins), src.event_dates(ins), src.traded_values(ins),
                               asdict(lin) if lin else None)
             c, a, s, e, v, lin = cache[ins]
-            return MemberData(ins, (uni or {}).get(ins, ins), c, a, s, e, intervals, v, lin)
+            return MemberData(ins, (uni or {}).get(ins, ins), c, a, s, e, intervals, v, lin, mk.get(ins))
 
         out = {}
         for g in sorted(groups):
             members = [member(i, iv) for i, iv in sorted(groups[g].items()) if uni is None or i in uni]
-            if members:
-                out[g] = build_group_indices(g, members, calendar, cfg)
+            if not members:
+                continue
+            out[g] = build_group_indices(g, members, calendar, cfg, jalali)
+            buckets = sorted({m.market for m in members if m.market})
+            if split_by_market and len(buckets) > 1:
+                for b in buckets:
+                    out[f"{g}|{b}"] = build_group_indices(f"{g}|{b}", [m for m in members if m.market == b], calendar, cfg, jalali)
         return out
     finally:
         src.close()

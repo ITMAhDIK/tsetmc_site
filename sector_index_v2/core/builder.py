@@ -16,8 +16,10 @@ Policies (all explicit and reported, never silent):
   share-count change): the member is excluded for that interval (``corporate_action_unresolved``).
 * New members get no fabricated return: with cap weights they need a previous-day market cap;
   with equal weights they join only at the next rebalance.
-* A day whose usable weight is below ``min_coverage`` is not published (level None) and the chain
-  continues from the last published level; the lost move is counted, not invented.
+* A day is published only if BOTH the weight coverage (``min_coverage``) and the member-count coverage
+  (``min_count_coverage``, expected members = membership at t-1) are met; otherwise the level is None and
+  the chain continues from the last published level; the lost move is counted, not invented.
+* Equal-weight holdings are reset on the first session of each rebalance period using the previous close.
 """
 from __future__ import annotations
 
@@ -44,14 +46,23 @@ def index_codes(cfg: "BuildConfig") -> dict:
     return {**INDEX_CODES, **(CAPPED_CODE if cfg.max_weight is not None else {})}
 
 
+DRAFT_PROFILE_ID = "sector-index-methodology-draft-v0.1"
+
+
 @dataclass(frozen=True)
 class BuildConfig:
+    """Defaults are the data project's TEMPORARY proposal (docs/CLAUDE_SECTOR_INDEX_HANDOFF.md of tsetmc_holders,
+    section 5): engineering defaults for a controlled backtest, NOT exchange rules and NOT approved by the owner.
+    Every output carries ``profile_id`` / ``profile_status`` so a draft can never pass as final."""
     base_value: float = 1000.0
-    max_gap_sessions: int = 5          # PROVISIONAL default; owner decision pending (MASTER_PLAN §6)
-    min_coverage: float = 0.8          # PROVISIONAL default; owner decision pending
-    equal_rebalance: str = "monthly"   # daily | monthly | quarterly (Gregorian keys in v1.0.0)
+    max_gap_sessions: int = 1          # one missing session makes a member unavailable; gaps are not bridged beyond it
+    min_coverage: float = 0.95         # weight (market-cap / holdings) coverage of the previous-day weights
+    min_count_coverage: float = 0.90   # share of EXPECTED members (membership at t-1) that have a usable return
+    equal_rebalance: str = "quarterly_jalali"   # daily | monthly | quarterly | quarterly_jalali (needs jalali dates)
     max_weight: Optional[float] = None  # when set, also build sector_capped_price (cap weights with a ceiling)
     methodology_version: str = METHODOLOGY_VERSION
+    profile_id: str = DRAFT_PROFILE_ID
+    profile_status: str = "DRAFT_UNAPPROVED"
 
 
 @dataclass
@@ -65,6 +76,7 @@ class MemberData:
     intervals: Sequence[tuple[str, Optional[str]]]  # inclusive (from, to|None) group membership
     values: Mapping[str, float] = field(default_factory=dict)       # date -> traded value (liquidity)
     adj_lineage: Optional[Mapping] = None                           # type-3 download lineage (quality evidence)
+    market: Optional[str] = None                                    # benchmark market bucket: TSE | IFB
 
 
 @dataclass(frozen=True)
@@ -75,7 +87,8 @@ class IndexPoint:
     coverage: Optional[float]
     n_scope: int
     n_used: int
-    status: str            # BASE | OK | LOW_COVERAGE | NO_RETURN
+    status: str            # BASE | OK | LOW_COVERAGE | LOW_COUNT_COVERAGE | NO_RETURN | CAP_INFEASIBLE
+    count_coverage: Optional[float] = None   # usable members / expected members (membership at t-1)
 
 
 @dataclass(frozen=True)
@@ -98,6 +111,8 @@ class GroupIndexResult:
     chain_gaps: dict = field(default_factory=dict)   # index_code -> unpublished sessions
     quality: dict = field(default_factory=dict)      # evidence about the inputs behind the total-return series
     members: list = field(default_factory=list)      # the MemberData used (read-only reference for analytics)
+    markets: tuple = ()                              # benchmark markets present among the members
+    config: Optional[object] = None                  # the BuildConfig used (profile id / status travel with the result)
 
 
 def _in_group(intervals, d: str) -> bool:
@@ -113,7 +128,19 @@ def _last_valid(series: Mapping[str, float], dates: Sequence[str], k: int, max_g
     return None
 
 
-def _rebalance_key(d: str, mode: str) -> str:
+def _jalali_quarter(j: str) -> str:
+    parts = str(j).replace("-", "/").split("/")
+    jy, jm = int(parts[0]), int(parts[1])
+    if not 1 <= jm <= 12:
+        raise ValueError(f"invalid Jalali month in {j!r}")
+    return f"{jy}J{(jm - 1) // 3}"          # Farvardin-Khordad / Tir-Shahrivar / Mehr-Azar / Dey-Esfand
+
+
+def _rebalance_key(d: str, mode: str, jalali: Optional[Mapping[str, str]] = None) -> str:
+    if mode == "quarterly_jalali":
+        if not jalali or d not in jalali:
+            raise ValueError("equal_rebalance='quarterly_jalali' needs a jalali date for every session")
+        return _jalali_quarter(jalali[d])
     if mode == "daily":
         return d
     if mode == "monthly":
@@ -145,7 +172,8 @@ def _member_return(m: MemberData, dates, k: int, basis: str, cfg: BuildConfig, r
 
 
 def build_group_indices(group_code: str, members: Sequence[MemberData],
-                        calendar: Sequence[str], cfg: BuildConfig = BuildConfig()) -> GroupIndexResult:
+                        calendar: Sequence[str], cfg: BuildConfig = BuildConfig(),
+                        jalali: Optional[Mapping[str, str]] = None) -> GroupIndexResult:
     dates = list(calendar)
     if dates != sorted(set(dates)):
         raise ValueError("calendar must be strictly increasing and unique")
@@ -160,8 +188,9 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
         scope = [m for m in members if _in_group(m.intervals, prev)]
         raw_prev = {m.ins_code: _last_valid(m.closes, dates, k - 1, cfg.max_gap_sessions) for m in scope}
         eligible = sorted(i for i, lv in raw_prev.items() if lv is not None)
-        rebalance = (k == 1 or _rebalance_key(prev, cfg.equal_rebalance)
-                     != _rebalance_key(dates[k - 2], cfg.equal_rebalance))
+        # weights are formed from the previous close and take effect on the first session of a new period
+        rebalance = (k == 1 or _rebalance_key(today, cfg.equal_rebalance, jalali)
+                     != _rebalance_key(prev, cfg.equal_rebalance, jalali))
 
         for (weighting, basis), code in codes.items():
             rets, reasons = {}, {}
@@ -200,17 +229,20 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
                 res.series[code].append(IndexPoint(prev, cfg.base_value, None, None, len(weights), 0, "BASE"))
 
             step = index_step([MemberDay(i, w, rets.get(i)) for i, w in weights.items()])
+            count_cov = (len(step.weights_used) / len(scope)) if scope else None
             if step.index_return is None:
                 status, lvl = "NO_RETURN", None
             elif step.coverage < cfg.min_coverage:
                 status, lvl = "LOW_COVERAGE", None
+            elif count_cov is not None and count_cov < cfg.min_count_coverage:
+                status, lvl = "LOW_COUNT_COVERAGE", None
             else:
                 level[code] = chain_level(level[code], step.index_return)
                 status, lvl = "OK", level[code]
             if lvl is None:
                 res.chain_gaps[code] += 1
             res.series[code].append(IndexPoint(today, lvl, step.index_return, step.coverage,
-                                               len(weights), len(step.weights_used), status))
+                                               len(weights), len(step.weights_used), status, count_cov))
             by_id = {m.ins_code: raw_prev[m.ins_code] for m in scope}
             for i, w in weights.items():
                 age = (k - 1 - by_id[i][0]) if by_id.get(i) else -1
@@ -220,6 +252,8 @@ def build_group_indices(group_code: str, members: Sequence[MemberData],
                 for i in list(holdings[(weighting, basis)]):
                     if rets.get(i) is not None:
                         holdings[(weighting, basis)][i] *= 1.0 + rets[i]
+    res.config = cfg
+    res.markets = tuple(sorted({m.market for m in members if m.market}))
     lin = [m.adj_lineage for m in members if m.adj_lineage]
     res.quality = {
         "members": len(members),

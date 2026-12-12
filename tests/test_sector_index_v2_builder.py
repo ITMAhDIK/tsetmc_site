@@ -29,6 +29,7 @@ RAW = {"A": [10, 11, 11, 12.1], "B": [5, 5, None, 5.5], "C": [20, 21, 22, 11],
 ADJ = {"A": [10, 11, 11, 12.1], "B": [5, 5, None, 5.5], "C": [10, 10.5, 11, 11], "X": [7, 7.7, 7.7, 8.47]}
 SHARES = {"A": 1000, "B": 1000, "C": 500, "N": 100, "X": 100, "E": 100}
 OBS = "T08:00:00+03:30"
+JAL = dict(zip(D, ["1404/12/10", "1404/12/11", "1404/12/12", "1404/12/13"]))   # 2026-03-01.. = 10 Esfand 1404..
 
 
 @pytest.fixture()
@@ -38,13 +39,13 @@ def db(tmp_path):
     c.executescript(SCHEMA.read_text(encoding="utf-8"))
     for ins in RAW:
         kind, dec = ("etf", "excluded") if ins == "E" else ("ordinary_equity", "eligible")
-        c.execute("insert into equity_universe(ins_code,symbol,market,kind,decision) values(?,?,?,?,?)", (ins, ins, "TSE", kind, dec))
+        c.execute("insert into equity_universe(ins_code,symbol,market,kind,decision) values(?,?,?,?,?)", (ins, ins, "IFB" if ins == "C" else "TSE", kind, dec))   # C trades on IFB: S1 is a mixed-market group
         c.execute("insert into company_share_counts(ins_code,date,total_shares,basis) values(?,?,?,'dated_instrument_history')", (ins, D[0], SHARES[ins]))
         for d, px in zip(D, RAW[ins]):
             if px is None:   # no-trade row: placeholder price, no trades (must never be used)
-                c.execute("insert into trading_days(ins_code,date,jalali_date,is_trading_day,p_closing,trades_count) values(?,?,?,0,1000,0)", (ins, d, "x"))
+                c.execute("insert into trading_days(ins_code,date,jalali_date,is_trading_day,p_closing,trades_count) values(?,?,?,0,1000,0)", (ins, d, JAL[d]))
             else:
-                c.execute("insert into trading_days(ins_code,date,jalali_date,is_trading_day,p_closing,trades_count) values(?,?,?,1,?,10)", (ins, d, "x", px))
+                c.execute("insert into trading_days(ins_code,date,jalali_date,is_trading_day,p_closing,trades_count) values(?,?,?,1,?,10)", (ins, d, JAL[d], px))
     c.execute("insert into company_share_counts(ins_code,date,total_shares,total_shares_change,basis) values('C',?,1000,500,'dated_instrument_history')", (D[3],))
     c.execute("insert into price_adjustment_observations values('C',?,11,11,'1','u','{}','t')", (D[3],))
     for ins, px_list in ADJ.items():
@@ -68,7 +69,10 @@ def db(tmp_path):
         c.execute("insert into instrument_adjusted_price_batch_state values(?,'brsapi',?,'2026-12-01')", (ins, bid))
     batch("A", "bA", 0); batch("C", "bC", 1); batch("X", "bX", 0)
     # official benchmark + the holders project's persisted 1-session group returns (for reconciliation)
-    c.execute("insert into market_indices values('BM1','TSE','Total index (unreconciled)','price','tsetmc',1,'u','t')")
+    c.execute("insert into market_indices values('BM1','TSE','Total index (unreconciled)','broad_market','tsetmc',1,'u','t')")
+    c.execute("insert into market_indices values('BM2','IFB','IFB total index (unreconciled)','broad_market','tsetmc',1,'u','t')")
+    for d, v in zip(D, [200, 202, 204.02, 202]):
+        c.execute("insert into market_index_daily(index_code,date,index_close,provider,source_endpoint,source_url,retrieved_at) values('BM2',?,?,'tsetmc','e','u','t')", (d, v))
     for d, v in zip(D, [100, 101, 102.01, 101]):
         c.execute("insert into market_index_daily(index_code,date,index_close,provider,source_endpoint,source_url,retrieved_at) values('BM1',?,?,'tsetmc','e','u','t')", (d, v))
     for d, gt, cw in [(D[1], 0.05, 0.06), (D[2], 0.01, 0.02)]:
@@ -77,7 +81,7 @@ def db(tmp_path):
     return str(p)
 
 
-CFG = BuildConfig(max_gap_sessions=1, min_coverage=0.5)
+CFG = BuildConfig(max_gap_sessions=1, min_count_coverage=0.0, min_coverage=0.5, equal_rebalance="monthly")
 
 
 def lv(res, code, i):
@@ -126,7 +130,7 @@ def test_gap_policy_is_explicit_and_reported(db):
     r = build_from_holdings(db, cfg=CFG)["S1"]
     b3 = next(m for m in r.member_days if m.index_code == "sector_cap_price" and m.date == D[3] and m.ins_code == "B")
     assert b3.price_age == 1 and b3.ret == pytest.approx(0.10, abs=1e-15)         # 5 -> 5.5 realised over the gap
-    strict = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=0, min_coverage=0.0))["S1"]
+    strict = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=0, min_count_coverage=0.0, min_coverage=0.0))["S1"]
     # gap not allowed: B has no previous-day price on D2, hence no market-cap weight on D3 -> not in the index that day
     assert not any(m.index_code == "sector_cap_price" and m.date == D[3] and m.ins_code == "B" for m in strict.member_days)
     assert strict.series["sector_cap_price"][3].n_scope == 2                      # only A and C carry weight
@@ -151,14 +155,14 @@ def test_groups_are_independent(db):
 
 
 def test_low_coverage_is_not_published_and_gap_is_counted(db):
-    r = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=1, min_coverage=0.9))["S1"]
+    r = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=1, min_count_coverage=0.0, min_coverage=0.9))["S1"]
     s = r.series["sector_cap_price"]
     assert [p.status for p in s] == ["BASE", "OK", "LOW_COVERAGE", "LOW_COVERAGE"]
     assert s[2].level is None and s[3].level is None and r.chain_gaps["sector_cap_price"] == 2
 
 
 def test_rebalance_frequency_changes_equal_weights_only(db):
-    daily = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=1, min_coverage=0.5, equal_rebalance="daily"))["S1"]
+    daily = build_from_holdings(db, cfg=BuildConfig(max_gap_sessions=1, min_count_coverage=0.0, min_coverage=0.5, equal_rebalance="daily"))["S1"]
     assert daily.series["sector_equal_price"][2].ret == pytest.approx(float(F(1, 42)), abs=1e-15)  # reset to 1/3 each
     assert daily.series["sector_cap_price"][2].ret == pytest.approx(float(F(1, 43)), abs=1e-15)
 
@@ -223,7 +227,7 @@ def test_type3_lineage_is_carried_into_group_quality(db):  # noqa: F811
 def test_benchmark_and_persisted_group_returns_are_read_not_recomputed(db):  # noqa: F811
     src = HoldingsSource(db)
     lv, cat = src.benchmark("BM1")
-    assert list(lv.values()) == [100.0, 101.0, 102.01, 101.0] and cat["index_kind"] == "price"
+    assert list(lv.values()) == [100.0, 101.0, 102.01, 101.0] and cat["index_kind"] == "broad_market"
     assert src.benchmark("NOPE") == ({}, None)
     pr = src.persisted_group_returns("sector", "S1")
     assert pr[D[1]] == {"group_total_return": 0.05, "cap_weighted_return": 0.06, "variants": 1} and D[0] not in pr

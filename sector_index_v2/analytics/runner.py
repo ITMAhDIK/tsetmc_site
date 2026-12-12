@@ -1,8 +1,11 @@
 """Wire the formulas to a group's index series (the builder output).
 
-Everything here is computed at ONE common date ``t`` (the last calendar session) so that groups are comparable.
-Parameters marked PROVISIONAL are owner decisions that are still open; they are echoed in the output.
-Nothing is annualised unless ``periods_per_year`` is given or can be derived from at least one year of calendar.
+Everything is computed at ONE common date ``t`` (the last calendar session) so groups are comparable.
+Relative strength uses the market's OWN official benchmark (TSE members vs the TSE series, IFB / IFB Base members vs
+the IFB series). A group that mixes markets has no RS until it is split by market or an approved composite
+benchmark exists; the reason is reported, never papered over. Parameters marked PROVISIONAL are open owner decisions
+and are echoed in the output. Nothing is annualised unless ``periods_per_year`` is given or derivable from a calendar
+spanning at least one year.
 """
 from __future__ import annotations
 
@@ -20,14 +23,16 @@ from .concentration import effective_number, hhi, normalized_hhi, top_n_weight
 
 PRICE_CODES = ("sector_cap_price", "sector_equal_price")
 ALL_CODES = PRICE_CODES + ("sector_cap_total_return", "sector_equal_total_return")
+MIXED_REASON = "mixed_market_group_requires_split_or_approved_composite"
 
 
 @dataclass(frozen=True)
 class AnalyticsConfig:
     momentum_windows: tuple = (5, 20, 60, 120, 250)
-    rs_ratio_window: int = 20          # PROVISIONAL
-    rs_momentum_window: int = 5        # PROVISIONAL
-    health_window: int = 60            # PROVISIONAL: horizon of the RS / momentum / risk factors
+    rs_horizons: tuple = (21, 63, 126, 252)    # same as the data project's existing RS defaults
+    rs_ratio_window: int = 20          # PROVISIONAL (rotation)
+    rs_momentum_window: int = 5        # PROVISIONAL (rotation)
+    health_window: int = 63            # PROVISIONAL: horizon of the RS / momentum / risk factors
     liquidity_window: int = 5          # PROVISIONAL
     liquidity_history: int = 20        # PROVISIONAL
     periods_per_year: Optional[float] = None   # None -> derived from the calendar when it spans >= 1 year
@@ -58,11 +63,24 @@ def _suffix_without_gaps(levels, t):
     return levels[i + 1: t + 1]
 
 
-def analyze_group(res, calendar: Sequence[str], bench: Mapping[str, float], cfg: AnalyticsConfig = AnalyticsConfig(),
-                  periods_per_year: Optional[float] = None) -> dict:
+def _benchmark_for(res, benchmarks: Mapping[str, Mapping[str, float]]):
+    """(levels | None, market | None, status). One market -> its own series; mixed/unknown -> blocked with a reason."""
+    markets = tuple(getattr(res, "markets", ()) or ())
+    if len(markets) > 1:
+        return None, None, MIXED_REASON
+    if not markets:
+        return None, None, "market_unknown"
+    lv = benchmarks.get(markets[0])
+    return (lv, markets[0], "OK") if lv else (None, markets[0], "benchmark_missing")
+
+
+def analyze_group(res, calendar: Sequence[str], bench: Optional[Mapping[str, float]], cfg: AnalyticsConfig = AnalyticsConfig(),
+                  periods_per_year: Optional[float] = None, rs_status: str = "OK", market: Optional[str] = None) -> dict:
     t = len(calendar) - 1
     ppy = periods_per_year
-    out: dict = {"date": calendar[t], "series": {}}
+    out: dict = {"date": calendar[t], "series": {}, "benchmark_market": market, "rs_status": rs_status}
+    prof = getattr(getattr(res, "config", None), "profile_id", None)
+    out["methodology_profile"] = {"id": prof, "status": getattr(getattr(res, "config", None), "profile_status", None)}
     for code in ALL_CODES:
         if code not in res.series:
             continue
@@ -75,28 +93,28 @@ def analyze_group(res, calendar: Sequence[str], bench: Mapping[str, float], cfg:
         sm["volatility"] = {n: P.volatility(rets, t, n, ppy) for n in (20, 60, 120, 250)} if ppy else None
         out["series"][code] = sm
 
-    # relative strength and rotation: PRICE series against the official PRICE index only
-    b_levels = [bench.get(d) for d in calendar]
-    rot = {}
-    for code in PRICE_CODES:
-        if code in res.series and any(v is not None for v in b_levels):
+    # relative strength and rotation: PRICE series against the market's official index only
+    b_levels = [bench.get(d) for d in calendar] if bench else [None] * len(calendar)
+    rot, rs = {}, {}
+    if bench and any(v is not None for v in b_levels):
+        for code in PRICE_CODES:
+            if code not in res.series:
+                continue
             g_levels, _ = _aligned(res.series[code], calendar)
+            rs[code] = {n: R.rs_horizon(g_levels, b_levels, t, n) for n in cfg.rs_horizons}
             line = R.rs_line(g_levels, b_levels)
             path = R.rotation_path(line, cfg.rs_ratio_window, cfg.rs_momentum_window)
-            rot[code] = {"rs_line_last": line[t], "latest": path[t], "transitions": R.transitions(path),
-                         "path": path}
-    out["rotation"] = rot
-    out["benchmark_basis"] = "official_price_index_unreconciled"
+            rot[code] = {"rs_line_last": line[t], "latest": path[t], "transitions": R.transitions(path), "path": path}
+    out["relative_strength"], out["rotation"] = rs, rot
+    out["benchmark_basis"] = "official_index_return_treatment_unverified"
 
-    # participation / concentration / contribution on the cap-weighted price index
     md = [m for m in res.member_days if m.index_code == "sector_cap_price"]
     by_date: dict = {}
     for m in md:
         by_date.setdefault(m.date, []).append(m)
     ad_line, cum = [], 0
     for d in sorted(by_date):
-        b = breadth({m.ins_code: m.ret for m in by_date[d]})
-        cum += b.advance_decline
+        cum += breadth({m.ins_code: m.ret for m in by_date[d]}).advance_decline
         ad_line.append((d, cum))
     out["advance_decline_line"] = ad_line
     last_rows = by_date.get(calendar[t], [])
@@ -111,7 +129,6 @@ def analyze_group(res, calendar: Sequence[str], bench: Mapping[str, float], cfg:
     else:
         out["concentration"] = out["contribution"] = None
 
-    # liquidity from the members that belong to the group at t
     def in_group(m, d):
         return any(f <= d and (to is None or d <= to) for f, to in m.intervals)
     series_total = []
@@ -127,31 +144,27 @@ def analyze_group(res, calendar: Sequence[str], bench: Mapping[str, float], cfg:
     return out
 
 
-def analyze_all(results: Mapping[str, object], calendar: Sequence[str], bench: Mapping[str, float],
-                cfg: AnalyticsConfig = AnalyticsConfig()) -> dict:
+def analyze_all(results: Mapping[str, object], calendar: Sequence[str],
+                benchmarks: Mapping[str, Mapping[str, float]], cfg: AnalyticsConfig = AnalyticsConfig()) -> dict:
+    """``benchmarks`` maps market ('TSE'/'IFB') -> official index levels {date: close}."""
     ppy = cfg.periods_per_year if cfg.periods_per_year else derive_periods_per_year(calendar)
-    groups = {g: analyze_group(r, calendar, bench, cfg, ppy) for g, r in results.items()}
     t = len(calendar) - 1
-    b_levels = [bench.get(d) for d in calendar]
     w = cfg.health_window
-    bm = P.momentum(b_levels, t, w)
-    factors = {}
-    for g, a in groups.items():
+    groups, factors = {}, {}
+    for g, r in results.items():
+        bench, market, status = _benchmark_for(r, benchmarks)
+        a = analyze_group(r, calendar, bench, cfg, ppy, status, market)
+        groups[g] = a
         s = a["series"].get("sector_cap_price", {})
-        gm = (s.get("momentum") or {}).get(w) if w in cfg.momentum_windows else None
-        if gm is None and s.get("level") is not None:
-            lv, _ = _aligned(results[g].series["sector_cap_price"], calendar)
-            gm = P.momentum(lv, t, w)
-        vol = None
-        if ppy and s.get("level") is not None:
-            _, rets = _aligned(results[g].series["sector_cap_price"], calendar)
-            vol = P.volatility(rets, t, w, ppy)
+        lv = _aligned(r.series["sector_cap_price"], calendar) if "sector_cap_price" in r.series else (None, None)
+        gm = P.momentum(lv[0], t, w) if lv[0] and s.get("level") is not None else None
+        b_levels = [bench.get(d) for d in calendar] if bench else None
         factors[g] = {
-            "relative_strength": R.relative_strength(gm, bm) if gm is not None and bm is not None else None,
+            "relative_strength": R.rs_horizon(lv[0], b_levels, t, w) if lv[0] and b_levels else None,
             "momentum": gm,
             "breadth": (a["breadth"] or {}).get("breadth_pct"),
             "liquidity": a["liquidity"].get("turnover"),
-            "risk": vol,
+            "risk": P.volatility(lv[1], t, w, ppy) if ppy and lv[1] and s.get("level") is not None else None,
         }
     return {"date": calendar[t], "periods_per_year": ppy,
             "periods_per_year_source": "config" if cfg.periods_per_year else ("derived_from_calendar" if ppy else "unavailable"),

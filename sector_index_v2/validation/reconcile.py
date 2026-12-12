@@ -42,18 +42,35 @@ def series_returns(res, code: str) -> dict:
     return {p.date: p.ret for p in res.series.get(code, []) if p.status == "OK" and p.ret is not None}
 
 
+# Documented in tsetmc_holders docs/CLAUDE_SECTOR_INDEX_HANDOFF.md (services/instrument_analytics.py::build_group_rotation)
+DOCUMENTED_PAIRS = {
+    ("sector_equal_total_return", "group_total_return"):
+        "their field = simple mean of members' Type-3 total returns (daily-reset equal weight); like-for-like only with equal_rebalance='daily'",
+    ("sector_cap_total_return", "cap_weighted_return"):
+        "their field = sum(ret*cap)/sum(cap); the provenance and date of their cap input are unverified (ours: previous-day price x as-of shares)",
+}
+
+
 def reconcile_group(res, persisted: Mapping[str, Mapping]) -> dict:
     """Compare each of our four daily-return series with both persisted group-return fields of the data project.
 
-    Which persisted field corresponds to which weighting is NOT assumed: all pairs are reported and the
-    data/owner decides. The persisted values are an independent implementation, not an official benchmark.
+    Pairs documented by the data project are flagged ``documented_pair`` with their stated meaning; the others are
+    informational. The persisted values are an independent implementation, not an official benchmark.
     """
     theirs = {f: {d: v.get(f) for d, v in persisted.items()} for f in ("group_total_return", "cap_weighted_return")}
     out = {"persisted_dates": len(persisted),
            "persisted_conflicting_variants": sum(1 for v in persisted.values() if v.get("variants", 1) > 1)}
+    daily = getattr(getattr(res, "config", None), "equal_rebalance", None) == "daily"
     for code in _CODES:
         if code in res.series:
             mine = series_returns(res, code)
             for field, series in theirs.items():
-                out[f"{code}__vs__{field}"] = compare_series(mine, series)
+                r = compare_series(mine, series)
+                note = DOCUMENTED_PAIRS.get((code, field))
+                r["documented_pair"] = note is not None
+                if note:
+                    r["documented_meaning"] = note
+                if (code, field) == ("sector_equal_total_return", "group_total_return"):
+                    r["like_for_like"] = daily
+                out[f"{code}__vs__{field}"] = r
     return out

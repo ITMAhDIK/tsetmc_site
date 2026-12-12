@@ -83,3 +83,18 @@ def transitions(path: Sequence[dict]) -> list[tuple[int, str, str]]:
             out.append((p["t"], last, q))
         last = q
     return out
+
+
+def rs_horizon(group_levels: Sequence[Optional[float]], bench_levels: Sequence[Optional[float]],
+               t: int, n: int) -> Optional[float]:
+    """RS over n actual sessions: (G_t / G_(t-n)) / (B_t / B_(t-n)) - 1  (= prod(1+r_g)/prod(1+r_b) - 1).
+
+    Same definition as the data project's existing RS (horizons 21/63/126/252): EVERY level of both series in the
+    n+1 point window must be present and positive. There is no forward-fill, no gap bridging and no partial window.
+    """
+    if n < 1 or t - n < 0 or t >= len(group_levels) or t >= len(bench_levels):
+        return None
+    g, b = group_levels[t - n: t + 1], bench_levels[t - n: t + 1]
+    if any(v is None or not v > 0 for v in g) or any(v is None or not v > 0 for v in b):
+        return None
+    return (g[-1] / g[0]) / (b[-1] / b[0]) - 1.0

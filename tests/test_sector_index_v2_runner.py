@@ -26,19 +26,19 @@ BENCH = {d: 100.0 * 1.005 ** t for t, d in enumerate(CAL)}                      
 def _m(ins, fn, value):
     closes = {d: fn(t) for t, d in enumerate(CAL)}
     return MemberData(ins, ins, closes, dict(closes), [(CAL[0], 1000.0)], set(), [(CAL[0], None)],
-                      {d: value for d in CAL}, None)
+                      {d: value for d in CAL}, None, "TSE")
 
 
 @pytest.fixture(scope="module")
 def results():
-    cfg = BuildConfig(max_gap_sessions=1, min_coverage=0.5)
+    cfg = BuildConfig(max_gap_sessions=1, min_count_coverage=0.0, min_coverage=0.5, equal_rebalance="monthly")
     return {"G1": build_group_indices("G1", [_m("a0", G1, 1000.0), _m("a1", G1, 1000.0), _m("a2", A2, 1000.0)], CAL, cfg),
             "G2": build_group_indices("G2", [_m(f"b{i}", FLAT, 500.0) for i in range(2)], CAL, cfg)}
 
 
 @pytest.fixture(scope="module")
 def analysis(results):
-    return analyze_all(results, CAL, BENCH, AnalyticsConfig(health_window=20))
+    return analyze_all(results, CAL, {"TSE": BENCH}, AnalyticsConfig(health_window=20))
 
 
 def test_levels_momentum_and_drawdown_have_closed_forms(analysis):
@@ -54,10 +54,10 @@ def test_levels_momentum_and_drawdown_have_closed_forms(analysis):
 
 
 def test_annualisation_needs_a_year_or_an_explicit_value(results):
-    a = analyze_all(results, CAL, BENCH, AnalyticsConfig(health_window=20))
+    a = analyze_all(results, CAL, {"TSE": BENCH}, AnalyticsConfig(health_window=20))
     assert a["periods_per_year_source"] == "unavailable" and a["periods_per_year"] is None
     assert a["groups"]["G1"]["series"]["sector_cap_price"]["volatility"] is None
-    b = analyze_all(results, CAL, BENCH, AnalyticsConfig(health_window=20, periods_per_year=240))
+    b = analyze_all(results, CAL, {"TSE": BENCH}, AnalyticsConfig(health_window=20, periods_per_year=240))
     assert b["periods_per_year_source"] == "config"
     last20 = [0.01] * 19 + [-0.01 / 3]                                   # the last 20 index returns (19 x +1 %, then the shock)
     assert b["groups"]["G1"]["series"]["sector_cap_price"]["volatility"][20] == pytest.approx(statistics.stdev(last20) * math.sqrt(240), rel=1e-9)
@@ -88,7 +88,7 @@ def test_relative_strength_line_and_rotation_use_the_price_series_against_the_pr
     assert lat["rs_ratio"] == pytest.approx(ratio(t), rel=1e-12)
     assert lat["rs_momentum"] == pytest.approx(100 * ratio(t) / ratio(t - m), rel=1e-12)
     assert analysis["groups"]["G2"]["rotation"]["sector_cap_price"]["latest"]["rs_ratio"] < 100      # lagging a rising benchmark
-    assert analysis["groups"]["G1"]["benchmark_basis"] == "official_price_index_unreconciled"
+    assert analysis["groups"]["G1"]["benchmark_basis"] == "official_index_return_treatment_unverified"
     assert "sector_cap_total_return" not in analysis["groups"]["G1"]["rotation"]                      # RS never on the TR series
 
 
@@ -134,10 +134,10 @@ def test_unequal_weights_flow_through_concentration_contribution_and_breadth():
     """The prompt's three-company example on the last session: weights .6/.3/.1, returns +10 % / +5 % / -10 %."""
     def mem(ins, shares, last):
         closes = {d: (100.0 if t < N - 1 else last) for t, d in enumerate(CAL)}
-        return MemberData(ins, ins, closes, dict(closes), [(CAL[0], shares)], set(), [(CAL[0], None)], {}, None)
+        return MemberData(ins, ins, closes, dict(closes), [(CAL[0], shares)], set(), [(CAL[0], None)], {}, None, "TSE")
     res = {"G3": build_group_indices("G3", [mem("A", 600.0, 110.0), mem("B", 300.0, 105.0), mem("C", 100.0, 90.0)],
-                                     CAL, BuildConfig(max_gap_sessions=1, min_coverage=0.5))}
-    g = analyze_all(res, CAL, BENCH, AnalyticsConfig(health_window=20))["groups"]["G3"]
+                                     CAL, BuildConfig(max_gap_sessions=1, min_count_coverage=0.0, min_coverage=0.5, equal_rebalance="monthly"))}
+    g = analyze_all(res, CAL, {"TSE": BENCH}, AnalyticsConfig(health_window=20))["groups"]["G3"]
     assert g["series"]["sector_cap_price"]["level"] == pytest.approx(1065.0, abs=1e-9)          # 6.5 % on base 1000
     c = g["concentration"]
     assert c["hhi"] == pytest.approx(23 / 50) and c["effective_stocks"] == pytest.approx(50 / 23)
